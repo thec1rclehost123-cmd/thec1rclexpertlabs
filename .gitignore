@@ -33,3 +33,4 @@ apps/api-gateway/.env.local.emulator.bak
 
 # Active hosted/task continuity is local operational state, not repository evidence.
 /docs/ai/checkpoints/local/
+.next/
