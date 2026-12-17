@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetEnvCacheForTests } from '@c1rcle/config';
 
-import { rescopeSessionCookies } from './auth-proxy.js';
+import { forwardToGateway, rescopeSessionCookies } from './auth-proxy.js';
 
 // `rescopeSessionCookies` reads `NEXT_PUBLIC_ENVIRONMENT` (via
 // `isProduction()`) to decide the `secure` cookie flag.
@@ -68,5 +68,24 @@ describe('rescopeSessionCookies', () => {
     expect(names).toEqual(['better-auth.session_token', 'some-other-cookie']);
     expect(res.cookies.get('better-auth.session_token')?.value).toBe('tok.one=');
     expect(res.cookies.get('some-other-cookie')?.value).toBe('value/with+specials=');
+  });
+});
+
+describe('forwardToGateway', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('returns a 503 flat envelope instead of throwing when the gateway is unreachable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+
+    const res = await forwardToGateway('/api/v2/auth/login', { method: 'POST', body: {} });
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({
+      code: 'unavailable',
+      message: 'The authentication service is unavailable.',
+      status: 503,
+    });
   });
 });

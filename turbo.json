@@ -10,7 +10,15 @@
     "prettier.config.mjs",
     "tsconfig.json"
   ],
-  "globalEnv": ["NODE_ENV", "CI", "ANALYZE", "SITE_URL", "SMOKE_URL", "NEXT_PUBLIC_*"],
+  "globalEnv": [
+    "NODE_ENV",
+    "CI",
+    "ANALYZE",
+    "SITE_URL",
+    "SMOKE_URL",
+    "NEXT_PUBLIC_*",
+    "API_PROXY_TARGET"
+  ],
   "globalPassThroughEnv": [
     "VERCEL",
     "VERCEL_ENV",

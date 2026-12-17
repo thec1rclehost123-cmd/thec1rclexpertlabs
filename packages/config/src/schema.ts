@@ -69,6 +69,14 @@ export const serverEnvSchema = z.object({
    * committed. Optional: without it the health page reports unavailable.
    */
   GATEWAY_READINESS_TOKEN: z.string().min(1).optional(),
+  /**
+   * Optional same-origin gateway proxy. When set, the app's `next.config.ts`
+   * rewrites `/gateway/:path*` to `${API_PROXY_TARGET}/:path*` on the server,
+   * so the browser never calls the gateway cross-origin (no CORS needed) and
+   * the real gateway URL stays server-side. Point `NEXT_PUBLIC_API_BASE_URL`
+   * at `<this app's origin>/gateway` to use it. Unset = no proxy.
+   */
+  API_PROXY_TARGET: url.optional(),
 });
 
 export type ClientEnv = z.infer<typeof clientEnvSchema>;
