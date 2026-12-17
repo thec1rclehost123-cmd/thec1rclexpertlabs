@@ -1165,10 +1165,11 @@ export function reinstateOrganization(
 
 export type AdminUserPage = z.infer<typeof adminUserListResponseSchema>;
 
-export function listUsers(limit = 100): Promise<AdminUserPage> {
+/** `page` is 1-based, matching the gateway's `pageInfo.page`. */
+export function listUsers(limit = 100, page = 1): Promise<AdminUserPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/users',
-    query: { limit },
+    query: { limit, page },
     schema: adminUserListResponseSchema,
   });
 }

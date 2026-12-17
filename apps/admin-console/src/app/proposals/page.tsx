@@ -1,10 +1,12 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 
-import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
+import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
+import { useConfirm } from '@/components/admin/confirm-dialog';
 import { PageHeader } from '@/components/admin/page-header';
 import { StatusFilter } from '@/components/admin/status-filter';
 import {
@@ -31,15 +33,60 @@ import {
   PROPOSAL_STATUS_LABELS,
 } from '@/lib/admin/format';
 
+import type { AdminProposalPage } from '@/lib/admin/admin-api';
 import type { ProposalStatus } from '@/lib/admin/contract-types';
 import type { ReactNode } from 'react';
 
 type Filter = ProposalStatus | 'all';
 
-interface Resolving {
+type Proposal = AdminProposalPage['items'][number];
+type ResolveMode = 'approve' | 'reject' | 'cancel';
+
+interface ResolveInput {
   readonly proposalId: string;
-  readonly mode: 'approve' | 'reject' | 'cancel';
+  readonly mode: ResolveMode;
+  readonly reason: string;
 }
+
+/** What the admin is about to change, shown inside every confirmation. */
+function ProposalDetails({ proposal }: { readonly proposal: Proposal }) {
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+      <dt className="text-muted-foreground">Action</dt>
+      <dd className="font-medium">{ADMIN_ACTION_LABELS[proposal.action]}</dd>
+      <dt className="text-muted-foreground">Reason given</dt>
+      <dd>{proposal.reason === '' ? '—' : proposal.reason}</dd>
+      <dt className="text-muted-foreground">Details</dt>
+      <dd className="break-all font-mono text-xs">{payloadSummary(proposal.payload)}</dd>
+    </dl>
+  );
+}
+
+const RESOLVE_PROMPTS = {
+  approve: {
+    title: 'Approve this proposal?',
+    consequence:
+      'You are the second admin confirming this action. Once approved it can be carried out, and your decision is saved to the audit trail.',
+    confirmLabel: 'Yes, approve',
+    reason: { required: false, label: 'Note', placeholder: 'Why are you approving this?' },
+  },
+  reject: {
+    title: 'Reject this proposal?',
+    consequence:
+      'The proposal will be closed and can never be carried out. Your reason is saved to the audit trail.',
+    confirmLabel: 'Yes, reject',
+    tone: 'destructive',
+    reason: { required: true, label: 'Reason for rejecting', placeholder: 'Why is this rejected?' },
+  },
+  cancel: {
+    title: 'Cancel this proposal?',
+    consequence:
+      'The proposal will be withdrawn. Nobody will be able to approve or carry it out after this.',
+    confirmLabel: 'Yes, cancel proposal',
+    cancelLabel: 'Keep proposal',
+    tone: 'destructive',
+  },
+} as const;
 
 function payloadSummary(payload: Record<string, unknown>): string {
   const entries = Object.entries(payload);
@@ -49,11 +96,30 @@ function payloadSummary(payload: Record<string, unknown>): string {
   return entries.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join(', ');
 }
 
-export default function ProposalsDesk() {
+/**
+ * Reads the optional `?status=` filter (the Overview "Proposals" card links
+ * here with `?status=pending`). Unknown values fall back to showing all.
+ */
+function initialFilter(status: string | null): Filter {
+  return PROPOSAL_STATUSES.find((candidate) => candidate === status) ?? 'all';
+}
+
+// `useSearchParams` must sit under a Suspense boundary or the production
+// build fails for this prerendered route (Next 16 — see
+// node_modules/next/dist/docs/01-app/03-api-reference/04-functions/use-search-params.md).
+export default function ProposalsPage() {
+  return (
+    <Suspense fallback={<LoadingState label="Loading proposals…" />}>
+      <ProposalsDesk />
+    </Suspense>
+  );
+}
+
+function ProposalsDesk() {
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState<Filter>('all');
-  const [resolving, setResolving] = useState<Resolving | null>(null);
-  const [reason, setReason] = useState('');
+  const searchParams = useSearchParams();
+  const [filter, setFilter] = useState<Filter>(() => initialFilter(searchParams.get('status')));
+  const { confirm, dialog } = useConfirm();
   const [provisioningId, setProvisioningId] = useState<string | null>(null);
 
   const list = useQuery({
@@ -67,24 +133,17 @@ export default function ProposalsDesk() {
   };
 
   const resolveMutation = useMutation({
-    mutationFn: () => {
-      if (resolving === null) {
-        throw new Error('No proposal selected');
-      }
-      const { proposalId, mode } = resolving;
-      const resolutionReason = reason.trim();
+    mutationFn: ({ proposalId, mode, reason }: ResolveInput) => {
       switch (mode) {
         case 'approve':
-          return approveProposal(proposalId, resolutionReason);
+          return approveProposal(proposalId, reason);
         case 'reject':
-          return rejectProposal(proposalId, resolutionReason);
+          return rejectProposal(proposalId, reason);
         case 'cancel':
           return cancelProposal(proposalId);
       }
     },
     onSuccess: () => {
-      setResolving(null);
-      setReason('');
       invalidate();
     },
   });
@@ -128,8 +187,34 @@ export default function ProposalsDesk() {
     },
   });
 
+  /** Approve / Reject / Cancel: always confirmed first, with a reason where one is recorded. */
+  const askResolve = (proposal: Proposal, mode: ResolveMode) => {
+    void confirm({
+      ...RESOLVE_PROMPTS[mode],
+      details: <ProposalDetails proposal={proposal} />,
+    }).then((result) => {
+      if (result !== null) {
+        resolveMutation.mutate({ proposalId: proposal.id, mode, reason: result.reason });
+      }
+    });
+  };
+
+  /** Carrying out an approved proposal changes live data — confirm it first. */
+  const askExecute = (
+    proposal: Proposal,
+    prompt: { readonly title: string; readonly consequence: string; readonly confirmLabel: string },
+    run: () => void,
+  ) => {
+    void confirm({ ...prompt, details: <ProposalDetails proposal={proposal} /> }).then((result) => {
+      if (result !== null) {
+        run();
+      }
+    });
+  };
+
   return (
     <div className="flex flex-col gap-6">
+      {dialog}
       <div className="flex items-start justify-between gap-4">
         <PageHeader
           title="Proposals"
@@ -156,7 +241,7 @@ export default function ProposalsDesk() {
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No proposals" description="There is nothing waiting in this filter." />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div className="table-sticky-actions overflow-x-auto rounded-lg border border-border">
           <table className="w-full divide-y divide-border text-sm">
             <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -179,7 +264,6 @@ export default function ProposalsDesk() {
             </thead>
             <tbody className="divide-y divide-border">
               {list.data.items.map((proposal) => {
-                const isResolving = resolving?.proposalId === proposal.id;
                 return (
                   <tr key={proposal.id}>
                     <td className="px-4 py-3 font-medium">
@@ -202,155 +286,164 @@ export default function ProposalsDesk() {
                       {formatDateTime(proposal.createdAt)}
                     </td>
                     <td className="px-4 py-3">
-                      {isResolving ? (
-                        <div className="flex flex-col items-end gap-2">
-                          {resolving.mode === 'reject' ? (
-                            <TextField
-                              label="Reason (required)"
-                              value={reason}
-                              onChange={(event) => {
-                                setReason(event.target.value);
+                      <div className="flex justify-end gap-2">
+                        {proposal.status === 'pending' ? (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              disabled={resolveMutation.isPending}
+                              onClick={() => {
+                                askResolve(proposal, 'approve');
                               }}
-                              placeholder="Why is this rejected?"
-                              className="w-72"
-                            />
-                          ) : null}
-                          <div className="flex gap-2">
+                            >
+                              Approve
+                            </Button>
                             <Button
                               size="sm"
                               variant="outline"
+                              disabled={resolveMutation.isPending}
                               onClick={() => {
-                                setResolving(null);
-                                setReason('');
+                                askResolve(proposal, 'reject');
+                              }}
+                            >
+                              Reject
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={resolveMutation.isPending}
+                              onClick={() => {
+                                askResolve(proposal, 'cancel');
                               }}
                             >
                               Cancel
                             </Button>
-                            <Button
-                              size="sm"
-                              variant={resolving.mode === 'reject' ? 'destructive' : 'primary'}
-                              disabled={
-                                resolveMutation.isPending ||
-                                (resolving.mode === 'reject' && reason.trim() === '')
-                              }
-                              onClick={() => {
-                                resolveMutation.mutate();
-                              }}
-                            >
-                              Confirm
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex justify-end gap-2">
-                          {proposal.status === 'pending' ? (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                onClick={() => {
-                                  setResolving({ proposalId: proposal.id, mode: 'approve' });
-                                  setReason('');
-                                }}
-                              >
-                                Approve
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setResolving({ proposalId: proposal.id, mode: 'reject' });
-                                  setReason('');
-                                }}
-                              >
-                                Reject
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => {
-                                  setResolving({ proposalId: proposal.id, mode: 'cancel' });
-                                  setReason('');
-                                }}
-                              >
-                                Cancel
-                              </Button>
-                            </>
-                          ) : proposal.status === 'approved' &&
-                            isProvisionAction(proposal.action) ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={provisionMutation.isPending}
-                              onClick={() => {
-                                setProvisioningId(proposal.id);
-                                provisionMutation.mutate(proposal.id);
-                              }}
-                              aria-busy={
-                                provisionMutation.isPending && provisioningId === proposal.id
-                              }
-                            >
-                              {provisionMutation.isPending && provisioningId === proposal.id
-                                ? 'Provisioning…'
-                                : 'Provision admin'}
-                            </Button>
-                          ) : proposal.status === 'approved' &&
-                            isRoleUpdateAction(proposal.action) ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={roleUpdateMutation.isPending}
-                              onClick={() => {
-                                setRoleUpdatingId(proposal.id);
-                                roleUpdateMutation.mutate(proposal.id);
-                              }}
-                              aria-busy={
-                                roleUpdateMutation.isPending && roleUpdatingId === proposal.id
-                              }
-                            >
-                              {roleUpdateMutation.isPending && roleUpdatingId === proposal.id
-                                ? 'Updating…'
-                                : 'Apply role update'}
-                            </Button>
-                          ) : proposal.status === 'approved' &&
-                            isCommissionAction(proposal.action) ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={commissionMutation.isPending}
-                              onClick={() => {
-                                setCommissionExecutingId(proposal.id);
-                                commissionMutation.mutate(proposal.id);
-                              }}
-                              aria-busy={
-                                commissionMutation.isPending &&
-                                commissionExecutingId === proposal.id
-                              }
-                            >
-                              {commissionMutation.isPending && commissionExecutingId === proposal.id
-                                ? 'Adjusting…'
-                                : 'Adjust commission'}
-                            </Button>
-                          ) : proposal.status === 'approved' &&
-                            isPayoutProposalAction(proposal.action) ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={payoutExecutionMutation.isPending}
-                              onClick={() => {
-                                payoutExecutionMutation.mutate(proposal.id);
-                              }}
-                              aria-busy={payoutExecutionMutation.isPending}
-                            >
-                              {payoutExecutionMutation.isPending
-                                ? 'Executing…'
-                                : proposal.action === 'PAYOUT_FREEZE'
-                                  ? 'Freeze payout'
-                                  : 'Release payout'}
-                            </Button>
-                          ) : null}
-                        </div>
-                      )}
+                          </>
+                        ) : proposal.status === 'approved' && isProvisionAction(proposal.action) ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={provisionMutation.isPending}
+                            onClick={() => {
+                              askExecute(
+                                proposal,
+                                {
+                                  title: 'Provision this admin?',
+                                  consequence:
+                                    'This gives the admin access described in this proposal. It takes effect immediately.',
+                                  confirmLabel: 'Yes, provision admin',
+                                },
+                                () => {
+                                  setProvisioningId(proposal.id);
+                                  provisionMutation.mutate(proposal.id);
+                                },
+                              );
+                            }}
+                            aria-busy={
+                              provisionMutation.isPending && provisioningId === proposal.id
+                            }
+                          >
+                            {provisionMutation.isPending && provisioningId === proposal.id
+                              ? 'Provisioning…'
+                              : 'Provision admin'}
+                          </Button>
+                        ) : proposal.status === 'approved' &&
+                          isRoleUpdateAction(proposal.action) ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={roleUpdateMutation.isPending}
+                            onClick={() => {
+                              askExecute(
+                                proposal,
+                                {
+                                  title: 'Apply this role change?',
+                                  consequence:
+                                    "The admin's role changes as described in this proposal. It takes effect immediately.",
+                                  confirmLabel: 'Yes, apply role change',
+                                },
+                                () => {
+                                  setRoleUpdatingId(proposal.id);
+                                  roleUpdateMutation.mutate(proposal.id);
+                                },
+                              );
+                            }}
+                            aria-busy={
+                              roleUpdateMutation.isPending && roleUpdatingId === proposal.id
+                            }
+                          >
+                            {roleUpdateMutation.isPending && roleUpdatingId === proposal.id
+                              ? 'Updating…'
+                              : 'Apply role update'}
+                          </Button>
+                        ) : proposal.status === 'approved' &&
+                          isCommissionAction(proposal.action) ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={commissionMutation.isPending}
+                            onClick={() => {
+                              askExecute(
+                                proposal,
+                                {
+                                  title: "Change this host's commission?",
+                                  consequence:
+                                    "The host's platform fee changes to the rate in this proposal. It takes effect immediately.",
+                                  confirmLabel: 'Yes, change commission',
+                                },
+                                () => {
+                                  setCommissionExecutingId(proposal.id);
+                                  commissionMutation.mutate(proposal.id);
+                                },
+                              );
+                            }}
+                            aria-busy={
+                              commissionMutation.isPending && commissionExecutingId === proposal.id
+                            }
+                          >
+                            {commissionMutation.isPending && commissionExecutingId === proposal.id
+                              ? 'Adjusting…'
+                              : 'Adjust commission'}
+                          </Button>
+                        ) : proposal.status === 'approved' &&
+                          isPayoutProposalAction(proposal.action) ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={payoutExecutionMutation.isPending}
+                            onClick={() => {
+                              const freeze = proposal.action === 'PAYOUT_FREEZE';
+                              askExecute(
+                                proposal,
+                                freeze
+                                  ? {
+                                      title: 'Freeze this payout?',
+                                      consequence:
+                                        'No money will be sent to the host until the payout is released again.',
+                                      confirmLabel: 'Yes, freeze payout',
+                                    }
+                                  : {
+                                      title: 'Release this payout?',
+                                      consequence:
+                                        'The payout is unblocked and the money can be sent to the host.',
+                                      confirmLabel: 'Yes, release payout',
+                                    },
+                                () => {
+                                  payoutExecutionMutation.mutate(proposal.id);
+                                },
+                              );
+                            }}
+                            aria-busy={payoutExecutionMutation.isPending}
+                          >
+                            {payoutExecutionMutation.isPending
+                              ? 'Executing…'
+                              : proposal.action === 'PAYOUT_FREEZE'
+                                ? 'Freeze payout'
+                                : 'Release payout'}
+                          </Button>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 );

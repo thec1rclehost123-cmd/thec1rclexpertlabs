@@ -131,6 +131,7 @@ describe('KYC review desk', () => {
     const user = userEvent.setup();
     renderDesk();
     await user.click(await screen.findByRole('button', { name: 'Verify' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, verify document' }));
     await waitFor(() => {
       expect(api.verifyOnboardingDocument).toHaveBeenCalledWith('app_1', 'id_front');
     });
@@ -159,6 +160,7 @@ describe('KYC review desk', () => {
     const user = userEvent.setup();
     renderDesk();
     await user.click(await screen.findByRole('button', { name: 'Verify' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, verify document' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('document already reviewed');
   });
 });

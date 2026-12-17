@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { useSession } from '@c1rcle/auth';
@@ -75,30 +76,47 @@ export function toLiveStats(
   };
 }
 
+/** A clickable stat: the whole card opens the section it summarises. */
 function StatCard({
   label,
   value,
   hint,
+  href,
   icon: Icon,
 }: {
   readonly label: string;
   readonly value: string;
   readonly hint: string;
+  readonly href: string;
   readonly icon: ComponentType<IconProps>;
 }) {
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-3 p-5">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-medium text-muted-foreground">{label}</p>
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-            <Icon size={16} strokeWidth={1.8} aria-hidden="true" />
-          </span>
-        </div>
-        <p className="text-3xl font-semibold tracking-tight text-foreground">{value}</p>
-        <p className="text-xs text-muted-foreground">{hint}</p>
-      </CardContent>
-    </Card>
+    <Link
+      href={href}
+      aria-label={`${label}: ${value} ${hint}. Open ${label}`}
+      className="group rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <Card className="h-full transition-colors duration-(--duration-fast) group-hover:border-primary/60 group-hover:bg-muted/40">
+        <CardContent className="flex flex-col gap-3 p-5">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-medium text-muted-foreground">{label}</p>
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+              <Icon size={16} strokeWidth={1.8} aria-hidden="true" />
+            </span>
+          </div>
+          <p className="text-3xl font-semibold tracking-tight text-foreground">{value}</p>
+          <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>{hint}</span>
+            <span
+              aria-hidden="true"
+              className="font-medium text-primary opacity-70 transition-opacity group-hover:opacity-100"
+            >
+              View →
+            </span>
+          </p>
+        </CardContent>
+      </Card>
+    </Link>
   );
 }
 
@@ -197,30 +215,35 @@ function LiveStatsCards() {
         label="Proposals"
         value={String(stats.pendingProposals)}
         hint="waiting on confirmation"
+        href="/proposals?status=pending"
         icon={ApprovedIcon}
       />
       <StatCard
         label="Refunds"
         value={String(stats.pendingRefunds)}
         hint="pending decision"
+        href="/refunds"
         icon={RefundIcon}
       />
       <StatCard
         label="Refund value"
         value={formatPaise(stats.refundValuePaise)}
         hint={stats.refundValueHint}
+        href="/refunds"
         icon={WalletIcon}
       />
       <StatCard
         label="Onboarding"
         value={String(stats.onboardingInReview)}
         hint="awaiting review"
+        href="/onboarding"
         icon={InviteIcon}
       />
       <StatCard
         label="Admins"
         value={String(stats.activeAdmins)}
         hint={stats.activeAdminsHint}
+        href="/admins"
         icon={AdminIcon}
       />
     </div>

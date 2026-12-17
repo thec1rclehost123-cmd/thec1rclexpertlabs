@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
+import { useConfirm } from '@/components/admin/confirm-dialog';
 import { PageHeader } from '@/components/admin/page-header';
 import { StatusFilter } from '@/components/admin/status-filter';
 import { AdminTicketRefundReview } from '@/components/admin/ticket-refund-review';
@@ -39,6 +40,7 @@ import {
   supportTicketStatusTone,
 } from '@/lib/admin/format';
 
+import type { ConfirmOptions } from '@/components/admin/confirm-dialog';
 import type { AdminSupportTicket, SupportTicketLinkInput } from '@/lib/admin/admin-api';
 import type {
   SupportTicketCategory,
@@ -111,6 +113,7 @@ function overdueLabel(dueAt: string, breachedAt: string | null): string {
 
 export default function SupportDesk() {
   const queryClient = useQueryClient();
+  const { confirm, dialog } = useConfirm();
   const [status, setStatus] = useState<StatusFilterValue>('all');
   const [priority, setPriority] = useState<PriorityFilterValue>('all');
   const [category, setCategory] = useState<CategoryFilterValue>('all');
@@ -298,6 +301,7 @@ export default function SupportDesk() {
 
   return (
     <div className="flex flex-col gap-6">
+      {dialog}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <PageHeader
           title="Support"
@@ -502,15 +506,46 @@ export default function SupportDesk() {
           resolveReason={resolveReason}
           onResolveReasonChange={setResolveReason}
           onResolve={() => {
-            resolveMutation.mutate(resolveReason.trim());
-            setResolveReason('');
+            const reason = resolveReason.trim();
+            void confirm({
+              title: 'Resolve this ticket?',
+              consequence: 'The ticket is marked as resolved and the customer is told it is done.',
+              details: (
+                <p>
+                  <span className="text-muted-foreground">Resolution:</span> {reason}
+                </p>
+              ),
+              confirmLabel: 'Yes, resolve ticket',
+            }).then((result) => {
+              if (result !== null) {
+                resolveMutation.mutate(reason);
+                setResolveReason('');
+              }
+            });
           }}
           resolvePending={resolveMutation.isPending}
           mergeTargetId={mergeTargetId}
           onMergeTargetChange={setMergeTargetId}
           onMerge={() => {
-            mergeMutation.mutate(mergeTargetId.trim());
-            setMergeTargetId('');
+            const target = mergeTargetId.trim();
+            void confirm({
+              title: 'Merge this ticket?',
+              consequence:
+                'This ticket will be merged into the other ticket and closed. This cannot be undone.',
+              details: (
+                <p>
+                  <span className="text-muted-foreground">Merge into ticket:</span>{' '}
+                  <span className="break-all font-mono text-xs">{target}</span>
+                </p>
+              ),
+              confirmLabel: 'Yes, merge tickets',
+              tone: 'destructive',
+            }).then((result) => {
+              if (result !== null) {
+                mergeMutation.mutate(target);
+                setMergeTargetId('');
+              }
+            });
           }}
           mergePending={mergeMutation.isPending}
           linkOrderId={linkOrderId}
@@ -551,7 +586,17 @@ export default function SupportDesk() {
 
   /** Dispatch a body-free transition (escalate / close / reopen / restore / delete). */
   function tupleTransition(action: TransitionAction): void {
-    transitionMutation.mutate(action);
+    const prompt = TRANSITION_PROMPTS[action];
+    if (prompt === undefined) {
+      // Reopen / restore only undo an earlier step — no confirmation needed.
+      transitionMutation.mutate(action);
+      return;
+    }
+    void confirm(prompt).then((result) => {
+      if (result !== null) {
+        transitionMutation.mutate(action);
+      }
+    });
   }
 
   function closePanel(): void {
@@ -560,6 +605,27 @@ export default function SupportDesk() {
 }
 
 type TransitionAction = 'escalate' | 'close' | 'reopen' | 'restore' | 'delete';
+
+/** Ticket actions that change the ticket for everyone — confirmed first. */
+const TRANSITION_PROMPTS: Partial<Record<TransitionAction, ConfirmOptions>> = {
+  escalate: {
+    title: 'Escalate this ticket?',
+    consequence: 'The ticket is escalated to the senior support team.',
+    confirmLabel: 'Yes, escalate',
+  },
+  close: {
+    title: 'Close this ticket?',
+    consequence: 'The ticket is closed and leaves the open queue. It can be reopened later.',
+    confirmLabel: 'Yes, close ticket',
+  },
+  delete: {
+    title: 'Delete this ticket?',
+    consequence:
+      'The ticket is hidden from the support queue. It can still be restored later from the deleted view.',
+    confirmLabel: 'Yes, delete ticket',
+    tone: 'destructive',
+  },
+};
 
 function TicketDetail({
   ticket,

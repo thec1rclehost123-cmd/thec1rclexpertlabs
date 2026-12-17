@@ -110,7 +110,7 @@ describe('Onboarding review desk', () => {
     expect(within(rowOf('Pending Co')).getByRole('button', { name: 'Approve' })).toBeDisabled();
     // business entity needs registration_certificate + signatory docs
     expect(within(rowOf('Biz Co')).getByRole('button', { name: 'Approve' })).toBeDisabled();
-    expect(screen.getAllByText('Needs KYC verification')).toHaveLength(2);
+    expect(screen.getAllByText(/Approve is locked until KYC is complete/)).toHaveLength(2);
   });
 
   it('opens a document via the pre-opened window', async () => {
@@ -189,5 +189,34 @@ describe('Onboarding review desk', () => {
       expect(api.rejectOnboardingApplication).toHaveBeenCalledTimes(2);
     });
     expect(api.rejectOnboardingApplication).toHaveBeenLastCalledWith('app_no', 'fraud');
+  });
+
+  it('lists each blocking document and links to the KYC desk', async () => {
+    vi.mocked(api.listOnboardingApplications).mockResolvedValue({
+      items: [{ ...verified, documents: [doc('id_front', 'verified'), doc('id_back', 'pending')] }],
+      pageInfo: { page: 1, pageSize: 100, total: 1, hasNextPage: false },
+    } as never);
+    renderDesk();
+
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    expect(approve).toBeDisabled();
+    expect(approve).toHaveAccessibleDescription(/Approve is locked until KYC is complete/);
+    expect(screen.getByText('ID (back) — waiting for KYC check')).toBeInTheDocument();
+    expect(screen.getByText('Selfie — not uploaded')).toBeInTheDocument();
+    expect(screen.queryByText(/ID \(front\)/)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Verify documents on KYC review/ })).toHaveAttribute(
+      'href',
+      '/kyc-review',
+    );
+  });
+
+  it('shows no reason once every required document is verified', async () => {
+    vi.mocked(api.listOnboardingApplications).mockResolvedValue({
+      items: [verified],
+      pageInfo: { page: 1, pageSize: 100, total: 1, hasNextPage: false },
+    } as never);
+    renderDesk();
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeEnabled();
+    expect(screen.queryByText(/Approve is locked/)).not.toBeInTheDocument();
   });
 });

@@ -6,9 +6,32 @@ import { useState } from 'react';
 import { useSession } from '@c1rcle/auth';
 import { Button, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
+import { useConfirm } from '@/components/admin/confirm-dialog';
 import { PageHeader } from '@/components/admin/page-header';
 import { getPlatformSettings, listAdmins, updatePlatformSettings } from '@/lib/admin/admin-api';
-import { formatDateTime, StatusBadge } from '@/lib/admin/format';
+import { ADMIN_ROLE_LABELS, formatDateTime, formatPaise, StatusBadge } from '@/lib/admin/format';
+
+/** Shows the fee rate as a percentage under the field (e.g. "0.15" → "= 15%"). */
+function feeRateHint(draft: string, saved: number | undefined): { hint?: string } {
+  const value = draft === '' ? saved : Number(draft);
+  if (value === undefined || !Number.isFinite(value) || value < 0 || value > 1) {
+    return {};
+  }
+  return { hint: `= ${String(Math.round(value * 10000) / 100)}%` };
+}
+
+/**
+ * Shows a paise input's value in the console's money style under the field
+ * (e.g. "50000" → "= ₹500.00"), so admins never have to convert paise in
+ * their head. Uses the draft while typing, otherwise the saved value.
+ */
+function paiseHint(draft: string, saved: number | undefined): { hint?: string } {
+  const value = draft === '' ? saved : Number(draft);
+  if (value === undefined || !Number.isInteger(value) || value < 0) {
+    return {};
+  }
+  return { hint: `= ${formatPaise(value)}` };
+}
 
 /**
  * ─── Admin settings ───────────────────────────────────────────────────────────
@@ -22,6 +45,7 @@ import { formatDateTime, StatusBadge } from '@/lib/admin/format';
 export default function SettingsDesk() {
   const { user } = useSession();
   const queryClient = useQueryClient();
+  const { confirm, dialog } = useConfirm();
 
   const admins = useQuery({
     queryKey: ['admin', 'admins', 'self'],
@@ -87,13 +111,14 @@ export default function SettingsDesk() {
 
   return (
     <div className="flex flex-col gap-6">
+      {dialog}
       <PageHeader
         title="Settings"
-        description="Your admin profile. Password and account changes go through the sign-in provider, not a form here — v1's settings screen was mostly dead code once that was accounted for. The platform cards below are live: refund thresholds are read at every refund request."
+        description="Your admin profile and platform-wide settings. To change your password or account details, use your sign-in account."
       />
 
       {user === null ? (
-        <ErrorState description="No session." />
+        <ErrorState description="You are signed out. Please sign in again to see your settings." />
       ) : admins.isPending ? (
         <LoadingState label="Loading profile…" />
       ) : admins.isError ? (
@@ -115,10 +140,13 @@ export default function SettingsDesk() {
               <dd className="mt-1">
                 {self === null ? (
                   <span className="text-muted-foreground">
-                    Not a platform admin record — session role only ({user.role})
+                    No platform admin role assigned to this account
                   </span>
                 ) : (
-                  <StatusBadge label={self.role} tone={self.isActive ? 'success' : 'muted'} />
+                  <StatusBadge
+                    label={ADMIN_ROLE_LABELS[self.role]}
+                    tone={self.isActive ? 'success' : 'muted'}
+                  />
                 )}
               </dd>
             </div>
@@ -147,8 +175,8 @@ export default function SettingsDesk() {
         <div className="max-w-2xl rounded-lg border border-border p-6">
           <h2 className="text-sm font-semibold">Platform settings</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Applied live. Refund thresholds are compared in paise; the fee rate is a fraction (0–1).
-            Updated {settings !== undefined ? formatDateTime(settings.updatedAt) : ''}.
+            Changes take effect immediately for new orders and refund requests.
+            {settings !== undefined ? ` Last updated ${formatDateTime(settings.updatedAt)}.` : ''}
           </p>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -163,12 +191,13 @@ export default function SettingsDesk() {
                 setFeeRateDraft(event.target.value);
               }}
               placeholder={settings !== undefined ? String(settings.platformFeeRate) : ''}
+              {...feeRateHint(feeRateDraft, settings?.platformFeeRate)}
               {...(feeRateDraft !== '' && !feeRateValid
-                ? { error: 'Must be a number between 0 and 1' }
+                ? { error: 'Enter a value between 0 and 1 — for example, 0.15 means 15%.' }
                 : {})}
             />
             <TextField
-              label="Single approver threshold (paise)"
+              label="One-approver limit (in paise)"
               type="number"
               min={0}
               step={100}
@@ -176,15 +205,16 @@ export default function SettingsDesk() {
               onChange={(event) => {
                 setSingleDraft(event.target.value);
               }}
+              {...paiseHint(singleDraft, settings?.refundSingleApproverThresholdPaise)}
               placeholder={
                 settings !== undefined ? String(settings.refundSingleApproverThresholdPaise) : ''
               }
               {...(singleDraft !== '' && !singleValid
-                ? { error: 'Must be a whole number of paise, 0 or more' }
+                ? { error: 'Enter a whole number of paise (100 paise = ₹1).' }
                 : {})}
             />
             <TextField
-              label="Dual approver threshold (paise)"
+              label="Two-approver limit (in paise)"
               type="number"
               min={0}
               step={100}
@@ -192,11 +222,12 @@ export default function SettingsDesk() {
               onChange={(event) => {
                 setDualDraft(event.target.value);
               }}
+              {...paiseHint(dualDraft, settings?.refundDualApproverThresholdPaise)}
               placeholder={
                 settings !== undefined ? String(settings.refundDualApproverThresholdPaise) : ''
               }
               {...(dualDraft !== '' && !dualValid
-                ? { error: 'Must be a whole number of paise, 0 or more' }
+                ? { error: 'Enter a whole number of paise (100 paise = ₹1).' }
                 : {})}
             />
             <div className="flex items-end gap-2">
@@ -222,7 +253,9 @@ export default function SettingsDesk() {
                 </Button>
               ) : null}
               {saveMutation.isError ? (
-                <span className="text-xs text-destructive">Save failed.</span>
+                <span role="alert" className="text-xs text-destructive">
+                  The changes could not be saved. Please try again.
+                </span>
               ) : null}
             </div>
           </div>
@@ -232,8 +265,8 @@ export default function SettingsDesk() {
               <p className="text-sm font-medium">Maintenance mode</p>
               <p className="text-xs text-muted-foreground">
                 {settings?.maintenanceMode
-                  ? 'On — affected flows are gated.'
-                  : 'Off — normal operation.'}
+                  ? 'On — parts of the platform are paused for users until you turn it off.'
+                  : 'Off — the platform is running normally.'}
               </p>
             </div>
             <Button
@@ -241,14 +274,34 @@ export default function SettingsDesk() {
               size="sm"
               disabled={maintenanceMutation.isPending}
               onClick={() => {
-                maintenanceMutation.mutate(!settings?.maintenanceMode);
+                const turnOn = settings?.maintenanceMode !== true;
+                void confirm(
+                  turnOn
+                    ? {
+                        title: 'Turn on maintenance mode?',
+                        consequence:
+                          'Parts of the platform will be paused for all users until you turn it off again.',
+                        confirmLabel: 'Yes, turn on',
+                        tone: 'destructive',
+                      }
+                    : {
+                        title: 'Turn off maintenance mode?',
+                        consequence:
+                          'The platform goes back to normal for all users straight away.',
+                        confirmLabel: 'Yes, turn off',
+                      },
+                ).then((result) => {
+                  if (result !== null) {
+                    maintenanceMutation.mutate(turnOn);
+                  }
+                });
               }}
             >
               {maintenanceMutation.isPending
                 ? 'Updating…'
                 : settings?.maintenanceMode
-                  ? 'Disable'
-                  : 'Enable'}
+                  ? 'Turn off'
+                  : 'Turn on'}
             </Button>
           </div>
         </div>

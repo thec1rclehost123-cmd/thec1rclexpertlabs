@@ -6,6 +6,7 @@ import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
+import { useConfirm } from '@/components/admin/confirm-dialog';
 import { PageHeader } from '@/components/admin/page-header';
 import { StatusFilter } from '@/components/admin/status-filter';
 import {
@@ -49,6 +50,7 @@ const RUNNABLE = new Set<AdminPayoutStatus>(['requested', 'processing', 'failed'
 
 export default function PayoutsDesk() {
   const queryClient = useQueryClient();
+  const { confirm, dialog } = useConfirm();
   const [filter, setFilter] = useState<Filter>('all');
   const [raising, setRaising] = useState<Raising | null>(null);
   const [reason, setReason] = useState('');
@@ -117,6 +119,7 @@ export default function PayoutsDesk() {
 
   return (
     <div className="flex flex-col gap-6">
+      {dialog}
       <div className="flex items-start justify-between gap-4">
         <PageHeader
           title="Payouts"
@@ -143,7 +146,7 @@ export default function PayoutsDesk() {
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No payouts" description="Nothing matches this filter." />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div className="table-sticky-actions overflow-x-auto rounded-lg border border-border">
           <table className="w-full divide-y divide-border text-sm">
             <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -353,8 +356,38 @@ export default function PayoutsDesk() {
                               variant="outline"
                               disabled={runMutation.isPending}
                               onClick={() => {
-                                setRunning(payout.id);
-                                runMutation.mutate(payout.id);
+                                void confirm({
+                                  title: 'Run this payout now?',
+                                  consequence:
+                                    'The money will be sent to the host straight away. This cannot be undone.',
+                                  confirmLabel: `Yes, send ${formatPaise(payout.amountPaise)}`,
+                                  tone: 'destructive',
+                                  details: (
+                                    <>
+                                      <p>
+                                        <span className="text-muted-foreground">Amount:</span>{' '}
+                                        {formatPaise(payout.amountPaise)}
+                                      </p>
+                                      <p>
+                                        <span className="text-muted-foreground">Payout ID:</span>{' '}
+                                        <span className="break-all font-mono text-xs">
+                                          {payout.id}
+                                        </span>
+                                      </p>
+                                      <p>
+                                        <span className="text-muted-foreground">Host ID:</span>{' '}
+                                        <span className="break-all font-mono text-xs">
+                                          {payout.organizationId}
+                                        </span>
+                                      </p>
+                                    </>
+                                  ),
+                                }).then((result) => {
+                                  if (result !== null) {
+                                    setRunning(payout.id);
+                                    runMutation.mutate(payout.id);
+                                  }
+                                });
                               }}
                             >
                               Run

@@ -94,7 +94,7 @@ export default function DisputesDesk() {
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No disputes" description="Nothing matches this filter." />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div className="table-sticky-actions overflow-x-auto rounded-lg border border-border">
           <table className="w-full divide-y divide-border text-sm">
             <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>

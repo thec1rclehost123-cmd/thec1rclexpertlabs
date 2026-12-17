@@ -5,6 +5,8 @@ import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
+import { useConfirm } from '@/components/admin/confirm-dialog';
+import { LabeledId } from '@/components/admin/labeled-id';
 import { PageHeader } from '@/components/admin/page-header';
 import {
   exportHostsCsv,
@@ -14,7 +16,6 @@ import {
 } from '@/lib/admin/admin-api';
 import {
   formatDateTime,
-  shortId,
   StatusBadge,
   HOST_STATUS_LABELS,
   hostStatusTone,
@@ -26,6 +27,7 @@ interface Suspending {
 
 export default function HostsDesk() {
   const queryClient = useQueryClient();
+  const { confirm, dialog } = useConfirm();
   const [suspending, setSuspending] = useState<Suspending | null>(null);
 
   const list = useQuery({
@@ -62,6 +64,7 @@ export default function HostsDesk() {
 
   return (
     <div className="flex flex-col gap-6">
+      {dialog}
       <div className="flex items-start justify-between gap-4">
         <PageHeader
           title="Hosts"
@@ -91,7 +94,7 @@ export default function HostsDesk() {
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No hosts" description="No organizer organizations yet." />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div className="table-sticky-actions overflow-x-auto rounded-lg border border-border">
           <table className="w-full divide-y divide-border text-sm">
             <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -120,9 +123,11 @@ export default function HostsDesk() {
                 <tr key={host.id}>
                   <td className="px-4 py-3">
                     <p className="font-medium">{host.name}</p>
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {host.slug} · owner {shortId(host.ownerId)}
-                    </p>
+                    <div className="mt-0.5 flex flex-col gap-0.5">
+                      <LabeledId label="Handle" value={host.slug} copyable={false} />
+                      <LabeledId label="Host ID" value={host.id} />
+                      <LabeledId label="Owner user ID" value={host.ownerId} />
+                    </div>
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge
@@ -185,7 +190,23 @@ export default function HostsDesk() {
                           variant="outline"
                           disabled={reinstateMutation.isPending}
                           onClick={() => {
-                            reinstateMutation.mutate(host.id);
+                            void confirm({
+                              title: 'Reinstate this host?',
+                              consequence:
+                                'The host becomes active again and can run events and sell tickets straight away.',
+                              confirmLabel: 'Yes, reinstate',
+                              details: (
+                                <>
+                                  <p>
+                                    <span className="text-muted-foreground">Host:</span> {host.name}
+                                  </p>
+                                </>
+                              ),
+                            }).then((result) => {
+                              if (result !== null) {
+                                reinstateMutation.mutate(host.id);
+                              }
+                            });
                           }}
                           aria-busy={reinstateMutation.isPending}
                         >
