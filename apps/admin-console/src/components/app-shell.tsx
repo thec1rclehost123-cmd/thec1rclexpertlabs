@@ -244,15 +244,18 @@ export function AppShell({
 
           <div className="ml-auto flex items-center gap-1.5">
             {user === null ? null : (
-              <span
-                title={user.email}
-                className="hidden items-center gap-1.5 rounded-full border border-border py-1 pl-1 pr-2.5 text-xs text-muted-foreground md:flex"
+              <Link
+                href="/settings"
+                title="View your admin profile"
+                aria-label={`Your admin profile (${user.email})`}
+                aria-current={pathname === '/settings' ? 'page' : undefined}
+                className="flex items-center gap-1.5 rounded-full border border-border p-1 text-xs text-muted-foreground transition-colors hover:border-primary/60 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:pr-2.5"
               >
                 <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
                   {initials(user.email)}
                 </span>
-                <span className="max-w-[12rem] truncate">{user.email}</span>
-              </span>
+                <span className="hidden max-w-[12rem] truncate md:inline">{user.email}</span>
+              </Link>
             )}
             <button
               type="button"

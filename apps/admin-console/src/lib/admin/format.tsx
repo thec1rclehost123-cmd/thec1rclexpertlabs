@@ -18,12 +18,21 @@ import type {
   SupportTicketCategory,
 } from '@/lib/admin/contract-types';
 
+const INR = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+/**
+ * The one money style for the whole console: Indian grouping, rupee sign and
+ * always two decimals — ₹3,047.80, ₹2,177.00, ₹12,34,567.50. Exact to the
+ * paisa (never rounded to whole rupees) so amounts line up and reconcile.
+ * Every amount shown in the console must go through this helper.
+ */
 export function formatPaise(paise: number): string {
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 0,
-  }).format(paise / 100);
+  return INR.format(paise / 100);
 }
 
 export function formatDateTime(value: string): string {

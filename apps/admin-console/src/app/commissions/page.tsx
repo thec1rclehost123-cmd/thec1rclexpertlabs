@@ -6,9 +6,10 @@ import { Fragment, useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
+import { LabeledId } from '@/components/admin/labeled-id';
 import { PageHeader } from '@/components/admin/page-header';
 import { listHosts, raiseCommissionAdjustProposal } from '@/lib/admin/admin-api';
-import { formatDateTime, shortId, StatusBadge } from '@/lib/admin/format';
+import { formatDateTime, StatusBadge } from '@/lib/admin/format';
 
 import type { adminHostDtoSchema } from '@c1rcle/contracts';
 import type { z } from 'zod';
@@ -55,7 +56,7 @@ export default function CommissionsDesk() {
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No organizations" description="There are no hosts to commission yet." />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div className="table-sticky-actions overflow-x-auto rounded-lg border border-border">
           <table className="w-full divide-y divide-border text-sm">
             <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -88,9 +89,10 @@ export default function CommissionsDesk() {
                     <tr>
                       <td className="px-4 py-3">
                         <p className="font-medium">{org.name}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          {org.slug} · {shortId(org.id)}
-                        </p>
+                        <div className="mt-0.5 flex flex-col gap-0.5">
+                          <LabeledId label="Handle" value={org.slug} copyable={false} />
+                          <LabeledId label="Host ID" value={org.id} />
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <StatusBadge label={org.status} />

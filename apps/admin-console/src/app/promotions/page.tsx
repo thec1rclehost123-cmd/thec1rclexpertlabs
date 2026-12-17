@@ -6,7 +6,7 @@ import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
 import { PageHeader } from '@/components/admin/page-header';
 import { exportPromotionsCsv, listPromotions } from '@/lib/admin/admin-api';
-import { formatDateTime, shortId, StatusBadge } from '@/lib/admin/format';
+import { formatDateTime, formatPaise, shortId, StatusBadge } from '@/lib/admin/format';
 
 export default function PromotionsDesk() {
   const list = useQuery({
@@ -89,7 +89,7 @@ export default function PromotionsDesk() {
                   <td className="px-4 py-3 text-right">
                     {promo.discountType === 'percent'
                       ? `${promo.discountValue.toString()}%`
-                      : `₹${(promo.discountValue / 100).toLocaleString('en-IN')}`}
+                      : formatPaise(promo.discountValue)}
                   </td>
                   <td className="px-4 py-3 text-right">
                     {promo.redemptionCount}

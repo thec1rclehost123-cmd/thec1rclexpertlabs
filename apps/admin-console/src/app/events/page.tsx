@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
+import { useConfirm } from '@/components/admin/confirm-dialog';
 import { PageHeader } from '@/components/admin/page-header';
 import {
   listEvents,
@@ -26,6 +27,7 @@ const FORCE_COMPLETABLE = new Set(['published', 'sales_paused', 'started']);
 
 export default function EventsDesk() {
   const queryClient = useQueryClient();
+  const { confirm, dialog } = useConfirm();
 
   const list = useQuery({
     queryKey: ['admin', 'events'],
@@ -58,6 +60,7 @@ export default function EventsDesk() {
 
   return (
     <div className="flex flex-col gap-6">
+      {dialog}
       <div className="flex items-start justify-between gap-4">
         <PageHeader
           title="Events"
@@ -87,7 +90,7 @@ export default function EventsDesk() {
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No events" description="Nothing is published yet." />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div className="table-sticky-actions overflow-x-auto rounded-lg border border-border">
           <table className="w-full divide-y divide-border text-sm">
             <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -160,7 +163,24 @@ export default function EventsDesk() {
                             variant="outline"
                             disabled={resumeMutation.isPending}
                             onClick={() => {
-                              resumeMutation.mutate(event.id);
+                              void confirm({
+                                title: 'Resume ticket sales?',
+                                consequence:
+                                  'Customers will be able to buy tickets for this event again straight away.',
+                                confirmLabel: 'Yes, resume sales',
+                                details: (
+                                  <>
+                                    <p>
+                                      <span className="text-muted-foreground">Event:</span>{' '}
+                                      {event.title}
+                                    </p>
+                                  </>
+                                ),
+                              }).then((result) => {
+                                if (result !== null) {
+                                  resumeMutation.mutate(event.id);
+                                }
+                              });
                             }}
                             aria-busy={resumeMutation.isPending}
                           >
@@ -172,7 +192,25 @@ export default function EventsDesk() {
                             variant="ghost"
                             disabled={pauseMutation.isPending}
                             onClick={() => {
-                              pauseMutation.mutate(event.id);
+                              void confirm({
+                                title: 'Pause ticket sales?',
+                                consequence:
+                                  'Customers will not be able to buy tickets for this event until sales are resumed. Tickets already sold stay valid.',
+                                confirmLabel: 'Yes, pause sales',
+                                tone: 'destructive',
+                                details: (
+                                  <>
+                                    <p>
+                                      <span className="text-muted-foreground">Event:</span>{' '}
+                                      {event.title}
+                                    </p>
+                                  </>
+                                ),
+                              }).then((result) => {
+                                if (result !== null) {
+                                  pauseMutation.mutate(event.id);
+                                }
+                              });
                             }}
                             aria-busy={pauseMutation.isPending}
                           >
@@ -185,7 +223,25 @@ export default function EventsDesk() {
                             variant="ghost"
                             disabled={forceCompleteMutation.isPending}
                             onClick={() => {
-                              forceCompleteMutation.mutate(event.id);
+                              void confirm({
+                                title: 'Mark this event as completed?',
+                                consequence:
+                                  'Use this only for a past event that did not close on its own. The event will be ended for good and cannot be reopened.',
+                                confirmLabel: 'Yes, complete event',
+                                tone: 'destructive',
+                                details: (
+                                  <>
+                                    <p>
+                                      <span className="text-muted-foreground">Event:</span>{' '}
+                                      {event.title}
+                                    </p>
+                                  </>
+                                ),
+                              }).then((result) => {
+                                if (result !== null) {
+                                  forceCompleteMutation.mutate(event.id);
+                                }
+                              });
                             }}
                             aria-busy={forceCompleteMutation.isPending}
                             title="Force-end a past event whose lifecycle never transitioned"

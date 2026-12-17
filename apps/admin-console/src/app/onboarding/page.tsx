@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
@@ -45,21 +46,85 @@ const REQUIRED_DOCUMENT_LABELS_BUSINESS = [
   'sig_selfie',
 ];
 
+/** Plain names for the document labels the gateway uses. */
+const DOCUMENT_NAMES: Record<string, string> = {
+  id_front: 'ID (front)',
+  id_back: 'ID (back)',
+  selfie: 'Selfie',
+  registration_certificate: 'Registration certificate',
+  sig_id_front: 'Signatory ID (front)',
+  sig_id_back: 'Signatory ID (back)',
+  sig_selfie: 'Signatory selfie',
+};
+
+interface ApprovalBlocker {
+  readonly label: string;
+  readonly problem: 'not uploaded' | 'waiting for KYC check' | 'rejected on KYC check';
+}
+
 /**
- * Mirrors the backend's KYC gate (`allRequiredDocumentsVerified` in
- * `packages/core/src/domain/models/onboarding.ts`) so the Approve button
- * can be disabled client-side with a clear reason, rather than just
- * bouncing off a 400 after the admin clicks it.
+ * Which required documents stop this application from being approved, and
+ * why. Mirrors the backend's KYC gate (`allRequiredDocumentsVerified` in
+ * `packages/core/src/domain/models/onboarding.ts`): an application is
+ * approvable only when this returns an empty list. Used to lock the Approve
+ * button AND to tell the admin exactly what is missing.
  */
-function allRequiredDocumentsVerified(application: OnboardingRequestDto): boolean {
+function approvalBlockers(application: OnboardingRequestDto): ApprovalBlocker[] {
   const required =
     application.profile.entityType === 'business'
       ? REQUIRED_DOCUMENT_LABELS_BUSINESS
       : REQUIRED_DOCUMENT_LABELS;
-  return required.every((label) =>
-    application.documents.some(
-      (document) => document.label === label && document.status === 'verified',
-    ),
+  return required.flatMap((label): ApprovalBlocker[] => {
+    const document = application.documents.find((candidate) => candidate.label === label);
+    const name = DOCUMENT_NAMES[label] ?? label;
+    if (document === undefined) {
+      return [{ label: name, problem: 'not uploaded' }];
+    }
+    if (document.status === 'pending') {
+      return [{ label: name, problem: 'waiting for KYC check' }];
+    }
+    if (document.status === 'rejected') {
+      return [{ label: name, problem: 'rejected on KYC check' }];
+    }
+    return [];
+  });
+}
+
+/** The visible explanation under a locked Approve button. */
+function ApprovalBlockedReason({
+  id,
+  blockers,
+}: {
+  readonly id: string;
+  readonly blockers: readonly ApprovalBlocker[];
+}) {
+  const needsKycDesk = blockers.some((blocker) => blocker.problem === 'waiting for KYC check');
+  return (
+    <div
+      id={id}
+      className="w-64 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-left text-xs"
+    >
+      <p className="font-medium text-foreground">Approve is locked until KYC is complete:</p>
+      <ul className="mt-1 list-disc pl-4 text-muted-foreground">
+        {blockers.map((blocker) => (
+          <li key={blocker.label}>
+            {blocker.label} — {blocker.problem}
+          </li>
+        ))}
+      </ul>
+      {needsKycDesk ? (
+        <Link
+          href="/kyc-review"
+          className="mt-1 inline-block font-medium text-primary underline-offset-4 hover:underline"
+        >
+          Verify documents on KYC review →
+        </Link>
+      ) : (
+        <p className="mt-1 text-muted-foreground">
+          Use Request changes to ask the applicant for the missing documents.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -166,7 +231,7 @@ export default function OnboardingDesk() {
           description="No applications match this status."
         />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div className="table-sticky-actions overflow-x-auto rounded-lg border border-border">
           <table className="w-full divide-y divide-border text-sm">
             <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -194,7 +259,9 @@ export default function OnboardingDesk() {
               {list.data.items.map((application) => {
                 const isReviewing = reviewing?.applicationId === application.id;
                 const reviewable = IN_REVIEWABLE.includes(application.status);
-                const docsVerified = allRequiredDocumentsVerified(application);
+                const blockers = approvalBlockers(application);
+                const docsVerified = blockers.length === 0;
+                const blockedReasonId = `approve-blocked-${application.id}`;
                 return (
                   <tr key={application.id}>
                     <td className="px-4 py-3">
@@ -295,11 +362,7 @@ export default function OnboardingDesk() {
                                 size="sm"
                                 variant="primary"
                                 disabled={!docsVerified}
-                                title={
-                                  docsVerified
-                                    ? undefined
-                                    : 'All required documents must be verified on the KYC desk first'
-                                }
+                                aria-describedby={docsVerified ? undefined : blockedReasonId}
                                 onClick={() => {
                                   setReviewing({ applicationId: application.id, mode: 'approve' });
                                   setNote('');
@@ -329,9 +392,7 @@ export default function OnboardingDesk() {
                               </Button>
                             </div>
                             {docsVerified ? null : (
-                              <p className="text-xs text-muted-foreground">
-                                Needs KYC verification
-                              </p>
+                              <ApprovalBlockedReason id={blockedReasonId} blockers={blockers} />
                             )}
                           </div>
                         ) : (

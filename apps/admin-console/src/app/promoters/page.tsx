@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
+import { useConfirm } from '@/components/admin/confirm-dialog';
 import { PageHeader } from '@/components/admin/page-header';
 import {
   exportPromotersCsv,
@@ -27,6 +28,7 @@ interface Suspending {
 
 export default function PromotersDesk() {
   const queryClient = useQueryClient();
+  const { confirm, dialog } = useConfirm();
   const [suspending, setSuspending] = useState<Suspending | null>(null);
 
   const list = useQuery({
@@ -63,6 +65,7 @@ export default function PromotersDesk() {
 
   return (
     <div className="flex flex-col gap-6">
+      {dialog}
       <div className="flex items-start justify-between gap-4">
         <PageHeader
           title="Promoters"
@@ -92,7 +95,7 @@ export default function PromotersDesk() {
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No promoter assignments" description="Nothing has been assigned yet." />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div className="table-sticky-actions overflow-x-auto rounded-lg border border-border">
           <table className="w-full divide-y divide-border text-sm">
             <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -189,7 +192,32 @@ export default function PromotersDesk() {
                           variant="outline"
                           disabled={reinstateMutation.isPending}
                           onClick={() => {
-                            reinstateMutation.mutate(assignment.promoterId);
+                            void confirm({
+                              title: 'Reinstate this promoter?',
+                              consequence:
+                                'The promoter becomes active again and can earn commission on this event straight away.',
+                              confirmLabel: 'Yes, reinstate',
+                              details: (
+                                <>
+                                  <p>
+                                    <span className="text-muted-foreground">Promoter ID:</span>{' '}
+                                    <span className="break-all font-mono text-xs">
+                                      {assignment.promoterId}
+                                    </span>
+                                  </p>
+                                  <p>
+                                    <span className="text-muted-foreground">Event ID:</span>{' '}
+                                    <span className="break-all font-mono text-xs">
+                                      {assignment.eventId}
+                                    </span>
+                                  </p>
+                                </>
+                              ),
+                            }).then((result) => {
+                              if (result !== null) {
+                                reinstateMutation.mutate(assignment.promoterId);
+                              }
+                            });
                           }}
                           aria-busy={reinstateMutation.isPending}
                         >

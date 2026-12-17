@@ -11,3 +11,28 @@
   --color-urgent: oklch(0.68 0.24 340);
   --color-urgent-foreground: oklch(0.99 0.01 340);
 }
+
+/*
+ * Pins a table's last column (the row actions: Approve / Reject / Ban …) to
+ * the right edge of its horizontally-scrolling wrapper, so the buttons stay
+ * on screen on narrow viewports instead of being pushed out of view. Put the
+ * class on the `overflow-x-auto` wrapper of any table whose last column holds
+ * actions. The cell needs an opaque background or scrolled content shows
+ * through; the header cell re-creates `bg-muted/50` over the page background.
+ */
+@layer components {
+  .table-sticky-actions :is(th, td):last-child {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background-color: var(--color-background);
+    box-shadow: -1px 0 0 var(--color-border);
+  }
+
+  .table-sticky-actions thead th:last-child {
+    background-image: linear-gradient(
+      color-mix(in oklab, var(--color-muted) 50%, transparent),
+      color-mix(in oklab, var(--color-muted) 50%, transparent)
+    );
+  }
+}

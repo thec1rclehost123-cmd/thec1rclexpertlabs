@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
+import { useConfirm } from '@/components/admin/confirm-dialog';
 import { OnboardingDetailDialog } from '@/components/admin/onboarding-detail-dialog';
 import { PageHeader } from '@/components/admin/page-header';
 import {
@@ -55,6 +56,7 @@ const DOCUMENT_STATUS_LABEL: Record<OnboardingDocumentStatus, string> = {
 
 export default function KycReviewDesk() {
   const queryClient = useQueryClient();
+  const { confirm, dialog } = useConfirm();
   const [rejecting, setRejecting] = useState<Rejecting | null>(null);
   const [reason, setReason] = useState('');
   const [viewingDetails, setViewingDetails] = useState<OnboardingRequestDto | null>(null);
@@ -106,6 +108,7 @@ export default function KycReviewDesk() {
 
   return (
     <div className="flex flex-col gap-6">
+      {dialog}
       <PageHeader
         title="KYC review"
         description="Verify or reject each uploaded document — not the application itself. An applicant is approved or rejected on the Onboarding desk, which requires every required document verified here first."
@@ -260,9 +263,30 @@ export default function KycReviewDesk() {
                               variant="primary"
                               disabled={document.status === 'verified' || verifyMutation.isPending}
                               onClick={() => {
-                                verifyMutation.mutate({
-                                  applicationId: application.id,
-                                  label: document.label,
+                                void confirm({
+                                  title: 'Mark this document as verified?',
+                                  consequence:
+                                    'Only verify a real, readable ID document that matches the applicant. Verified documents count towards approving the application.',
+                                  confirmLabel: 'Yes, verify document',
+                                  details: (
+                                    <>
+                                      <p>
+                                        <span className="text-muted-foreground">Applicant:</span>{' '}
+                                        {application.profile.legalName}
+                                      </p>
+                                      <p>
+                                        <span className="text-muted-foreground">Document:</span>{' '}
+                                        {document.label}
+                                      </p>
+                                    </>
+                                  ),
+                                }).then((result) => {
+                                  if (result !== null) {
+                                    verifyMutation.mutate({
+                                      applicationId: application.id,
+                                      label: document.label,
+                                    });
+                                  }
                                 });
                               }}
                             >

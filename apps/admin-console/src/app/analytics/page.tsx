@@ -4,9 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 
 import { ErrorState, LoadingState } from '@c1rcle/ui';
 
+import { LabeledId } from '@/components/admin/labeled-id';
 import { PageHeader } from '@/components/admin/page-header';
 import { getAnalyticsSummary } from '@/lib/admin/admin-api';
-import { formatPaise, shortId } from '@/lib/admin/format';
+import { formatPaise } from '@/lib/admin/format';
 
 function StatCard({ label, value }: { readonly label: string; readonly value: string }) {
   return (
@@ -73,9 +74,7 @@ export default function AnalyticsDesk() {
                       <tr key={org.organizationId}>
                         <td className="px-4 py-3">
                           <p className="font-medium">{org.name}</p>
-                          <p className="font-mono text-xs text-muted-foreground">
-                            {shortId(org.organizationId)}
-                          </p>
+                          <LabeledId label="Host ID" value={org.organizationId} />
                         </td>
                         <td className="px-4 py-3 text-right">{formatPaise(org.revenuePaise)}</td>
                       </tr>

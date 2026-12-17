@@ -48,4 +48,16 @@ describe('C1RCLE Admin Console AppShell', () => {
       'page',
     );
   });
+
+  it('opens the admin profile when the profile chip at top right is clicked', () => {
+    render(
+      <AppShell initialUser={{ user: mockUser }}>
+        <div>Overview content</div>
+      </AppShell>,
+    );
+
+    expect(
+      screen.getByRole('link', { name: 'Your admin profile (platform@c1rcle.app)' }),
+    ).toHaveAttribute('href', '/settings');
+  });
 });
