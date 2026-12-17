@@ -182,6 +182,9 @@ export function clearCsrfCookie(res: NextResponse): void {
   res.cookies.set(csrfCookieName(), '', { path: '/', maxAge: 0 });
 }
 
+/** Upper bound on a gateway auth call, so a hung upstream fails fast as a 503. */
+const GATEWAY_TIMEOUT_MS = 15_000;
+
 interface ForwardInit {
   readonly method: 'GET' | 'POST';
   readonly body?: unknown;
@@ -203,13 +206,31 @@ export async function forwardToGateway(path: string, init: ForwardInit): Promise
     headers['cookie'] = cookie;
   }
 
-  return fetch(`${gatewayBaseUrl()}${path}`, {
-    method: init.method,
-    headers,
-    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-    redirect: 'manual',
-    cache: 'no-store',
-  });
+  try {
+    return await fetch(`${gatewayBaseUrl()}${path}`, {
+      method: init.method,
+      headers,
+      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      redirect: 'manual',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
+    });
+  } catch {
+    // Network-level failure (gateway down, DNS, connection refused, or no
+    // response within GATEWAY_TIMEOUT_MS — e.g. a stalled tunnel). Without
+    // this the route handler throws and Next answers a bare, body-less 500.
+    // Synthesise a 503 in the gateway's flat envelope so every caller's
+    // existing `!response.ok` → `passThroughGatewayError` path reports it.
+    return new Response(
+      JSON.stringify({
+        code: 'unavailable',
+        message: 'The authentication service is unavailable.',
+        status: 503,
+        requestId: newRequestId(),
+      }),
+      { status: 503, headers: { 'content-type': 'application/json' } },
+    );
+  }
 }
 
 interface ParsedSetCookie {

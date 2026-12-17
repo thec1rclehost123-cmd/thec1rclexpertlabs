@@ -33,6 +33,19 @@ const nextConfig: NextConfig = {
 
   images: { formats: ['image/avif', 'image/webp'] },
 
+  /*
+   * Same-origin gateway proxy (opt-in via the server-only API_PROXY_TARGET,
+   * declared in packages/config/src/schema.ts). Browser calls go to
+   * /gateway/* on this app and are forwarded server-side, so the gateway
+   * needs no CORS entry for this origin and its URL never reaches the bundle.
+   */
+  rewrites() {
+    const target = process.env['API_PROXY_TARGET']?.replace(/\/$/, '');
+    return Promise.resolve(
+      target ? [{ source: '/gateway/:path*', destination: `${target}/:path*` }] : [],
+    );
+  },
+
   headers() {
     return Promise.resolve([
       {
