@@ -4,13 +4,13 @@ build/
 coverage/
 *.tsbuildinfo
 .turbo/
+# Env files — development / staging / production. All hold secrets; only the
+# documented template (.env.example) is committed.
 .env
-.env.local
-.env.development
-.env.production
-.env.staging
-.env.docker
-.env.*.local
+.env.*
+!.env.example
+# Root-level shared secret bundles (e.g. C1RCLE-SHARED.env, <service>.env).
+*.env
 # Test harness snapshots of the local emulator env (regenerated per run).
 *.emulator.bak
 .temp

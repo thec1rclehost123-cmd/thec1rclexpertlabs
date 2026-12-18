@@ -22,6 +22,7 @@ import { createRedisClient, createRedisReadinessCheck } from './lib/redis.js';
 import { createRequestIdGenerator, onRequestHook } from './lib/request-tracing.js';
 import { createGatewayRuntimeState, type GatewayRuntimeState } from './lib/runtime-state.js';
 import { createV2Services } from './lib/v2-services.js';
+import apiDocsPlugin from './plugins/api-docs.js';
 import cachePlugin from './plugins/cache.js';
 import { errorHandler } from './plugins/error-handler.js';
 import rateLimitPlugin from './plugins/rate-limit.js';
@@ -220,6 +221,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
   await app.register(rateLimitPlugin, { store: rateLimitStore });
   await app.register(cachePlugin);
+
+  // Interactive API reference at `/docs`. Must precede the route manifest: it
+  // learns the routes from an `onRoute` hook. Off in production unless
+  // API_DOCS_ENABLED=true, so a live deployment never advertises its surface
+  // by default.
+  if (config.API_DOCS_ENABLED ?? config.NODE_ENV !== 'production') {
+    await app.register(apiDocsPlugin, {
+      version: config.APP_VERSION,
+      buildSha: config.BUILD_SHA,
+    });
+  }
 
   app.setErrorHandler((error, request, reply) => {
     errorHandler(logger, error, request, reply);

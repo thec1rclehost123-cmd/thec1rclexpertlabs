@@ -31,7 +31,7 @@ import { createV2Services } from '../lib/v2-services.js';
  *
  * v1 credentials come from `thec1rcle/apps/api-gateway/.env.development`
  * (read-only connection, never written to). v2 credentials come from this
- * app's own `.env.local` via `getGatewayConfig()` (same as every other
+ * app's own `.env.development` via `getGatewayConfig()` (same as every other
  * script in this directory).
  *
  * Usage: `pnpm --filter api-gateway exec tsx src/scripts/migrate-and-seed-v1-sample.ts`

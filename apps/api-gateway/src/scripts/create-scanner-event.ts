@@ -10,7 +10,7 @@ import { createV2Services } from '../lib/v2-services.js';
  *
  * Recreates the earlier throwaway "event-creator" dev script that was lost
  * locally. Semantics are identical to `seed-scanner-e2e.ts` (writes real
- * records to whatever FIRESTORE_PROJECT_ID `.env.local` points at — currently
+ * records to whatever FIRESTORE_PROJECT_ID `.env.development` points at — currently
  * `c1rcle-v2` — via `services.repos()`), but the event targets the existing
  * partner test org ("Anil Venue One") instead of a fresh seed org.
  *
@@ -19,7 +19,7 @@ import { createV2Services } from '../lib/v2-services.js';
  * which is 02:30 IST the next day. Everything is `doorcode_20261003_`-prefixed
  * so re-runs (with a new date) never collide with prior records.
  *
- * Usage: `pnpm --filter api-gateway exec tsx --env-file-if-exists=.env.local src/scripts/create-scanner-event.ts`
+ * Usage: `pnpm --filter api-gateway exec tsx --env-file-if-exists=.env.development src/scripts/create-scanner-event.ts`
  */
 const OWNER_USER_ID = 'lmwqDUh54w2PFEd6tmLJ'; // anilvenue1@yopmail.com — Anil Venue One
 const ORG_MATCH = 'anil venue one';

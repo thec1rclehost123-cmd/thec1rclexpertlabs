@@ -13,6 +13,18 @@ export interface V2ValidationSchemas {
 }
 
 /**
+ * Every handler `validateV2` returns carries its schemas under this key, so the
+ * API reference (`lib/api-docs`) can describe a route's inputs from the very
+ * schemas that validate them. Read-only metadata: validation never reads it.
+ */
+export const V2_VALIDATION_SCHEMAS = Symbol.for('c1rcle.validateV2.schemas');
+
+export function getV2ValidationSchemas(handler: unknown): V2ValidationSchemas | undefined {
+  if (typeof handler !== 'function') return undefined;
+  return (handler as { [V2_VALIDATION_SCHEMAS]?: V2ValidationSchemas })[V2_VALIDATION_SCHEMAS];
+}
+
+/**
  * 🛡️ V2 Centralized Validation Plugin
  *
  * Parses body + querystring + params + headers and returns 422 with the
@@ -22,7 +34,7 @@ export interface V2ValidationSchemas {
  */
 export default fp(async (fastify: FastifyInstance) => {
   fastify.decorate('validateV2', (schemas: V2ValidationSchemas) => {
-    return async (request: FastifyRequest, reply: FastifyReply) => {
+    const handler = async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         if (schemas.headers) {
           const validated = await schemas.headers.parseAsync(request.headers);
@@ -59,6 +71,7 @@ export default fp(async (fastify: FastifyInstance) => {
         throw error;
       }
     };
+    return Object.assign(handler, { [V2_VALIDATION_SCHEMAS]: schemas });
   });
 
   fastify.log.info('V2 validation schema plugin initialized');

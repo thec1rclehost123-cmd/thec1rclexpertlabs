@@ -8,7 +8,7 @@ import { createV2Services } from '../lib/v2-services.js';
  * READ-ONLY — mutates nothing.
  *
  * Usage (from repo root — tsx resolves the env file relative to cwd):
- *   pnpm --filter api-gateway exec tsx --env-file-if-exists=apps/api-gateway/.env.local src/scripts/verify-scanner-event.ts
+ *   pnpm --filter api-gateway exec tsx --env-file-if-exists=apps/api-gateway/.env.development src/scripts/verify-scanner-event.ts
  */
 const ORG_ID = '0nP5KOWso3Hgyvs5OSCb';
 const VENUE_ID = 'doorcode_20261003_venue';

@@ -25,7 +25,7 @@ import { createV2Services } from '../lib/v2-services.js';
  * heartbeat — has never actually been run against a real backend, and
  * nothing in this repo could stand a scanner shift up from nothing.
  *
- * Writes real records to whatever `FIRESTORE_PROJECT_ID` `.env.local` points
+ * Writes real records to whatever `FIRESTORE_PROJECT_ID` `.env.development` points
  * at (currently `c1rcle-v2`) via `services.repos()` directly — the same
  * pattern `seed-platform-admin.ts` and `migrate-and-seed-v1-sample.ts` use.
  * A Better Auth user is created through the real HTTP signup route (not
