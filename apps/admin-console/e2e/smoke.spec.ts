@@ -9,9 +9,13 @@ test.describe('C1RCLE Admin Console', () => {
     ).toBeVisible();
   });
 
-  test('exposes a keyboard skip link as the first stop', async ({ page }) => {
+  test('exposes a keyboard skip link as the first stop', async ({ page, browserName }) => {
     await page.goto('/');
-    await page.keyboard.press('Tab');
+    // macOS WebKit (Safari) skips links when tabbing unless Option is held;
+    // every other browser/OS tabs to the first link directly.
+    await page.keyboard.press(
+      browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab',
+    );
 
     await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
   });
@@ -29,19 +33,13 @@ test.describe('C1RCLE Admin Console', () => {
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   });
 
-  // KYC review and the application-decision desk are both newer routes
-  // (apps/admin-console/src/app/{kyc-review,onboarding}/page.tsx) that call a
-  // real backend on load. Same constraint as the sign-in test above: no
-  // session means no desk content to assert, but the redirect itself proves
-  // two things a build error or a missing route could silently break —
-  // the route resolves at all, and it never renders applicant KYC data to an
-  // unauthenticated visitor.
-  for (const route of ['/kyc-review', '/onboarding']) {
-    test(`redirects an unauthenticated visitor away from ${route}`, async ({ page }) => {
-      await page.goto(route);
+  for (const path of ['/onboarding', '/kyc-review']) {
+    test(`gates the ${path} review desk behind sign-in`, async ({ page }) => {
+      await page.goto(path);
 
-      await expect(page).toHaveURL(/\/login(?:[/?#]|$)/);
-      await expect(page.getByLabel('Email')).toBeVisible();
+      await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /Onboarding|KYC review/ })).toHaveCount(0);
     });
   }
 });

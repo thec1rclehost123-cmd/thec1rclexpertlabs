@@ -88,6 +88,9 @@ export const ADMIN_ACTION_LABELS: Record<AdminAction, string> = {
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   ...ADMIN_ACTION_LABELS,
   ADMIN_EXPORT: 'Export audit CSV',
+  'TAX_RULE.create': 'Draft tax rule',
+  'TAX_RULE.enable': 'Enable tax rule',
+  'TAX_RULE.retire': 'Retire tax rule',
 };
 
 export const PAYOUT_STATUS_LABELS: Record<AdminPayoutStatus, string> = {

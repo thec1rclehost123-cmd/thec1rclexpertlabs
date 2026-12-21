@@ -476,23 +476,37 @@ export const PROMOTER_ASSIGNMENT_STATUSES: readonly PromoterAssignmentStatus[] =
 
 export type AdminPromoterActionResponse = z.infer<typeof adminPromoterActionResponseSchema>;
 
+/** Gateway body for promoter suspend/reinstate: `reason` is required, 3–500 chars. */
+export const PROMOTER_REASON_MIN_LENGTH = 3;
+const promoterActionBodySchema = z.object({
+  reason: z.string().trim().min(PROMOTER_REASON_MIN_LENGTH).max(500),
+});
+
 /**
  * Suspends every assignment a promoter (an org member) currently holds —
  * PROMOTER_SUSPEND is a TIER2 direct command, idempotent (a repeat suspend
- * is a no-op returning `affectedAssignments: 0`).
+ * is a no-op returning `affectedAssignments: 0`). The gateway requires a reason.
  */
-export function suspendPromoter(promoterId: string): Promise<AdminPromoterActionResponse> {
+export function suspendPromoter(
+  promoterId: string,
+  reason: string,
+): Promise<AdminPromoterActionResponse> {
   return getAdminApiClient().post({
     path: `/api/v2/admin/promoters/${promoterId}/suspend`,
+    body: promoterActionBodySchema.parse({ reason }),
     headers: { 'idempotency-key': newIdempotencyKey() },
     schema: adminPromoterActionResponseSchema,
   });
 }
 
 /** Reverses `suspendPromoter` — PROMOTER_REINSTATE is a TIER2 direct command. */
-export function reinstatePromoter(promoterId: string): Promise<AdminPromoterActionResponse> {
+export function reinstatePromoter(
+  promoterId: string,
+  reason: string,
+): Promise<AdminPromoterActionResponse> {
   return getAdminApiClient().post({
     path: `/api/v2/admin/promoters/${promoterId}/reinstate`,
+    body: promoterActionBodySchema.parse({ reason }),
     headers: { 'idempotency-key': newIdempotencyKey() },
     schema: adminPromoterActionResponseSchema,
   });

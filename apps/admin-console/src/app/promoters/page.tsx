@@ -1,7 +1,6 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
@@ -10,6 +9,7 @@ import { PageHeader } from '@/components/admin/page-header';
 import {
   exportPromotersCsv,
   listPromoterAssignments,
+  PROMOTER_REASON_MIN_LENGTH,
   reinstatePromoter,
   suspendPromoter,
 } from '@/lib/admin/admin-api';
@@ -22,14 +22,14 @@ import {
   StatusBadge,
 } from '@/lib/admin/format';
 
-interface Suspending {
+interface PromoterAction {
   readonly promoterId: string;
+  readonly reason: string;
 }
 
 export default function PromotersDesk() {
   const queryClient = useQueryClient();
   const { confirm, dialog } = useConfirm();
-  const [suspending, setSuspending] = useState<Suspending | null>(null);
 
   const list = useQuery({
     queryKey: ['admin', 'promoters'],
@@ -42,21 +42,20 @@ export default function PromotersDesk() {
   };
 
   const suspendMutation = useMutation({
-    mutationFn: () => {
-      if (suspending === null) {
-        throw new Error('No promoter selected');
-      }
-      return suspendPromoter(suspending.promoterId);
-    },
-    onSuccess: () => {
-      setSuspending(null);
-      invalidate();
-    },
+    mutationFn: ({ promoterId, reason }: PromoterAction) => suspendPromoter(promoterId, reason),
+    onSuccess: invalidate,
   });
 
   const reinstateMutation = useMutation({
-    mutationFn: (promoterId: string) => reinstatePromoter(promoterId),
+    mutationFn: ({ promoterId, reason }: PromoterAction) => reinstatePromoter(promoterId, reason),
     onSuccess: invalidate,
+  });
+
+  const reasonField = (label: string, placeholder: string) => ({
+    required: true,
+    label,
+    placeholder,
+    minLength: PROMOTER_REASON_MIN_LENGTH,
   });
 
   const exportMutation = useMutation({
@@ -146,57 +145,22 @@ export default function PromotersDesk() {
                   </td>
                   <td className="px-4 py-3">
                     {assignment.status === 'active' ? (
-                      <div className="flex justify-end gap-2">
-                        {suspending?.promoterId === assignment.promoterId ? (
-                          <div className="flex items-center gap-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={suspendMutation.isPending}
-                              onClick={() => {
-                                setSuspending(null);
-                              }}
-                            >
-                              Cancel
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              disabled={suspendMutation.isPending}
-                              onClick={() => {
-                                suspendMutation.mutate();
-                              }}
-                              aria-busy={suspendMutation.isPending}
-                            >
-                              {suspendMutation.isPending ? 'Suspending…' : 'Confirm suspend'}
-                            </Button>
-                          </div>
-                        ) : (
-                          <div className="flex justify-end">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => {
-                                setSuspending({ promoterId: assignment.promoterId });
-                              }}
-                            >
-                              Suspend
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    ) : assignment.status === 'suspended' ? (
                       <div className="flex justify-end">
                         <Button
                           size="sm"
-                          variant="outline"
-                          disabled={reinstateMutation.isPending}
+                          variant="ghost"
+                          disabled={suspendMutation.isPending}
                           onClick={() => {
                             void confirm({
-                              title: 'Reinstate this promoter?',
+                              title: 'Suspend this promoter?',
                               consequence:
-                                'The promoter becomes active again and can earn commission on this event straight away.',
-                              confirmLabel: 'Yes, reinstate',
+                                'Every assignment this promoter holds is suspended, across all events. They stop earning commission until reinstated.',
+                              confirmLabel: 'Yes, suspend',
+                              tone: 'destructive',
+                              reason: reasonField(
+                                'Reason',
+                                'Why is this promoter being suspended?',
+                              ),
                               details: (
                                 <>
                                   <p>
@@ -215,7 +179,56 @@ export default function PromotersDesk() {
                               ),
                             }).then((result) => {
                               if (result !== null) {
-                                reinstateMutation.mutate(assignment.promoterId);
+                                suspendMutation.mutate({
+                                  promoterId: assignment.promoterId,
+                                  reason: result.reason,
+                                });
+                              }
+                            });
+                          }}
+                          aria-busy={suspendMutation.isPending}
+                        >
+                          {suspendMutation.isPending ? 'Suspending…' : 'Suspend'}
+                        </Button>
+                      </div>
+                    ) : assignment.status === 'suspended' ? (
+                      <div className="flex justify-end">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={reinstateMutation.isPending}
+                          onClick={() => {
+                            void confirm({
+                              title: 'Reinstate this promoter?',
+                              consequence:
+                                'The promoter becomes active again and can earn commission on this event straight away.',
+                              confirmLabel: 'Yes, reinstate',
+                              reason: reasonField(
+                                'Reason',
+                                'Why is this promoter being reinstated?',
+                              ),
+                              details: (
+                                <>
+                                  <p>
+                                    <span className="text-muted-foreground">Promoter ID:</span>{' '}
+                                    <span className="break-all font-mono text-xs">
+                                      {assignment.promoterId}
+                                    </span>
+                                  </p>
+                                  <p>
+                                    <span className="text-muted-foreground">Event ID:</span>{' '}
+                                    <span className="break-all font-mono text-xs">
+                                      {assignment.eventId}
+                                    </span>
+                                  </p>
+                                </>
+                              ),
+                            }).then((result) => {
+                              if (result !== null) {
+                                reinstateMutation.mutate({
+                                  promoterId: assignment.promoterId,
+                                  reason: result.reason,
+                                });
                               }
                             });
                           }}
