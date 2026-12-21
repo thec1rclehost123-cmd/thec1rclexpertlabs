@@ -851,7 +851,7 @@ export type AdminPromoterActionResponse = z.infer<typeof adminPromoterActionResp
 /**
  * Suspends every assignment a promoter (an org member) currently holds —
  * PROMOTER_SUSPEND is a TIER2 direct command, idempotent (a repeat suspend
- * is a no-op returning `affectedAssignments: 0`).
+ * is a no-op returning `affectedAssignments: 0`). The gateway requires a reason.
  */
 export function suspendPromoter(
   promoterId: string,

@@ -39,6 +39,8 @@ export interface ConfirmOptions {
     readonly required: boolean;
     readonly label: string;
     readonly placeholder?: string;
+    /** Minimum trimmed length the gateway accepts (e.g. 3). */
+    readonly minLength?: number;
   };
 }
 
@@ -100,7 +102,8 @@ function ConfirmDialog({
 }) {
   const [reason, setReason] = useState('');
   const backRef = useRef<HTMLButtonElement>(null);
-  const reasonMissing = options.reason?.required === true && reason.trim() === '';
+  const minLength = options.reason?.minLength ?? 1;
+  const reasonMissing = options.reason?.required === true && reason.trim().length < minLength;
 
   // Safe default: focus "Go back", so a stray Enter never confirms. When a
   // reason is required the admin has to type anyway, so focus the box.
@@ -158,7 +161,14 @@ function ConfirmDialog({
             autoComplete="off"
             // eslint-disable-next-line jsx-a11y/no-autofocus -- the admin must type here next
             autoFocus
-            {...(reasonMissing && reason !== '' ? { error: 'Please enter a reason.' } : {})}
+            {...(reasonMissing && reason !== ''
+              ? {
+                  error:
+                    minLength > 1
+                      ? `Please enter at least ${String(minLength)} characters.`
+                      : 'Please enter a reason.',
+                }
+              : {})}
           />
         )}
 
