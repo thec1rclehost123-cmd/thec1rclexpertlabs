@@ -1,9 +1,13 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { fixturePartnerDataSource } from '@/data/fixture-partner-data-source';
 
 import { PromoterPartnersScreen } from './PromoterPartnersScreen';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 
 describe('PromoterPartnersScreen', () => {
   it('renders the Promoter summary, tabs, filters, and discover cards', async () => {
@@ -22,6 +26,21 @@ describe('PromoterPartnersScreen', () => {
       '/partner/promoter/partners?filter=venues',
     );
     expect(screen.getByPlaceholderText('Search venues & hosts...')).toBeInTheDocument();
+  });
+
+  it('shows the active partner count from the same records as the Active tab', async () => {
+    const data = await fixturePartnerDataSource.getPromoterPartners();
+    const singleActivePartner = {
+      ...data,
+      activePartnersCount: 1,
+      active: data.active.slice(0, 1),
+    };
+    render(<PromoterPartnersScreen data={singleActivePartner} />);
+
+    expect(screen.getByRole('link', { name: 'Active 1' })).toHaveAttribute(
+      'href',
+      '/partner/promoter/partners?tab=active',
+    );
   });
 
   it('renders active filtering and intentionally empty request states', async () => {

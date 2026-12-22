@@ -69,7 +69,7 @@
 }
 
 .analyticsFilters label,
-.analyticsFilters button {
+.analyticsFilters button:not([data-themed-select]) {
   position: relative;
   display: inline-flex;
   min-height: 48px;
@@ -90,19 +90,19 @@
 }
 
 .analyticsFilters label:hover,
-.analyticsFilters button:hover {
+.analyticsFilters button:not([data-themed-select]):hover {
   border-color: rgb(255 255 255 / 19%);
   background: var(--dashboard-surface-elevated);
 }
 
 .analyticsFilters label:focus-within,
-.analyticsFilters button:focus-visible,
+.analyticsFilters button:not([data-themed-select]):focus-visible,
 .emptyState a:focus-visible {
   outline: 2px solid var(--dashboard-accent);
   outline-offset: 2px;
 }
 
-.analyticsFilters select {
+.analyticsFilters :is(select, [data-themed-select]) {
   min-width: 112px;
   appearance: none;
   border: 0;
@@ -114,7 +114,7 @@
   cursor: pointer;
 }
 
-.analyticsFilters label:first-child select {
+.analyticsFilters label:first-child :is(select, [data-themed-select]) {
   min-width: 190px;
 }
 
@@ -124,7 +124,7 @@
   pointer-events: none;
 }
 
-.analyticsFilters button {
+.analyticsFilters button:not([data-themed-select]) {
   cursor: pointer;
 }
 
@@ -527,7 +527,7 @@
   }
 
   .analyticsFilters label,
-  .analyticsFilters button {
+  .analyticsFilters button:not([data-themed-select]) {
     min-height: 48px;
   }
 
@@ -535,11 +535,11 @@
     min-width: 0;
   }
 
-  .analyticsFilters select {
+  .analyticsFilters :is(select, [data-themed-select]) {
     width: 100%;
   }
 
-  .analyticsFilters label:first-child select {
+  .analyticsFilters label:first-child :is(select, [data-themed-select]) {
     min-width: 0;
   }
 

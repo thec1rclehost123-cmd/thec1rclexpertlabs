@@ -30,7 +30,21 @@ const postMock = vi.fn<WireGet>();
 // stay precisely typed where the assertions actually read them.
 const client = { get: getMock, post: postMock } as unknown as ServerApiClient;
 
-const BALANCE = { availablePaise: 486_200, pendingPaise: 0, lifetimePaise: 1_200_000 };
+const BALANCE = {
+  availablePaise: 486_200,
+  pendingPaise: 0,
+  reservedPaise: 0,
+  heldPaise: 0,
+  paidPaise: 0,
+  lifetimePaise: 1_200_000,
+  holds: {
+    reservePaise: 0,
+    cancellationPaise: 0,
+    chargebackPaise: 0,
+    reconciliationPaise: 0,
+  },
+  readModel: 'financial_journal_v2' as const,
+};
 const PAGE = { items: [], pageInfo: { page: 1, pageSize: 50, total: 0, hasNextPage: false } };
 
 beforeEach(() => {
@@ -39,6 +53,7 @@ beforeEach(() => {
   getMock.mockReset();
   postMock.mockReset();
   getMock.mockImplementation(({ path }) => {
+    if (path.startsWith('/api/v2/promoters/')) return Promise.resolve([]);
     if (path.endsWith('/finance/balance')) return Promise.resolve(BALANCE);
     if (path.endsWith('/bank-accounts')) return Promise.resolve({ items: [] });
     return Promise.resolve(PAGE);
@@ -72,6 +87,14 @@ describe('loadFinanceData', () => {
         '/api/v2/organizations/org_1/finance/orders?limit=50',
       ]),
     );
+  });
+
+  it('validates Promoter workspace access and never loads buyer order rows', async () => {
+    await loadFinanceData({ accent: 'orange', client, promoterScope: true });
+
+    const paths = getMock.mock.calls.map((call) => call[0].path);
+    expect(paths).toContain('/api/v2/promoters/org_1/events');
+    expect(paths).not.toContain('/api/v2/organizations/org_1/finance/orders?limit=50');
   });
 
   it('refuses to guess a tenant when no org is selected', async () => {

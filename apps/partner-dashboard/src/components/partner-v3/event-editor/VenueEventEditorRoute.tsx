@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { useRef, useState } from 'react';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/partner-v3/States';
 import { useVenueCalendar } from '@/lib/calendar/use-venue-calendar';
@@ -8,7 +9,7 @@ import { currentMonthKey } from '@/lib/calendar/venue-calendar-repository';
 import { publishVenueEvent } from '@/lib/events/venue-event-repository';
 import { useConnectedPromoters } from '@/lib/partner/use-connected-promoters';
 
-import { canSelectEventDate } from './event-date-selection';
+import { canSelectEventDate, isPastEventDate } from './event-date-selection';
 import { PartnerEventEditor } from './PartnerEventEditor';
 
 import type { EventEditorData, EventEditorDraft } from '@/data/partner-data-source';
@@ -29,10 +30,16 @@ export function VenueEventEditorRoute({
   readonly initialSlotId?: string;
 }) {
   const router = useRouter();
-  const anchorMonth =
+  // Keep the same key for retries of one publish intent.
+  const workflowKeyRef = useRef<string | null>(null);
+  // Keep the availability request range stable while the user changes the
+  // selected date. Changing the query param otherwise changes the request key,
+  // renders the loading state, and unmounts the editor (discarding its draft).
+  const [anchorMonth] = useState(() =>
     initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)
       ? initialDate.slice(0, 7)
-      : currentMonthKey();
+      : currentMonthKey(),
+  );
   const state = useVenueCalendar({
     organizationId,
     anchorMonth,
@@ -73,6 +80,17 @@ export function VenueEventEditorRoute({
       <EmptyState
         title="No active venue"
         description="Create or activate a venue before creating an event."
+        action={
+          <button
+            type="button"
+            className="rounded-xl bg-[#FF4400] px-6 py-3 text-xs font-black uppercase tracking-widest text-white hover:bg-[#ff5b1f]"
+            onClick={() => {
+              state.retry();
+            }}
+          >
+            Retry
+          </button>
+        }
       />
     );
   }
@@ -81,7 +99,7 @@ export function VenueEventEditorRoute({
   const artwork = data.artworkOptions[0] ?? data.defaultDraft.artwork;
   const liveData: EventEditorData = {
     ...data,
-    promoters: promoters.data.length ? promoters.data : data.promoters,
+    promoters: promoters.data,
     venues: state.data.venues.map((venue, index) => ({
       id: venue.id,
       name: venue.name,
@@ -97,9 +115,15 @@ export function VenueEventEditorRoute({
     .flatMap((month) => month.days)
     .find((day) => day.date === initialDate);
   const usableInitialDate =
-    requestedDay && canSelectEventDate(requestedDay.state, 'venue') ? initialDate : undefined;
+    requestedDay &&
+    !isPastEventDate(requestedDay.date) &&
+    canSelectEventDate(requestedDay.state, 'venue')
+      ? initialDate
+      : undefined;
   const publishEvent = async (draft: EventEditorDraft) => {
-    await publishVenueEvent(organizationId, draft);
+    workflowKeyRef.current ??= crypto.randomUUID();
+    await publishVenueEvent(organizationId, draft, workflowKeyRef.current);
+    workflowKeyRef.current = null;
     const params = new URLSearchParams({ month: draft.date.slice(0, 7), date: draft.date });
     router.push(`/partner/venue/calendar?${params.toString()}`);
   };

@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   calendarMonthKeys,
+  eventDatePartInIndia,
+  formatEventTimeRange,
   mapVenueCalendar,
   venueBlockTimeRange,
 } from './venue-calendar-repository';
 
-import type { EventDto, VenueDto, VenueSlotDto } from '@c1rcle/contracts';
+import type { VenueDto, VenueOperationalEventDto, VenueSlotDto } from '@c1rcle/contracts';
 
 const timestamp = '2026-09-01T00:00:00.000Z';
 const venue: VenueDto = {
@@ -29,8 +31,8 @@ function slot(id: string, day: number, status: VenueSlotDto['status']): VenueSlo
     id,
     venueId: venue.id,
     label: `${status} night`,
-    startTime: `${date}T20:00:00.000Z`,
-    endTime: `${date}T23:30:00.000Z`,
+    startTime: `${date}T13:30:00.000Z`,
+    endTime: `${date}T17:30:00.000Z`,
     recurring: false,
     status,
     capacityFor: null,
@@ -40,29 +42,33 @@ function slot(id: string, day: number, status: VenueSlotDto['status']): VenueSlo
   };
 }
 
-function event(id: string, day: number, status: EventDto['status']): EventDto {
+function event(
+  id: string,
+  day: number,
+  status: VenueOperationalEventDto['status'],
+): VenueOperationalEventDto {
   const date = `2026-09-${String(day).padStart(2, '0')}`;
   return {
     id,
-    organizationId: venue.organizationId,
-    venueId: venue.id,
-    slug: `event-${id}`,
+    ownerType: 'host',
     title: `Event ${id}`,
-    summary: '',
-    description: '',
     imageUrl: null,
-    startAt: `${date}T21:00:00.000Z`,
-    endAt: `${date}T23:00:00.000Z`,
+    hostName: 'Test Host',
+    venueId: venue.id,
+    venueName: venue.name,
     status,
-    isPublic: true,
-    tags: [],
-    startingPricePaise: null,
+    startAt: `${date}T14:30:00.000Z`,
+    endAt: `${date}T17:30:00.000Z`,
+    eventCapacity: 100,
+    venueCapacity: venue.capacity,
+    ticketUnitsIssued: 10,
+    rsvpUnitsIssued: 2,
+    expectedGuests: 12,
+    checkedInGuests: 3,
+    operationalCountsComplete: true,
+    baseStartingPricePaise: 5000,
+    currentStartingPricePaise: 3000,
     isFree: false,
-    cancellationReason: null,
-    compensation: null,
-    version: 1,
-    createdAt: timestamp,
-    updatedAt: timestamp,
   };
 }
 
@@ -73,14 +79,20 @@ describe('venue calendar repository mapping', () => {
       venue,
       slots: [
         slot('slot-open', 3, 'open'),
+        slot('slot-pending', 7, 'pending'),
         slot('slot-booked', 4, 'booked'),
         slot('slot-blocked', 5, 'blocked'),
         slot('slot-cancelled', 6, 'cancelled'),
       ],
       events: [
-        event('pending', 7, 'review'),
-        event('published', 8, 'published'),
-        event('cancelled', 9, 'cancelled'),
+        {
+          ...event('published', 8, 'published'),
+          startAt: '2026-09-08T14:30:00.000Z',
+          endAt: '2026-09-08T17:30:00.000Z',
+        },
+        event('postponed', 9, 'postponed'),
+        event('cancelled', 10, 'cancelled'),
+        event('venue-draft', 11, 'draft'),
       ],
     });
 
@@ -95,15 +107,98 @@ describe('venue calendar repository mapping', () => {
     expect(days[5]?.state).toBe('unavailable');
     expect(days[6]).toMatchObject({
       state: 'pending',
-      events: [{ id: 'pending', status: 'pending' }],
+      events: [],
     });
     expect(days[7]).toMatchObject({
       state: 'confirmed',
-      events: [{ id: 'published', status: 'confirmed' }],
+      events: [{ id: 'published', status: 'confirmed', time: '8:00 PM – 11:00 PM IST' }],
     });
-    expect(days[8]).toMatchObject({ state: 'unavailable', events: [] });
+    expect(days[8]).toMatchObject({
+      state: 'pending',
+      events: [
+        { id: 'postponed', status: 'pending', statusLabel: 'Postponed · original slot released' },
+      ],
+    });
+    expect(days[9]).toMatchObject({ state: 'unavailable', events: [] });
+    expect(days[10]).toMatchObject({ state: 'unavailable', events: [] });
     expect(calendar.blocks).toEqual([
       expect.objectContaining({ id: 'slot-blocked', date: '2026-09-05', reason: 'blocked night' }),
+    ]);
+  });
+
+  it('maps blocks to IST wall-clock times and IST calendar dates', () => {
+    const calendar = mapVenueCalendar({
+      monthKeys: ['2026-12'],
+      venue,
+      slots: [
+        {
+          ...slot('block-evening', 29, 'blocked'),
+          label: 'Private event',
+          startTime: '2026-12-29T13:30:00.000Z',
+          endTime: '2026-12-29T17:30:00.000Z',
+        },
+        {
+          ...slot('block-midday', 29, 'blocked'),
+          label: 'Other',
+          startTime: '2026-12-29T06:30:00.000Z',
+          endTime: '2026-12-29T14:30:00.000Z',
+        },
+        {
+          // 1:00 AM IST on Dec 30 is still Dec 29 in UTC.
+          ...slot('block-late-night', 29, 'blocked'),
+          startTime: '2026-12-29T19:30:00.000Z',
+          endTime: '2026-12-29T21:30:00.000Z',
+        },
+      ],
+      events: [],
+    });
+
+    expect(calendar.blocks).toEqual([
+      {
+        id: 'block-evening',
+        date: '2026-12-29',
+        reason: 'Private event',
+        from: '19:00',
+        to: '23:00',
+      },
+      { id: 'block-midday', date: '2026-12-29', reason: 'Other', from: '12:00', to: '20:00' },
+      {
+        id: 'block-late-night',
+        date: '2026-12-30',
+        reason: 'blocked night',
+        from: '01:00',
+        to: '03:00',
+      },
+    ]);
+    expect(calendar.months[0]?.days[29]?.state).toBe('blocked');
+  });
+
+  it('formats published availability in its stored timezone and keeps the venue note', () => {
+    const calendar = mapVenueCalendar({
+      monthKeys: ['2026-11'],
+      venue,
+      slots: [
+        {
+          ...slot('slot-venue-m15', 16, 'open'),
+          startTime: '2026-11-16T13:30:00.000Z',
+          endTime: '2026-11-16T17:30:00.000Z',
+          timezone: 'Asia/Kolkata',
+          notes: 'M15-VENUE-E2E-20261030',
+        },
+      ],
+      events: [],
+    });
+
+    expect(calendar.months[0]?.days[15]?.slots).toEqual([
+      {
+        id: 'slot-venue-m15',
+        label: 'open night · 7:00 PM IST – 11:00 PM IST',
+        status: 'available',
+        startTime: '2026-11-16T13:30:00.000Z',
+        endTime: '2026-11-16T17:30:00.000Z',
+        timezone: 'Asia/Kolkata',
+        notes: 'M15-VENUE-E2E-20261030',
+      },
     ]);
   });
 
@@ -118,12 +213,19 @@ describe('venue calendar repository mapping', () => {
 
   it('builds same-day and overnight block ranges', () => {
     expect(venueBlockTimeRange({ date: '2026-09-17', from: '19:00', to: '23:00' })).toEqual({
-      startTime: '2026-09-17T19:00:00.000Z',
-      endTime: '2026-09-17T23:00:00.000Z',
+      startTime: '2026-09-17T13:30:00.000Z',
+      endTime: '2026-09-17T17:30:00.000Z',
     });
     expect(venueBlockTimeRange({ date: '2026-09-17', from: '23:00', to: '02:00' })).toEqual({
-      startTime: '2026-09-17T23:00:00.000Z',
-      endTime: '2026-09-18T02:00:00.000Z',
+      startTime: '2026-09-17T17:30:00.000Z',
+      endTime: '2026-09-17T20:30:00.000Z',
     });
+  });
+
+  it('shows stored UTC event instants in India venue time', () => {
+    expect(eventDatePartInIndia('2026-11-06T19:30:00.000Z')).toBe('2026-11-07');
+    expect(formatEventTimeRange('2026-11-07T14:30:00.000Z', '2026-11-07T17:30:00.000Z')).toBe(
+      '8:00 PM – 11:00 PM IST',
+    );
   });
 });

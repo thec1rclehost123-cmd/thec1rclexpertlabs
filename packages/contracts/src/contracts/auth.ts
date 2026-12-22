@@ -15,6 +15,17 @@ export const userSchema = z.object({
   displayName: z.string().min(1),
   role: roleSchema,
   avatarUrl: z.url().nullable(),
+  /** Older gateways may omit this field. Only explicit true means verified. */
+  emailVerified: z.boolean().optional(),
+  /**
+   * True when the account is still on its staff-invitation temporary
+   * password. The client must route to the password-change screen; the
+   * gateway 403s every non-auth route until the rotation completes.
+   *
+   * Optional with a false default so clients can parse sessions emitted by a
+   * gateway that predates staff-invitation password rotation.
+   */
+  mustChangePassword: z.boolean().default(false),
 });
 export type User = z.infer<typeof userSchema>;
 
@@ -46,10 +57,25 @@ export type LoginRequest = z.infer<typeof loginRequestSchema>;
 /** `POST /auth/{signup,login,refresh}` response — task.md §0 frontend bridge shape. */
 export const authBridgeResponseSchema = z.object({
   user: userSchema,
-  accessToken: z.string().min(1),
+  /** Same-origin app BFFs may keep the Gateway token server-side. */
+  accessToken: z.string().min(1).optional(),
   expiresAt: z.number().int().positive(),
 });
 export type AuthBridgeResponse = z.infer<typeof authBridgeResponseSchema>;
+
+/* ─── First-login password rotation (staff-invitation credentials) ─────── */
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(128),
+    newPassword: z.string().min(8).max(128),
+  })
+  .strict()
+  .refine((value) => value.newPassword !== value.currentPassword, {
+    message: 'New password must be different from the current password',
+    path: ['newPassword'],
+  });
+export type ChangePasswordRequest = z.infer<typeof changePasswordSchema>;
 
 /* ─── Email OTP (signup verification) ─────────────────────────────────────── */
 

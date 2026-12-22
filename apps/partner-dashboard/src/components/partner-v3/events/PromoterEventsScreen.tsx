@@ -13,18 +13,26 @@ import {
   TimeIcon,
 } from '@c1rcle/icons';
 
+import { FixtureBadge } from '@/components/partner-v3/FixtureBadge';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 
 import { EventEmptyState } from './EventEmptyState';
 import { EventPoster } from './EventPoster';
 import styles from './events.module.css';
 
+import type { ThemedSelectOption } from '@/components/partner-v3/ThemedSelect';
 import type { PromoterEventsData } from '@/data/partner-data-source';
 
-type PromoterEventsTab = 'discover' | 'linked';
+type PromoterEventsTab = 'discover' | 'linked' | 'invitations';
 
 const cityOptions = ['all', 'Pune', 'Mumbai'] as const;
 type PromoterCity = (typeof cityOptions)[number];
+
+const citySelectOptions: readonly ThemedSelectOption<PromoterCity>[] = cityOptions.map((value) => ({
+  value,
+  label: value === 'all' ? 'All Cities' : value,
+}));
 
 export function PromoterEventsScreen({
   data,
@@ -46,12 +54,12 @@ export function PromoterEventsScreen({
   );
 
   const visibleDiscoverEvents = useMemo(
-    () => filterEvents(data.discoverEvents, query, city),
-    [city, data.discoverEvents, query],
+    () => filterEvents(data.discoverEvents, query, data.dataStatus === 'fixture' ? city : 'all'),
+    [city, data.dataStatus, data.discoverEvents, query],
   );
   const visibleLinkedEvents = useMemo(
-    () => filterEvents(data.linkedEvents, query, city),
-    [city, data.linkedEvents, query],
+    () => filterEvents(data.linkedEvents, query, data.dataStatus === 'fixture' ? city : 'all'),
+    [city, data.dataStatus, data.linkedEvents, query],
   );
   const eventHref = (eventId: string) => `${pathname}/${eventId}`;
 
@@ -83,13 +91,20 @@ export function PromoterEventsScreen({
     setCity(value);
     updateUrl({ city: value });
   };
-  const visibleEvents = tab === 'discover' ? visibleDiscoverEvents : visibleLinkedEvents;
+  const visibleInvitations = filterEvents(data.invitations, query, 'all');
+  const visibleEvents =
+    tab === 'discover'
+      ? visibleDiscoverEvents
+      : tab === 'invitations'
+        ? visibleInvitations
+        : visibleLinkedEvents;
 
   return (
     <PageContainer>
       <div className={styles['page']}>
         <div className={styles['promoterPage']}>
           <h1>Events</h1>
+          <FixtureBadge dataStatus={data.dataStatus} />
           <div className={styles['promoterTabs']} role="tablist" aria-label="Promoter event views">
             <button
               className={styles['promoterTab']}
@@ -113,6 +128,18 @@ export function PromoterEventsScreen({
             >
               Linked Events <span className={styles['promoterTabCount']}>{data.linkedCount}</span>
             </button>
+            <button
+              className={styles['promoterTab']}
+              type="button"
+              role="tab"
+              aria-selected={tab === 'invitations'}
+              onClick={() => {
+                onTabChange('invitations');
+              }}
+            >
+              Invitations{' '}
+              <span className={styles['promoterTabCount']}>{data.invitations.length}</span>
+            </button>
           </div>
 
           <div className={styles['promoterToolbar']} aria-label="Find promoter events">
@@ -128,35 +155,68 @@ export function PromoterEventsScreen({
                 placeholder="Search events, venues, or categories"
               />
             </label>
-            <select
-              className={styles['promoterCity']}
-              aria-label="Event city"
-              value={city}
-              onChange={(event) => {
-                onCityChange(event.target.value as PromoterCity);
-              }}
-            >
-              <option value="all">All Cities</option>
-              <option value="Pune">Pune</option>
-              <option value="Mumbai">Mumbai</option>
-            </select>
+            {data.dataStatus === 'fixture' ? (
+              <ThemedSelect<PromoterCity>
+                className={styles['promoterCity']}
+                aria-label="Event city"
+                value={city}
+                onChange={onCityChange}
+                options={citySelectOptions}
+              />
+            ) : null}
           </div>
+
+          {tab === 'discover' && data.dataStatus === 'api' && data.discoverTotal !== undefined ? (
+            <p className={styles['promoterLinkedMeta']}>
+              {data.discoverHasMore
+                ? `Showing ${String(data.discoverCount)} of ${String(data.discoverTotal)} public listings; additional pages are not loaded in this view.`
+                : `${String(data.discoverTotal)} public listings available.`}
+            </p>
+          ) : null}
+
+          {tab === 'linked' && data.dataStatus === 'api' && data.referralLinksHaveMore ? (
+            <p className={styles['promoterLinkedMeta']}>
+              Click and sale totals include the first 100 referral links only. Additional links are
+              not included in these event totals.
+            </p>
+          ) : null}
 
           {visibleEvents.length === 0 ? (
             <EventEmptyState
-              filtered={Boolean(query.trim()) || city !== 'all'}
+              filtered={Boolean(query.trim()) || (data.dataStatus === 'fixture' && city !== 'all')}
               description="Try a different search or city filter."
             />
           ) : tab === 'discover' ? (
             <section className={styles['promoterGrid']} aria-label="Discover events">
               {visibleDiscoverEvents.map((event) => (
-                <DiscoverEventCard key={event.id} event={event} href={eventHref(event.id)} />
+                <DiscoverEventCard
+                  key={event.id}
+                  event={event}
+                  href={eventHref(event.id)}
+                  interactive
+                />
+              ))}
+            </section>
+          ) : tab === 'invitations' ? (
+            <section className={styles['promoterGrid']} aria-label="Promoter invitations">
+              {visibleInvitations.map((event) => (
+                <LinkedEventCard
+                  key={event.assignmentId ?? event.id}
+                  event={event}
+                  href={eventHref(event.id)}
+                  interactive
+                />
               ))}
             </section>
           ) : (
             <section className={styles['promoterGrid']} aria-label="Linked events">
               {visibleLinkedEvents.map((event) => (
-                <LinkedEventCard key={event.id} event={event} href={eventHref(event.id)} />
+                <LinkedEventCard
+                  key={event.id}
+                  event={event}
+                  href={eventHref(event.id)}
+                  interactive
+                />
               ))}
             </section>
           )}
@@ -183,58 +243,76 @@ function filterEvents<
 function DiscoverEventCard({
   event,
   href,
+  interactive,
 }: {
   readonly event: PromoterEventsData['discoverEvents'][number];
   readonly href: string;
+  readonly interactive: boolean;
 }) {
   const isPending = event.accessState === 'pending';
+  const poster = (
+    <div className={styles['promoterPoster']}>
+      <EventPoster artwork={event.artwork} sizes="(max-width: 700px) 100vw, 320px" />
+      <span
+        className={[
+          styles['promoterBadge'],
+          isPending ? styles['promoterBadgePending'] : styles['promoterBadgeAccess'],
+        ].join(' ')}
+      >
+        {isPending
+          ? 'Request Pending'
+          : event.accessState === 'public'
+            ? 'Public listing'
+            : 'Access Required'}
+      </span>
+      <strong className={styles['promoterNamePlate']}>{event.name}</strong>
+    </div>
+  );
+  const details = (
+    <>
+      <div className={styles['promoterVenue']}>
+        <LocationIcon size={12} aria-hidden="true" />
+        {event.venue}
+      </div>
+      <div className={styles['promoterEventMeta']}>
+        <span>
+          <CalendarIcon size={12} aria-hidden="true" />
+          {event.dateLabel}
+        </span>
+        <span>
+          <TimeIcon size={12} aria-hidden="true" />
+          {event.timeLabel}
+        </span>
+      </div>
+    </>
+  );
   return (
     <article className={styles['promoterCard']}>
-      <Link className={styles['promoterPosterLink']} href={href} aria-label={`${event.name} event`}>
-        <div className={styles['promoterPoster']}>
-          <EventPoster artwork={event.artwork} sizes="(max-width: 700px) 100vw, 320px" />
-          <span
-            className={[
-              styles['promoterBadge'],
-              isPending ? styles['promoterBadgePending'] : styles['promoterBadgeAccess'],
-            ].join(' ')}
-          >
-            {isPending ? 'Request Pending' : 'Access Required'}
-          </span>
-        </div>
-      </Link>
-      <div className={styles['promoterCardBody']}>
-        <Link className={styles['promoterEventLink']} href={href}>
-          <div className={styles['promoterEventTitle']}>{event.name}</div>
-          <div className={styles['promoterVenue']}>
-            <LocationIcon size={12} aria-hidden="true" />
-            {event.venue}
-          </div>
-          <div className={styles['promoterEventMeta']}>
-            <span>
-              <CalendarIcon size={12} aria-hidden="true" />
-              {event.dateLabel}
-            </span>
-            <span>
-              <TimeIcon size={12} aria-hidden="true" />
-              {event.timeLabel}
-            </span>
-          </div>
+      {interactive ? (
+        <Link
+          className={styles['promoterPosterLink']}
+          href={href}
+          aria-label={`${event.name} event`}
+        >
+          {poster}
         </Link>
-        {isPending ? (
-          <button
-            className={[styles['promoterAction'], styles['promoterActionPending']].join(' ')}
-            type="button"
-            disabled
-          >
-            <TimeIcon size={14} aria-hidden="true" />
-            Request Pending
-          </button>
-        ) : (
-          <Link className={styles['promoterAction']} href={href}>
-            <ForwardIcon size={14} aria-hidden="true" />
-            Request Promotion Access
+      ) : (
+        <div className={styles['promoterPosterLink']}>{poster}</div>
+      )}
+      <div className={styles['promoterCardBody']}>
+        {interactive ? (
+          <Link className={styles['promoterEventLink']} href={href}>
+            {details}
           </Link>
+        ) : (
+          <div className={styles['promoterEventLink']}>{details}</div>
+        )}
+        {interactive ? (
+          <Link className={styles['promoterAction']} href={href}>
+            Explore event <ForwardIcon size={14} aria-hidden="true" />
+          </Link>
+        ) : (
+          <span className={styles['promoterAction']}>Explore event</span>
         )}
       </div>
     </article>
@@ -244,33 +322,90 @@ function DiscoverEventCard({
 function LinkedEventCard({
   event,
   href,
+  interactive,
 }: {
   readonly event: PromoterEventsData['linkedEvents'][number];
   readonly href: string;
+  readonly interactive: boolean;
 }) {
+  const details = (
+    <>
+      <div className={styles['promoterVenue']}>
+        <LocationIcon size={12} aria-hidden="true" />
+        {event.venue}
+      </div>
+      <div className={styles['promoterLinkedMeta']}>
+        <LinkIcon size={13} aria-hidden="true" />
+        {event.clicks === null ? 'Clicks unavailable' : `${String(event.clicks)} clicks`} ·{' '}
+        {event.sales === null ? 'sales unavailable' : `${String(event.sales)} sales`}
+      </div>
+      {event.commissionLabel ? (
+        <div className={styles['promoterLinkedMeta']}>{event.commissionLabel}</div>
+      ) : null}
+    </>
+  );
   return (
     <article className={styles['promoterCard']}>
-      <Link
-        className={styles['promoterPosterLink']}
-        href={href}
-        aria-label={`${event.name} linked event`}
-      >
-        <div className={styles['promoterPoster']}>
-          <EventPoster artwork={event.artwork} sizes="(max-width: 700px) 100vw, 320px" />
-        </div>
-      </Link>
-      <div className={styles['promoterCardBody']}>
-        <Link className={styles['promoterLinkedCard']} href={href}>
-          <div className={styles['promoterEventTitle']}>{event.name}</div>
-          <div className={styles['promoterVenue']}>
-            <LocationIcon size={12} aria-hidden="true" />
-            {event.venue}
-          </div>
-          <div className={styles['promoterLinkedMeta']}>
-            <LinkIcon size={13} aria-hidden="true" />
-            {event.clicks} clicks · {event.sales} sales
+      {interactive ? (
+        <Link
+          className={styles['promoterPosterLink']}
+          href={href}
+          aria-label={`${event.name} linked event`}
+        >
+          <div className={styles['promoterPoster']}>
+            <EventPoster artwork={event.artwork} sizes="(max-width: 700px) 100vw, 320px" />
+            <span
+              className={[
+                styles['promoterBadge'],
+                event.assignmentStatus === 'invited'
+                  ? styles['promoterBadgePending']
+                  : styles['promoterBadgeAccess'],
+              ].join(' ')}
+            >
+              {event.assignmentStatus === 'invited'
+                ? 'Invitation pending'
+                : (event.assignmentStatus ?? 'Assigned')}
+            </span>
+            <strong className={styles['promoterNamePlate']}>{event.name}</strong>
           </div>
         </Link>
+      ) : (
+        <div className={styles['promoterPosterLink']}>
+          <div className={styles['promoterPoster']}>
+            <EventPoster artwork={event.artwork} sizes="(max-width: 700px) 100vw, 320px" />
+            <span
+              className={[
+                styles['promoterBadge'],
+                event.assignmentStatus === 'invited'
+                  ? styles['promoterBadgePending']
+                  : styles['promoterBadgeAccess'],
+              ].join(' ')}
+            >
+              {event.assignmentStatus === 'invited'
+                ? 'Invitation pending'
+                : (event.assignmentStatus ?? 'Assigned')}
+            </span>
+            <strong className={styles['promoterNamePlate']}>{event.name}</strong>
+          </div>
+        </div>
+      )}
+      <div className={styles['promoterCardBody']}>
+        {interactive ? (
+          <Link className={styles['promoterLinkedCard']} href={href}>
+            {details}
+          </Link>
+        ) : (
+          <div className={styles['promoterLinkedCard']}>{details}</div>
+        )}
+        {interactive ? (
+          <Link className={styles['promoterLinkedAction']} href={href}>
+            Explore event <ForwardIcon size={14} aria-hidden="true" />
+          </Link>
+        ) : (
+          <span className={styles['promoterLinkedAction']}>
+            Explore event <ForwardIcon size={14} aria-hidden="true" />
+          </span>
+        )}
       </div>
     </article>
   );

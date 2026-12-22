@@ -8,13 +8,15 @@ import type { OnboardingRequestDto, OrganizationDto, PartnerAccessDto } from '@c
 interface FakeSession {
   isAuthenticated: boolean;
   isLoading: boolean;
-  user: { id: string; email: string; displayName: string } | null;
+  isHydrated: boolean;
+  user: { id: string; email: string; displayName: string; emailVerified?: boolean } | null;
 }
 
 const mockUseSession = vi.fn<() => FakeSession>();
+const mockUsePathname = vi.fn<() => string>();
 
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/venue/overview',
+  usePathname: () => mockUsePathname(),
 }));
 
 vi.mock('@c1rcle/auth', () => ({
@@ -88,6 +90,7 @@ const AUTH_ORG_ACCESS_IDLE = {
 
 beforeEach(() => {
   mockUseSession.mockReset();
+  mockUsePathname.mockReset().mockReturnValue('/venue/overview');
   mockGetOrganizations.mockReset();
   mockGetPartnerAccess.mockReset();
   mockGetMyOnboardingRequest.mockReset();
@@ -102,7 +105,12 @@ afterEach(() => {
 
 describe('DashboardAuthProvider', () => {
   it('shows the loading splash while the session is unknown', () => {
-    mockUseSession.mockReturnValue({ isAuthenticated: false, isLoading: true, user: null });
+    mockUseSession.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: true,
+      isHydrated: true,
+      user: null,
+    });
 
     render(
       <DashboardAuthProvider>
@@ -114,8 +122,32 @@ describe('DashboardAuthProvider', () => {
     expect(screen.queryByTestId('loading')).not.toBeInTheDocument();
   });
 
+  it('lets server-authorized event pages render while client authorization hydrates', () => {
+    mockUsePathname.mockReturnValue('/partner/venue/events/event_m3/analytics');
+    mockUseSession.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: true,
+      isHydrated: true,
+      user: null,
+    });
+
+    render(
+      <DashboardAuthProvider>
+        <Probe />
+      </DashboardAuthProvider>,
+    );
+
+    expect(screen.getByTestId('loading')).toHaveTextContent('true');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('renders children with real defaults once anonymous', async () => {
-    mockUseSession.mockReturnValue({ isAuthenticated: false, isLoading: false, user: null });
+    mockUseSession.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: false,
+      isHydrated: true,
+      user: null,
+    });
 
     render(
       <DashboardAuthProvider>
@@ -127,9 +159,7 @@ describe('DashboardAuthProvider', () => {
     expect(screen.getByTestId('approved')).toHaveTextContent('false');
     // No isBanned backend concept exists in V2 yet — always false, documented in the provider.
     expect(screen.getByTestId('banned')).toHaveTextContent('false');
-    // No per-action staff permission map exists server-side yet — canDo is
-    // always unrestricted (documented in the provider's file-level comment).
-    expect(screen.getByTestId('candoAny')).toHaveTextContent('true');
+    expect(screen.getByTestId('candoAny')).toHaveTextContent('false');
     expect(screen.getByTestId('memberships')).toHaveTextContent('0');
   });
 
@@ -137,7 +167,8 @@ describe('DashboardAuthProvider', () => {
     mockUseSession.mockReturnValue({
       isAuthenticated: true,
       isLoading: false,
-      user: { id: 'usr_1', email: 'a@b.com', displayName: 'A' },
+      isHydrated: true,
+      user: { id: 'usr_1', email: 'a@b.com', displayName: 'A', emailVerified: true },
     });
     mockGetOrganizations.mockResolvedValue([
       {
@@ -172,6 +203,7 @@ describe('DashboardAuthProvider', () => {
         city: 'Mumbai',
       },
       documents: [],
+      promoterAgreementAcceptances: [],
       missingDocuments: [],
       submittedAt: '2026-01-01T00:00:00.000Z',
       reviewedBy: null,
@@ -193,5 +225,108 @@ describe('DashboardAuthProvider', () => {
     expect(screen.getByTestId('memberships')).toHaveTextContent('1');
     expect(screen.getByTestId('approved')).toHaveTextContent('true');
     expect(mockSetActiveOrg).toHaveBeenCalledWith('org_1');
+  });
+
+  it('does not read onboarding data until the server reports a verified email', async () => {
+    mockUseSession.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+      isHydrated: true,
+      user: { id: 'usr_pending', email: 'pending@example.invalid', displayName: 'Pending' },
+    });
+    mockGetOrganizations.mockResolvedValue([]);
+
+    render(
+      <DashboardAuthProvider>
+        <Probe />
+      </DashboardAuthProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+    expect(mockGetOrganizations).toHaveBeenCalledOnce();
+    expect(mockGetMyOnboardingRequest).not.toHaveBeenCalled();
+  });
+
+  it('waits for token hydration before starting protected account reads', async () => {
+    mockUseSession.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+      isHydrated: false,
+      user: { id: 'usr_1', email: 'a@b.com', displayName: 'A', emailVerified: true },
+    });
+    mockGetOrganizations.mockResolvedValue([]);
+    mockGetMyOnboardingRequest.mockResolvedValue(null);
+
+    const { rerender } = render(
+      <DashboardAuthProvider>
+        <Probe />
+      </DashboardAuthProvider>,
+    );
+
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(mockGetOrganizations).not.toHaveBeenCalled();
+    expect(mockGetMyOnboardingRequest).not.toHaveBeenCalled();
+
+    mockUseSession.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+      isHydrated: true,
+      user: { id: 'usr_1', email: 'a@b.com', displayName: 'A', emailVerified: true },
+    });
+    rerender(
+      <DashboardAuthProvider>
+        <Probe />
+      </DashboardAuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(mockGetOrganizations).toHaveBeenCalledOnce();
+    });
+    expect(mockGetMyOnboardingRequest).toHaveBeenCalledOnce();
+  });
+
+  it('does not block an authorized active workspace on background account hydration', async () => {
+    mockGetActiveOrgId.mockReturnValue('org_1');
+    mockUseSession.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+      isHydrated: true,
+      user: { id: 'usr_1', email: 'a@b.com', displayName: 'A' },
+    });
+    mockUseOrgAccess.mockReturnValue({
+      ...AUTH_ORG_ACCESS_IDLE,
+      partnerType: 'venue',
+      role: 'owner',
+      permissions: ['VIEW_ANALYTICS'],
+    });
+
+    let finishOrganizations!: (value: OrganizationDto[]) => void;
+    let finishOnboarding!: (value: OnboardingRequestDto | null) => void;
+    mockGetOrganizations.mockReturnValue(
+      new Promise((resolve) => {
+        finishOrganizations = resolve;
+      }),
+    );
+    mockGetMyOnboardingRequest.mockReturnValue(
+      new Promise((resolve) => {
+        finishOnboarding = resolve;
+      }),
+    );
+
+    render(
+      <DashboardAuthProvider>
+        <Probe />
+      </DashboardAuthProvider>,
+    );
+
+    expect(screen.getByTestId('loading')).toHaveTextContent('false');
+    expect(screen.getByTestId('approved')).toHaveTextContent('true');
+    expect(screen.getByTestId('memberships')).toHaveTextContent('0');
+
+    finishOrganizations([]);
+    finishOnboarding(null);
+    await waitFor(() => {
+      expect(mockGetOrganizations).toHaveBeenCalledOnce();
+    });
   });
 });

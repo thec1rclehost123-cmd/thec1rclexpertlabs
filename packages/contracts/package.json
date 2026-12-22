@@ -24,6 +24,46 @@
         "types": "./dist/client.d.ts",
         "default": "./dist/client.js"
       }
+    },
+    "./guest-onboarding": {
+      "import": {
+        "types": "./dist/contracts/guest-onboarding.d.ts",
+        "default": "./dist/contracts/guest-onboarding.js"
+      },
+      "require": {
+        "types": "./dist/contracts/guest-onboarding.d.ts",
+        "default": "./dist/contracts/guest-onboarding.js"
+      }
+    },
+    "./guest-social": {
+      "import": {
+        "types": "./dist/contracts/guest-social.d.ts",
+        "default": "./dist/contracts/guest-social.js"
+      },
+      "require": {
+        "types": "./dist/contracts/guest-social.d.ts",
+        "default": "./dist/contracts/guest-social.js"
+      }
+    },
+    "./saved-events": {
+      "import": {
+        "types": "./dist/contracts/saved-events.d.ts",
+        "default": "./dist/contracts/saved-events.js"
+      },
+      "require": {
+        "types": "./dist/contracts/saved-events.d.ts",
+        "default": "./dist/contracts/saved-events.js"
+      }
+    },
+    "./partner-marketing": {
+      "import": {
+        "types": "./dist/contracts/partner-marketing.d.ts",
+        "default": "./dist/contracts/partner-marketing.js"
+      },
+      "require": {
+        "types": "./dist/contracts/partner-marketing.d.ts",
+        "default": "./dist/contracts/partner-marketing.js"
+      }
     }
   },
   "files": [

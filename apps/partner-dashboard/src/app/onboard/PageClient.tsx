@@ -10,6 +10,7 @@ import {
   Building2,
   Briefcase,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Eye,
   EyeOff,
@@ -32,6 +33,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   useState,
   useEffect,
+  useId,
   useRef,
   useCallback,
   type ReactNode,
@@ -39,10 +41,15 @@ import {
 } from 'react';
 
 import { isApiClientError } from '@c1rcle/api-client';
+import { refresh as refreshAuthSession, useSessionStore } from '@c1rcle/auth';
 import { getClientEnv } from '@c1rcle/config';
+import { onboardingProfileSchema } from '@c1rcle/contracts';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { PromoterAgreementPanel } from '@/components/promoter/PromoterAgreementPanel';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
 import { confirmPhoneOtp, getTestingBypassEnabled, sendPhoneOtp } from '@/lib/firebase/phone-auth';
+import { resolveKnownCity, searchCities, type CityEntry } from '@/lib/onboarding/cities';
 import {
   getMine,
   saveProgress as saveOnboardingProgress,
@@ -50,11 +57,47 @@ import {
   submit as submitOnboardingApplication,
   uploadDocument,
   verifyDocument,
+  verifyPhone,
 } from '@/lib/onboarding/onboarding-repository';
 import { sendOtp, verifyOtp } from '@/lib/onboarding/otp';
+import {
+  CONTRACT_LIMITS,
+  ID_NUMBER_ERRORS,
+  KYC_ID_TYPES,
+  checkArea,
+  checkBio,
+  checkCapacity,
+  checkCity,
+  checkEntityName,
+  checkGSTIN,
+  checkIdNumber,
+  checkInstagramHandle,
+  checkPAN,
+  checkPersonName,
+  checkPhone,
+  checkRegisteredAddress,
+  checkRegistrationNumber,
+  checkWebsite,
+  isKycIdType,
+  isValidEmail,
+  normalizeAadhaar,
+  normalizeInstagramHandle,
+  parseCapacity,
+  formatIndianPhoneNumber,
+  sanitizeIdentifier,
+  sanitizeMultiline,
+  sanitizePhoneInput,
+  sanitizeText,
+  type KycIdType,
+} from '@/lib/onboarding/validation';
 import { routeAfterAuth } from '@/lib/org/route-after-auth';
 
-import type { User as SessionUser } from '@c1rcle/types';
+import type {
+  OnboardingDocumentLabel,
+  OnboardingProfileDto,
+  OnboardingRequestDto,
+  User as SessionUser,
+} from '@c1rcle/contracts';
 import type { ConfirmationResult } from 'firebase/auth';
 
 type OnboardingPlan = 'basic' | 'silver' | 'diamond';
@@ -74,6 +117,15 @@ function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
+/** The onboarding API intentionally gates reads until phone verification is complete. */
+function isPhoneVerificationRequired(err: unknown): boolean {
+  return (
+    isApiClientError(err) &&
+    err.status === 403 &&
+    err.message === 'Verify your phone before using Partner onboarding.'
+  );
+}
+
 // ── Step type ─────────────────────────────────────────────────────────────────
 type OnboardingStep =
   | 'signup'
@@ -89,6 +141,8 @@ type OnboardingStep =
 
 type PartnerType = 'venue' | 'host' | 'promoter';
 type EntityType = 'individual' | 'business';
+const isPartnerType = (value: string | null): value is PartnerType =>
+  value === 'venue' || value === 'host' || value === 'promoter';
 
 // Dynamic sequence based on entity type (KYC steps vary). `signup` runs
 // before `email_verify` — the real `/onboarding/otp/send` route requires an
@@ -124,26 +178,16 @@ const STEP_LABELS: Record<OnboardingStep, string> = {
 /** Only one plan is offered today, so it isn't shown — it's sent to the backend as-is. */
 const DEFAULT_PLAN: OnboardingPlan = 'basic';
 
-const CITIES = [
-  'Pune',
-  'Mumbai',
-  'Goa',
-  'Bengaluru',
-  'Delhi',
-  'Hyderabad',
-  'Chennai',
-  'Kolkata',
-  'Jaipur',
-  'Ahmedabad',
-];
-
 const BUSINESS_TYPES = [
   { value: 'pvt_ltd', label: 'Private Limited' },
   { value: 'llp', label: 'LLP' },
   { value: 'partnership', label: 'Partnership Firm' },
   { value: 'sole_prop', label: 'Sole Proprietorship' },
   { value: 'trust', label: 'Trust / Society' },
-];
+] as const;
+
+/** The closed set `businessType` may hold — `profilePayload` sends it verbatim. */
+const BUSINESS_TYPE_VALUES: readonly string[] = BUSINESS_TYPES.map((type) => type.value);
 
 // ── Main component ────────────────────────────────────────────────────────────
 export function OnboardingPage() {
@@ -167,12 +211,14 @@ export function OnboardingPage() {
   const testPhone = testingBypass ? (clientEnv.NEXT_PUBLIC_FIREBASE_TEST_PHONE ?? '') : '';
 
   const [step, setStep] = useState<OnboardingStep>('role');
-  const [partnerType, setPartnerType] = useState<PartnerType>(
-    (searchParams.get('type') as PartnerType | null) ?? 'venue',
-  );
+  const routeTypeParam = searchParams.get('type');
+  const routeType = isPartnerType(routeTypeParam) ? routeTypeParam : null;
+  const [partnerType, setPartnerType] = useState<PartnerType>(routeType ?? 'venue');
+  const [roleChosen, setRoleChosen] = useState(routeType !== null);
   const [entityType, setEntityType] = useState<EntityType>('individual');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   // Success screen status — driven by the real application status from getMine(),
@@ -180,16 +226,25 @@ export function OnboardingPage() {
   const [approvalStatus, setApprovalStatus] = useState<
     'pending' | 'approved' | 'changes_requested' | 'rejected'
   >('pending');
-  // Backing data for the "changes requested" / "rejected" callouts below —
-  // the admin's actual note, not just the status label. Populated wherever
-  // `approvalStatus` is derived from a real `OnboardingRequestDto`.
   const [reviewNote, setReviewNote] = useState('');
+  const [applicationDocuments, setApplicationDocuments] = useState<
+    OnboardingRequestDto['documents']
+  >([]);
+  const [kycDetails, setKycDetails] = useState<OnboardingProfileDto['kyc']>({});
   const [submittedRequestId, setSubmittedRequestId] = useState<string | null>(null);
+  const [savedApplicationStatus, setSavedApplicationStatus] = useState<
+    OnboardingRequestDto['status'] | null
+  >(null);
+  // B2: one Idempotency-Key per user intent — minted on the first click and
+  // reused across retries of that same click so a retry after a partial
+  // server-side write can never mint a fresh key and double-create (or
+  // double-submit) the application.
+  const startOnboardingKeyRef = useRef<string | null>(null);
+  const submitOnboardingKeyRef = useRef<string | null>(null);
 
   // KYC step state — documents are uploaded/confirmed server-side as each
   // KycFileZone completes; kycStepData is local UI bookkeeping only now.
-  const [createdUid, setCreatedUid] = useState<string | null>(null);
-  const [, setKycSubmitting] = useState(false);
+  const [kycSubmitting, setKycSubmitting] = useState(false);
   const [kycError, setKycError] = useState('');
 
   // Existing user detection state
@@ -227,7 +282,7 @@ export function OnboardingPage() {
     businessType: string;
     registrationNumber: string;
   }>({
-    email: '',
+    email: searchParams.get('email') ?? '',
     password: '',
     name: '',
     contactPerson: '',
@@ -247,66 +302,90 @@ export function OnboardingPage() {
   const [upcomingEventsText, setUpcomingEventsText] = useState('');
   const [pastEventsText, setPastEventsText] = useState('');
 
+  /**
+   * Every profile field the gateway will receive, checked locally so the
+   * applicant finds out in the field rather than from a round-trip 422. Errors
+   * are keyed by the *profile* names (legalName, capacity, …) so they land on
+   * the right control and survive the server's own `fieldErrors`.
+   */
   const validateProfile = useCallback(() => {
     const errors: Record<string, string> = {};
-    if (!formData.name.trim()) errors['legalName'] = 'This field is required.';
-    if (!formData.contactPerson.trim()) errors['contactPerson'] = 'This field is required.';
-    if (!formData.phone.trim()) errors['phone'] = 'This field is required.';
-    if (!formData.city.trim()) errors['city'] = 'Please select a city.';
+    const isBusiness = entityType === 'business';
+
+    const nameError = isBusiness
+      ? checkEntityName(formData.name, 'organisation')
+      : checkEntityName(formData.name, 'person');
+    if (nameError) errors['legalName'] = nameError;
+
+    const contactError = checkPersonName(formData.contactPerson, 'Contact person');
+    if (contactError) errors['contactPerson'] = contactError;
+
+    const phoneError = checkPhone(formData.phone);
+    if (phoneError) errors['phone'] = phoneError;
+
+    const cityError = checkCity(formData.city);
+    if (cityError) errors['city'] = cityError;
+
+    const areaError = checkArea(formData.area);
+    if (areaError) errors['area'] = areaError;
+
+    const websiteResult = checkWebsite(formData.website);
+    if (!websiteResult.ok) errors['website'] = websiteResult.error;
+
+    const capacityError = checkCapacity(formData.capacity);
+    if (capacityError) errors['capacity'] = capacityError;
+
+    if (isBusiness) {
+      if (formData.businessType && !BUSINESS_TYPE_VALUES.includes(formData.businessType)) {
+        errors['businessType'] = 'Choose a business type from the list.';
+      }
+      const regError = checkRegistrationNumber(formData.registrationNumber);
+      if (regError) errors['registrationNumber'] = regError;
+    }
+
+    const instagramError = checkInstagramHandle(formData.instagram);
+    if (instagramError) errors['instagram'] = instagramError;
+
+    const bioError = checkBio(formData.bio);
+    if (bioError) errors['bio'] = bioError;
+
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
-  }, [formData]);
+  }, [formData, entityType]);
 
-  // ── Save onboarding progress so the user can resume mid-form ─────────
-  // `currentStep` is UI-only now — the real backend has no step field, it
-  // just stores profile fields; resume position is re-derived from those
-  // fields + document/status state via `getMine()`, not from a stored step.
-  // `plan`/`role`/`association`/`associatedHostId`/`upcomingEventsText`/
-  // `pastEventsText` have no home in `saveOnboardingProgressSchema` (it's
-  // `.strict()`) so they stay purely local UI state, never sent to the server.
-  const saveProgress = useCallback(
-    async (_currentStep: OnboardingStep) => {
-      if (!submittedRequestId) return;
-      try {
-        await saveOnboardingProgress(submittedRequestId, {
-          legalName: formData.name || undefined,
-          contactPerson: formData.contactPerson || undefined,
-          phone: formData.phone || otpPhone.replace(/\s/g, '') || undefined,
-          city: formData.city || undefined,
-          area: formData.area || undefined,
-          website: formData.website || undefined,
-          capacity: formData.capacity ? Number(formData.capacity) : undefined,
-          instagram: formData.instagram || undefined,
-          bio: formData.bio || undefined,
-          businessType: formData.businessType || undefined,
-          registrationNumber: formData.registrationNumber || undefined,
-          entityType,
-        });
-      } catch {
-        /* silent — non-critical, matches the prior best-effort autosave */
-      }
-    },
-    [submittedRequestId, entityType, formData, otpPhone],
-  );
+  /**
+   * The exact profile body sent to the gateway — sanitized and normalized
+   * identically by `start` and by every autosave, so a resumed draft and a
+   * fresh submit can never disagree about what was stored.
+   */
+  const profilePayload = useCallback((): OnboardingProfileDto => {
+    const website = checkWebsite(formData.website);
+    const capacity = parseCapacity(formData.capacity);
+    return {
+      legalName: sanitizeText(formData.name, CONTRACT_LIMITS.MAX_LEGAL_NAME),
+      contactPerson: sanitizeText(formData.contactPerson, CONTRACT_LIMITS.MAX_NAME),
+      phone: toE164(sanitizePhoneInput(formData.phone || otpPhone)),
+      city:
+        resolveKnownCity(formData.city) ?? sanitizeText(formData.city, CONTRACT_LIMITS.MAX_CITY),
+      area: sanitizeText(formData.area, CONTRACT_LIMITS.MAX_AREA) || undefined,
+      website: website.ok && website.value ? website.value : undefined,
+      capacity: capacity ?? undefined,
+      instagram:
+        normalizeInstagramHandle(formData.instagram).slice(0, CONTRACT_LIMITS.MAX_INSTAGRAM) ||
+        undefined,
+      bio: sanitizeMultiline(formData.bio, CONTRACT_LIMITS.MAX_BIO) || undefined,
+      businessType: sanitizeText(formData.businessType, 120) || undefined,
+      registrationNumber:
+        sanitizeIdentifier(formData.registrationNumber, CONTRACT_LIMITS.MAX_REGISTRATION_NUMBER) ||
+        undefined,
+      entityType,
+    };
+  }, [entityType, formData, otpPhone]);
 
   // Dynamic sequence depends on entity type chosen at step 4
   const stepSequence = getStepSequence(entityType);
 
   const initialised = useRef(false);
-
-  // Pre-fill from URL params (existing behaviour kept)
-  useEffect(() => {
-    const type = searchParams.get('type') as PartnerType;
-    const email = searchParams.get('email');
-    const hostId = searchParams.get('hostId');
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition, react-hooks/set-state-in-effect
-    if (type) setPartnerType(type);
-    if (email) {
-      setOtpEmail(email);
-      setFormData((prev) => ({ ...prev, email }));
-    }
-    if (hostId) setFormData((prev) => ({ ...prev, associatedHostId: hostId }));
-  }, [searchParams]);
 
   // ── Resume onboarding state from the real backend on load ────────────────
   // There is no server-side `onboardingStep` field — the step to resume at is
@@ -323,27 +402,22 @@ export function OnboardingPage() {
     const checkInitialState = async () => {
       initialChecked.current = true;
       if (authUser) {
+        if (authUser.emailVerified !== true) {
+          setFormData((prev) => ({ ...prev, email: authUser.email }));
+          setOtpEmail(authUser.email);
+          initialised.current = true;
+          setStep('email_verify');
+          return;
+        }
         if (isApproved) {
           void routeAfterAuth(router);
           return;
         }
         try {
-          const application = await getMine();
+          const application = await getMine(routeType ?? undefined);
           if (application) {
             setSubmittedRequestId(application.id);
-
-            if (application.status !== 'draft') {
-              // submitted / changes_requested / approved / rejected — the
-              // success screen renders the real status, no further wizard
-              // steps to resume into.
-              setApprovalStatus(
-                application.status === 'submitted' ? 'pending' : application.status,
-              );
-              setReviewNote(application.reviewNote ?? '');
-              setStep('success');
-              initialised.current = true;
-              return;
-            }
+            setSavedApplicationStatus(application.status);
 
             // Draft application — resume mid-wizard from its saved profile.
             // The backend has no stored "step"; missingDocuments tells us
@@ -351,7 +425,6 @@ export function OnboardingPage() {
             const p = application.profile;
             const isBusiness = p.entityType === 'business';
             setEntityType(isBusiness ? 'business' : 'individual');
-            setCreatedUid(authUser.id);
 
             setFormData((prev) => ({
               ...prev,
@@ -372,6 +445,24 @@ export function OnboardingPage() {
               setOtpPhone(p.phone);
             }
 
+            setPartnerType(application.requestedType);
+            setRoleChosen(true);
+            setReviewNote(application.reviewNote ?? '');
+            setApplicationDocuments(application.documents);
+            setKycDetails(application.profile.kyc ?? {});
+
+            if (application.status !== 'draft') {
+              // submitted / changes_requested / approved / rejected — the
+              // success screen renders the real status, no further wizard
+              // steps to resume into.
+              setApprovalStatus(
+                application.status === 'submitted' ? 'pending' : application.status,
+              );
+              setStep('success');
+              initialised.current = true;
+              return;
+            }
+
             const seq = getStepSequence(isBusiness ? 'business' : 'individual');
             const resumeStep =
               application.missingDocuments.length > 0
@@ -382,38 +473,46 @@ export function OnboardingPage() {
             return;
           }
 
-          // Authenticated but no application on record yet — this account is
-          // already good (they have a live session), so continue the wizard
-          // from the first authed step instead of discarding it. Mirrors the
-          // equivalent branch in `handleExistingUserLogin`.
+          // No saved application: preserve an explicit role link, otherwise
+          // require the applicant to choose a role before continuing.
           setFormData((prev) => ({ ...prev, email: authUser.email }));
           setOtpEmail(authUser.email);
           initialised.current = true;
-          setStep('phone_verify');
+          setStep(routeType ? 'entity_type' : 'role');
           return;
-        } catch {
-          /* fall through — restart the wizard from `role` */
+        } catch (err) {
+          if (isPhoneVerificationRequired(err)) {
+            setFormData((prev) => ({ ...prev, email: authUser.email }));
+            setOtpEmail(authUser.email);
+            setError('Verify your phone number to continue.');
+            initialised.current = true;
+            setStep('phone_verify');
+            return;
+          }
+          setInitialLoadFailed(true);
+          return;
         }
       }
       setStep('role');
     };
 
     void checkInitialState();
-  }, [authLoading, authUser, signOut, isApproved, router]);
+  }, [authLoading, authUser, signOut, isApproved, router, routeType]);
 
   // Approval polling — real application status via getMine()
   useEffect(() => {
     if (step !== 'success' || !submittedRequestId) return;
     const checkApproval = async () => {
       try {
-        const application = await getMine();
+        const application = await getMine(partnerType);
         if (!application) return;
+        setSavedApplicationStatus(application.status);
+        setReviewNote(application.reviewNote ?? '');
         setApprovalStatus(
           application.status === 'submitted' || application.status === 'draft'
             ? 'pending'
             : application.status,
         );
-        setReviewNote(application.reviewNote ?? '');
       } catch {
         /* silent */
       }
@@ -423,12 +522,17 @@ export function OnboardingPage() {
     return () => {
       clearInterval(interval);
     };
-  }, [step, submittedRequestId]);
+  }, [step, submittedRequestId, partnerType]);
 
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
   ) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    if (name === 'phone') {
+      setFormData((prev) => ({ ...prev, phone: formatIndianPhoneNumber(value) }));
+      return;
+    }
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   // Details-step profile fields — the UI speaks the server's profile-vocabulary
@@ -456,8 +560,14 @@ export function OnboardingPage() {
     const mapped = PROFILE_KEY_MAP[key];
     if (!mapped) return;
     setFormData((prev) => ({ ...prev, [mapped]: value }));
-    setFieldErrors((prev) => ({ ...prev, [key]: '' }));
+    // Editing a field clears its error — but keeps an error the *server*
+    // reported on a field this wizard never renders, so nothing is silently
+    // swallowed.
+    setFieldErrors((prev) => (prev[key] === undefined ? prev : { ...prev, [key]: '' }));
   };
+
+  /** Digits only, no cap — `checkCapacity` bounds the value, not the keystrokes. */
+  const sanitizeDigits = (raw: string): string => raw.replace(/\D/gu, '');
 
   function startCooldown(
     setter: React.Dispatch<React.SetStateAction<number>>,
@@ -500,11 +610,21 @@ export function OnboardingPage() {
     setLoading(true);
     try {
       await authSignUp(otpEmail, formData.password, formData.name.trim());
-      await sendOtp(otpEmail);
-      setOtpEmailSent(true);
+      // Account creation is durable and cannot be rolled back when email
+      // delivery fails. Move to the verification step first so retrying the
+      // action sends another code instead of attempting a duplicate signup.
+      setOtpEmailSent(false);
       setFormData((prev) => ({ ...prev, email: otpEmail }));
-      startCooldown(setEmailCooldown, emailCooldownRef);
       setStep('email_verify');
+      try {
+        await sendOtp(otpEmail);
+        setOtpEmailSent(true);
+        startCooldown(setEmailCooldown, emailCooldownRef);
+      } catch {
+        setError(
+          'Your account was created, but we could not send the email code. Try Send Code again.',
+        );
+      }
     } catch (err) {
       if (isApiClientError(err) && err.status === 409) {
         setEmailExists(true);
@@ -526,14 +646,38 @@ export function OnboardingPage() {
     }
     setLoading(true);
     try {
-      await authSignIn(otpEmail, loginPassword);
+      const signedInUser = await authSignIn(otpEmail, loginPassword);
+      if (signedInUser.emailVerified !== true) {
+        setOtpEmail(signedInUser.email);
+        setFormData((prev) => ({ ...prev, email: signedInUser.email }));
+        setOtpEmailSent(false);
+        setOtpEmailCode('');
+        initialised.current = true;
+        setStep('email_verify');
+        return;
+      }
 
-      const application = await getMine();
+      let application: OnboardingRequestDto | null;
+      try {
+        application = await getMine(partnerType);
+      } catch (err) {
+        // The onboarding route intentionally blocks an account whose phone
+        // proof is incomplete. Email is already verified above, so recover at
+        // the phone step instead of showing a generic route error.
+        if (isApiClientError(err) && err.status === 403 && /verify your phone/i.test(err.message)) {
+          setOtpEmail(signedInUser.email);
+          setFormData((prev) => ({ ...prev, email: signedInUser.email }));
+          initialised.current = true;
+          setStep('phone_verify');
+          return;
+        }
+        throw err;
+      }
 
       if (application && application.status !== 'draft') {
         setSubmittedRequestId(application.id);
+        setSavedApplicationStatus(application.status);
         setApprovalStatus(application.status === 'submitted' ? 'pending' : application.status);
-        setReviewNote(application.reviewNote ?? '');
         initialised.current = true;
         setStep('success');
         setLoading(false);
@@ -542,6 +686,7 @@ export function OnboardingPage() {
 
       if (application) {
         setSubmittedRequestId(application.id);
+        setSavedApplicationStatus(application.status);
         const p = application.profile;
         const isBusiness = p.entityType === 'business';
         setEntityType(isBusiness ? 'business' : 'individual');
@@ -618,6 +763,10 @@ export function OnboardingPage() {
     setLoading(true);
     try {
       await verifyOtp(otpEmail, otpEmailCode);
+      const refreshed = await refreshAuthSession();
+      if (!refreshed || useSessionStore.getState().session?.user.emailVerified !== true) {
+        throw new Error('Email verification could not be confirmed. Please sign in again.');
+      }
       setStep('phone_verify');
     } catch (err) {
       setError(errorMessage(err, 'Invalid or expired code.'));
@@ -678,7 +827,7 @@ export function OnboardingPage() {
       const confirmation = await sendPhoneOtp(toE164(cleanPhone), PHONE_RECAPTCHA_CONTAINER_ID);
       setPhoneConfirmation(confirmation);
       setOtpPhoneSent(true);
-      setFormData((prev) => ({ ...prev, phone: dialablePhone }));
+      setFormData((prev) => ({ ...prev, phone: formatIndianPhoneNumber(dialablePhone) }));
       startCooldown(setPhoneCooldown, phoneCooldownRef);
     } catch (err) {
       setError(errorMessage(err, 'Could not send the SMS code. Please try again.'));
@@ -700,20 +849,17 @@ export function OnboardingPage() {
     setLoading(true);
     try {
       const cleanPhone = otpPhone.replace(/\s/g, '');
+      const dialablePhone = cleanPhone.startsWith('+') ? cleanPhone : `+91${cleanPhone}`;
       // Identity Platform confirming the code only proves the applicant holds
       // that Firebase-side session, not that it's their number — the ID token
       // it returns still has to be checked server-side against the applicant's
       // own entered number via the real onboarding verification endpoint.
       const idToken = await confirmPhoneOtp(phoneConfirmation, otpPhoneCode);
-      const result = await verifyDocument({
-        documentType: 'phone',
-        documentNumber: cleanPhone,
-        proofToken: idToken,
-      });
+      const result = await verifyPhone({ phoneNumber: dialablePhone, idToken });
       if (!result.passed) {
         throw new Error(result.reason ?? 'Phone verification failed.');
       }
-      setStep('entity_type');
+      setStep(roleChosen ? 'entity_type' : 'role');
     } catch (err) {
       setError(errorMessage(err, 'Invalid or expired code.'));
     } finally {
@@ -738,34 +884,22 @@ export function OnboardingPage() {
         setLoading(false);
         return;
       }
-      const createPhone = formData.phone || otpPhone.replace(/\s/g, '');
-
       // Open the application now that we have a real session — this is the
       // one call that persists the full profile server-side; the request id
       // it returns backs every subsequent saveProgress/upload/submit call.
-      const application = await startOnboarding(
-        {
-          requestedType: partnerType,
-          plan: DEFAULT_PLAN,
-          profile: {
-            legalName: formData.name,
-            contactPerson: formData.contactPerson,
-            phone: createPhone,
-            city: formData.city,
-            area: formData.area || undefined,
-            website: formData.website || undefined,
-            capacity: formData.capacity ? Number(formData.capacity) : undefined,
-            instagram: formData.instagram || undefined,
-            bio: formData.bio || undefined,
-            businessType: formData.businessType || undefined,
-            registrationNumber: formData.registrationNumber || undefined,
-            entityType,
-          },
-        },
-        crypto.randomUUID(),
-      );
+      const application = submittedRequestId
+        ? await saveOnboardingProgress(submittedRequestId, profilePayload())
+        : await startOnboarding(
+            {
+              requestedType: partnerType,
+              plan: DEFAULT_PLAN,
+              profile: profilePayload(),
+            },
+            (startOnboardingKeyRef.current ??= crypto.randomUUID()),
+          );
       setSubmittedRequestId(application.id);
-      setCreatedUid(authUser.id);
+      setSavedApplicationStatus(application.status);
+      setApplicationDocuments(application.documents);
       setFieldErrors({});
 
       // Advance to the first KYC step in the sequence
@@ -805,9 +939,10 @@ export function OnboardingPage() {
         }
         const application = await submitOnboardingApplication(
           submittedRequestId,
-          crypto.randomUUID(),
+          (submitOnboardingKeyRef.current ??= crypto.randomUUID()),
         );
         setSubmittedRequestId(application.id);
+        setSavedApplicationStatus(application.status);
         setApprovalStatus('pending');
         setStep('success');
       } catch (err) {
@@ -831,27 +966,80 @@ export function OnboardingPage() {
   // Documents are already uploaded/confirmed server-side by KycFileZone as
   // each field is filled in — this only advances the wizard.
   const handleKycStep = useCallback(
-    (stepId: string, _data: Record<string, unknown>) => {
-      const idx = stepSequence.indexOf(stepId as OnboardingStep);
-      const isLastStep = idx === stepSequence.length - 2; // second-to-last (before "success")
-      if (isLastStep) {
-        void submitApplication(stepId, _data);
-      } else {
-        if (idx !== -1 && idx < stepSequence.length - 1) {
+    async (stepId: string, data: Record<string, unknown>) => {
+      if (kycSubmitting || !submittedRequestId) return;
+      setKycSubmitting(true);
+      setKycError('');
+      try {
+        const identity = { idType: data['idType'], idNumber: data['idNumber'] };
+        const kyc =
+          stepId === 'kyc_business'
+            ? { business: { pan: data['pan'], gst: data['gst'], address: data['address'] } }
+            : stepId === 'kyc_signatory'
+              ? {
+                  signatory: {
+                    ...identity,
+                    fullName: data['fullName'],
+                    designation: data['designation'],
+                    email: data['email'],
+                    phone: data['phone'],
+                    declared: data['declared'],
+                  },
+                }
+              : { identity };
+        const patch = onboardingProfileSchema.partial().parse({ kyc });
+        const saved = await saveOnboardingProgress(submittedRequestId, patch);
+        setKycDetails(saved.profile.kyc ?? {});
+        setApplicationDocuments(saved.documents);
+        const idx = stepSequence.indexOf(stepId as OnboardingStep);
+        if (idx === stepSequence.length - 2) await submitApplication(stepId, data);
+        else {
           const next = stepSequence[idx + 1];
-          if (next) {
-            setStep(next);
-            void saveProgress(next);
-          }
+          if (next) setStep(next);
         }
+      } catch {
+        setKycError('Your verification details could not be saved. Check them and try again.');
+      } finally {
+        setKycSubmitting(false);
       }
     },
-    [stepSequence, submitApplication, saveProgress],
+    [kycSubmitting, submittedRequestId, stepSequence, submitApplication],
   );
 
   const currentStepIndex = stepSequence.indexOf(step);
-  const effectiveUid = createdUid ?? authUser?.id ?? '';
   const requestedType = partnerType;
+  const savedStatusLabel = savedApplicationStatus
+    ? {
+        draft: 'Draft',
+        submitted: 'Submitted',
+        changes_requested: 'Changes requested',
+        approved: 'Approved',
+        rejected: 'Rejected',
+      }[savedApplicationStatus]
+    : null;
+  const documentPath = (label: string) =>
+    applicationDocuments.find((doc) => doc.label === label && doc.status !== 'rejected')
+      ?.storagePath;
+
+  if (initialLoadFailed)
+    return (
+      <main className="mx-auto max-w-xl px-6 py-24 space-y-6">
+        <h1 className="text-display-sm text-[var(--text-primary)]">
+          Your application could not be loaded
+        </h1>
+        <p className="text-body text-[var(--text-secondary)]">
+          Your saved progress is unchanged. Try loading it again before continuing.
+        </p>
+        <button
+          className="rounded-xl bg-[var(--accent-primary)] px-6 py-3 text-white"
+          onClick={() => {
+            window.location.reload();
+          }}
+        >
+          Try again
+        </button>
+      </main>
+    );
 
   return (
     <div className="min-h-screen bg-[var(--surface-base)]">
@@ -924,6 +1112,12 @@ export function OnboardingPage() {
       )}
 
       <main className="max-w-xl mx-auto px-6 pb-24">
+        {savedStatusLabel && (
+          <p role="status" className="mb-6 text-label text-[var(--text-tertiary)]">
+            Saved {partnerType} application · {savedStatusLabel}
+          </p>
+        )}
+        {partnerType === 'promoter' && submittedRequestId && <PromoterAgreementPanel />}
         <AnimatePresence mode="wait">
           {/* ── Sign Up ── */}
           {step === 'signup' && (
@@ -1153,14 +1347,11 @@ export function OnboardingPage() {
                   label="Mobile Number (with country code)"
                   icon={Phone}
                   type="tel"
+                  inputMode="tel"
+                  maxLength={15}
                   value={otpPhone}
                   onChange={(v) => {
-                    let sanitized = v.replace(/[^0-9+\s]/g, '');
-                    if (sanitized.indexOf('+') > 0) {
-                      const firstChar = sanitized[0] ?? '';
-                      sanitized = firstChar + sanitized.slice(1).replace(/\+/g, '');
-                    }
-                    setOtpPhone(sanitized);
+                    setOtpPhone(formatIndianPhoneNumber(v));
                   }}
                   placeholder="+91 98765 43210"
                   disabled={otpPhoneSent}
@@ -1279,34 +1470,38 @@ export function OnboardingPage() {
                   icon={Building2}
                   title="Venue Partner"
                   description="Direct management for nightlife venues, clubs, and lounge spaces."
-                  active={partnerType === 'venue'}
+                  active={roleChosen && partnerType === 'venue'}
                   onClick={() => {
                     setPartnerType('venue');
+                    setRoleChosen(true);
                   }}
                 />
                 <RoleCard
                   icon={Users}
                   title="Event Host"
                   description="For organizers, DJs, and collectives hosting independent events."
-                  active={partnerType === 'host'}
+                  active={roleChosen && partnerType === 'host'}
                   onClick={() => {
                     setPartnerType('host');
+                    setRoleChosen(true);
                   }}
                 />
                 <RoleCard
                   icon={Zap}
                   title="Promoter"
                   description="Access tools for ticket distribution and guestlist management."
-                  active={partnerType === 'promoter'}
+                  active={roleChosen && partnerType === 'promoter'}
                   onClick={() => {
                     setPartnerType('promoter');
+                    setRoleChosen(true);
                   }}
                 />
               </div>
               <ActionButton
+                disabled={!roleChosen}
                 onClick={() => {
                   setError('');
-                  setStep('signup');
+                  setStep(authUser?.emailVerified === true ? 'entity_type' : 'signup');
                 }}
               >
                 Continue <ChevronRight className="h-5 w-5" />
@@ -1383,26 +1578,34 @@ export function OnboardingPage() {
                         value={fieldValue('legalName')}
                         error={fieldErrors['legalName']}
                         onChange={(v) => {
-                          handleProfileChange('legalName', v);
+                          handleProfileChange(
+                            'legalName',
+                            sanitizeText(v, CONTRACT_LIMITS.MAX_LEGAL_NAME),
+                          );
                         }}
                         placeholder="e.g. Eclipse Nightlife Pvt. Ltd."
                       />
                       <FormSelect
                         label="Business Type"
                         value={fieldValue('businessType')}
+                        error={fieldErrors['businessType']}
                         onChange={(v) => {
                           handleProfileChange('businessType', v);
                         }}
                         options={[{ value: '', label: 'Select business type' }, ...BUSINESS_TYPES]}
                       />
                       <FormField
-                        label="Registration / CIN Number (optional)"
+                        label="CIN / GSTIN / PAN (optional)"
                         icon={Briefcase}
                         value={fieldValue('registrationNumber')}
+                        error={fieldErrors['registrationNumber']}
                         onChange={(v) => {
-                          handleProfileChange('registrationNumber', v);
+                          handleProfileChange(
+                            'registrationNumber',
+                            sanitizeIdentifier(v, CONTRACT_LIMITS.MAX_REGISTRATION_NUMBER),
+                          );
                         }}
-                        placeholder="e.g. U74999MH2020PTC123456"
+                        placeholder="e.g. L17110MH1980PLC014121"
                       />
                     </>
                   ) : (
@@ -1418,7 +1621,10 @@ export function OnboardingPage() {
                       value={fieldValue('legalName')}
                       error={fieldErrors['legalName']}
                       onChange={(v) => {
-                        handleProfileChange('legalName', v);
+                        handleProfileChange(
+                          'legalName',
+                          sanitizeText(v, CONTRACT_LIMITS.MAX_LEGAL_NAME),
+                        );
                       }}
                       placeholder={
                         requestedType === 'venue'
@@ -1437,44 +1643,49 @@ export function OnboardingPage() {
                       value={fieldValue('contactPerson')}
                       error={fieldErrors['contactPerson']}
                       onChange={(v) => {
-                        handleProfileChange('contactPerson', v);
+                        handleProfileChange(
+                          'contactPerson',
+                          sanitizeText(v, CONTRACT_LIMITS.MAX_NAME),
+                        );
                       }}
                       placeholder="Primary contact"
                     />
-                    {/* Phone is now verified in a later step (after account
+                    {/* Phone is verified in a later step (after account
                         creation, since /api/auth/phone-verification requires
-                        a session) — collected here as plain text instead. */}
+                        a session) — collected here as plain text instead.
+                        Kept as a raw `FormInput` because the details step is
+                        the one place a number may still carry the spaces and
+                        `+` an applicant types naturally; `profilePayload`
+                        normalizes it to E.164 on the way out. */}
                     <FormInput
                       label="Phone Number"
                       icon={Phone}
                       type="tel"
+                      inputMode="tel"
+                      maxLength={15}
                       name="phone"
                       value={formData.phone}
                       onChange={handleInputChange}
+                      error={fieldErrors['phone']}
                       required
                       placeholder="+91 98765 43210"
                     />
                   </div>
 
                   <div className="grid grid-cols-2 gap-4">
-                    <FormSelect
-                      label="City"
+                    <CityPicker
                       value={fieldValue('city')}
                       error={fieldErrors['city']}
                       onChange={(v) => {
                         handleProfileChange('city', v);
                       }}
-                      options={[
-                        { value: '', label: 'Select a city' },
-                        ...CITIES.map((c) => ({ value: c, label: c })),
-                      ]}
                     />
                     <FormField
                       label="Area / Locality"
                       value={fieldValue('area')}
                       error={fieldErrors['area']}
                       onChange={(v) => {
-                        handleProfileChange('area', v);
+                        handleProfileChange('area', sanitizeText(v, CONTRACT_LIMITS.MAX_AREA));
                       }}
                       placeholder="e.g. Bandra"
                     />
@@ -1484,10 +1695,11 @@ export function OnboardingPage() {
                     label="Website (optional)"
                     icon={Globe}
                     value={fieldValue('website')}
+                    error={fieldErrors['website']}
                     onChange={(v) => {
-                      handleProfileChange('website', v);
+                      handleProfileChange('website', sanitizeText(v, CONTRACT_LIMITS.MAX_WEBSITE));
                     }}
-                    placeholder="https://yourbrand.com"
+                    placeholder="yourbrand.com"
                   />
 
                   {requestedType === 'venue' && (
@@ -1495,8 +1707,12 @@ export function OnboardingPage() {
                       label="Approximate Capacity"
                       icon={Users}
                       value={fieldValue('capacity')}
+                      error={fieldErrors['capacity']}
+                      inputMode="numeric"
                       onChange={(v) => {
-                        handleProfileChange('capacity', v === '' ? null : Number(v));
+                        // Digits only, so the value can never be a decimal and
+                        // `parseCapacity` always round-trips what is displayed.
+                        handleProfileChange('capacity', sanitizeDigits(v));
                       }}
                       placeholder="e.g. 500"
                     />
@@ -1521,6 +1737,7 @@ export function OnboardingPage() {
                         label="Instagram Handle"
                         icon={AtSign}
                         value={fieldValue('instagram')}
+                        error={fieldErrors['instagram']}
                         onChange={(v) => {
                           handleProfileChange('instagram', v);
                         }}
@@ -1534,11 +1751,17 @@ export function OnboardingPage() {
                           id="promoter-bio"
                           value={fieldValue('bio')}
                           onChange={(e) => {
-                            handleProfileChange('bio', e.target.value);
+                            handleProfileChange(
+                              'bio',
+                              sanitizeMultiline(e.target.value, CONTRACT_LIMITS.MAX_BIO),
+                            );
                           }}
                           placeholder="Tell us about your reach, experience, and what you're looking for..."
-                          className="w-full bg-[var(--surface-secondary)] border border-[var(--border-subtle)] rounded-xl px-4 py-3 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)] focus:bg-[var(--surface-base)] focus:border-[var(--accent-primary)] focus:ring-3 focus:ring-[var(--accent-glow)] transition-all outline-none min-h-[120px] resize-none"
+                          className={`w-full bg-[var(--surface-secondary)] border rounded-xl px-4 py-3 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)] focus:bg-[var(--surface-base)] focus:border-[var(--accent-primary)] focus:ring-3 focus:ring-[var(--accent-glow)] transition-all outline-none min-h-[120px] resize-none ${fieldErrors['bio'] ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)]'}`}
                         />
+                        {fieldErrors['bio'] && (
+                          <p className="text-xs text-[var(--state-error)]">{fieldErrors['bio']}</p>
+                        )}
                       </div>
                       <div className="space-y-2">
                         <label className="input-label" htmlFor="promoter-upcoming">
@@ -1613,13 +1836,17 @@ export function OnboardingPage() {
               />
               {kycError && <ErrorBanner error={kycError} />}
               <KycIdentityForm
-                uid={effectiveUid}
                 requestId={submittedRequestId}
-                initialData={{}}
-                onSubmit={(data) => {
-                  handleKycStep('kyc_identity', data);
+                initialData={{
+                  ...kycDetails?.identity,
+                  docFrontUrl: documentPath('id_front'),
+                  docBackUrl: documentPath('id_back'),
+                  selfieUrl: documentPath('selfie'),
                 }}
-                submitting={false}
+                onSubmit={(data) => {
+                  void handleKycStep('kyc_identity', data);
+                }}
+                submitting={kycSubmitting}
                 submitLabel="Continue"
               />
             </motion.div>
@@ -1642,17 +1869,18 @@ export function OnboardingPage() {
               />
               {kycError && <ErrorBanner error={kycError} />}
               <KycBusinessForm
-                uid={effectiveUid}
                 requestId={submittedRequestId}
                 initialData={{
+                  ...kycDetails?.business,
                   legalName: formData.name,
                   businessType: formData.businessType,
                   cin: formData.registrationNumber,
+                  regDocUrl: documentPath('registration_certificate'),
                 }}
                 onSubmit={(data) => {
-                  handleKycStep('kyc_business', data);
+                  void handleKycStep('kyc_business', data);
                 }}
-                submitting={false}
+                submitting={kycSubmitting}
                 submitLabel="Continue"
               />
             </motion.div>
@@ -1675,13 +1903,20 @@ export function OnboardingPage() {
               />
               {kycError && <ErrorBanner error={kycError} />}
               <KycSignatoryForm
-                uid={effectiveUid}
                 requestId={submittedRequestId}
-                initialData={{}}
-                onSubmit={(data) => {
-                  handleKycStep('kyc_signatory', data);
+                initialData={{
+                  fullName: formData.contactPerson,
+                  email: formData.email,
+                  phone: formData.phone,
+                  ...kycDetails?.signatory,
+                  docFrontUrl: documentPath('sig_id_front'),
+                  docBackUrl: documentPath('sig_id_back'),
+                  selfieUrl: documentPath('sig_selfie'),
                 }}
-                submitting={false}
+                onSubmit={(data) => {
+                  void handleKycStep('kyc_signatory', data);
+                }}
+                submitting={kycSubmitting}
                 submitLabel="Continue"
               />
             </motion.div>
@@ -1740,24 +1975,10 @@ export function OnboardingPage() {
                   <h1 className="text-display-sm text-[var(--text-primary)] mb-4">
                     Changes Requested
                   </h1>
-                  <p className="text-body text-[var(--text-secondary)] mb-6 max-w-md mx-auto">
-                    Before we can continue, an admin needs you to fix something on your application.
+                  <p className="text-body text-[var(--text-secondary)] mb-10 max-w-md mx-auto">
+                    {reviewNote ||
+                      'Our team has requested changes before this application can continue.'}
                   </p>
-                  {/* Prominent callout, not just the status headline above — the
-                      applicant must see the admin's actual reason, verbatim, to
-                      know what to fix before resubmitting. */}
-                  <div className="p-5 rounded-2xl bg-[var(--state-warning-bg, #fbbf241a)] border border-[var(--state-warning, #f59e0b)]/30 mb-10 flex items-start gap-4 text-left max-w-md mx-auto">
-                    <AlertCircle className="h-6 w-6 text-[var(--state-warning, #f59e0b)] flex-shrink-0" />
-                    <div>
-                      <p className="text-[11px] font-semibold text-[var(--state-warning, #f59e0b)] uppercase tracking-wider mb-1">
-                        An admin requested changes
-                      </p>
-                      <p className="text-[14px] text-[var(--text-primary)] leading-relaxed">
-                        {reviewNote ||
-                          'No specific reason was provided. Please review your profile and documents, or contact support if you need more detail.'}
-                      </p>
-                    </div>
-                  </div>
                   <div className="flex flex-col gap-3">
                     <button
                       onClick={() => {
@@ -1937,21 +2158,31 @@ function RoleCard({
 type FormInputProps = {
   label: string;
   icon?: LucideIcon;
+  /** Rendered under the input; also drives the error border. */
+  error?: string | undefined;
 } & InputHTMLAttributes<HTMLInputElement>;
 
-function FormInput({ label, icon: Icon, ...props }: FormInputProps) {
+function FormInput({ label, icon: Icon, error, id, name, ...props }: FormInputProps) {
+  const autoId = useId();
+  const inputId = id ?? name ?? autoId;
   return (
     <div className="space-y-2">
-      <label className="input-label">{label}</label>
+      <label htmlFor={inputId} className="input-label">
+        {label}
+      </label>
       <div className="relative group">
         {Icon && (
           <Icon className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[var(--text-placeholder)] group-focus-within:text-[var(--accent-primary)] transition-colors" />
         )}
         <input
-          className={`w-full bg-[var(--surface-secondary)] border border-[var(--border-subtle)] rounded-xl text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)] transition-all outline-none ${Icon ? 'pl-12 pr-4' : 'px-4'} py-3.5 hover:border-[var(--border-default)] focus:bg-[var(--surface-base)] focus:border-[var(--accent-primary)] focus:ring-3 focus:ring-[var(--accent-glow)] disabled:opacity-60 disabled:cursor-not-allowed`}
+          id={inputId}
+          name={name}
+          className={`w-full bg-[var(--surface-secondary)] border rounded-xl text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)] transition-all outline-none ${Icon ? 'pl-12 pr-4' : 'px-4'} py-3.5 hover:border-[var(--border-default)] focus:bg-[var(--surface-base)] focus:border-[var(--accent-primary)] focus:ring-3 focus:ring-[var(--accent-glow)] disabled:opacity-60 disabled:cursor-not-allowed ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)]'}`}
+          aria-invalid={error ? true : undefined}
           {...props}
         />
       </div>
+      {error && <p className="text-xs text-[var(--state-error)]">{error}</p>}
     </div>
   );
 }
@@ -1964,7 +2195,9 @@ function FormField({
   onChange,
   placeholder,
   type = 'text',
+  inputMode,
   disabled = false,
+  maxLength,
 }: {
   label: string;
   icon?: LucideIcon;
@@ -1973,17 +2206,25 @@ function FormField({
   onChange?: (value: string) => void;
   placeholder?: string;
   type?: string;
+  inputMode?: 'numeric' | 'text' | 'tel' | 'email' | 'url' | 'search' | undefined;
   disabled?: boolean;
+  maxLength?: number;
 }) {
+  const inputId = useId();
   return (
     <div className="space-y-2">
-      <label className="input-label">{label}</label>
+      <label htmlFor={inputId} className="input-label">
+        {label}
+      </label>
       <div className="relative group">
         {Icon && (
           <Icon className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[var(--text-placeholder)] group-focus-within:text-[var(--accent-primary)] transition-colors" />
         )}
         <input
+          id={inputId}
           type={type}
+          inputMode={inputMode}
+          maxLength={maxLength}
           value={value ?? ''}
           onChange={
             onChange
@@ -1994,10 +2235,182 @@ function FormField({
           }
           placeholder={placeholder}
           disabled={disabled}
+          aria-invalid={error ? true : undefined}
           className={`w-full bg-[var(--surface-secondary)] border border-[var(--border-subtle)] rounded-xl text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)] transition-all outline-none ${Icon ? 'pl-12 pr-4' : 'px-4'} py-3.5 hover:border-[var(--border-default)] focus:bg-[var(--surface-base)] focus:border-[var(--accent-primary)] focus:ring-3 focus:ring-[var(--accent-glow)] disabled:opacity-60 disabled:cursor-not-allowed ${error ? 'border-[var(--state-error)]' : ''}`}
         />
       </div>
       {error && <p className="text-xs text-[var(--state-error)]">{error}</p>}
+    </div>
+  );
+}
+
+/**
+ * City, as a searchable combobox over {@link searchCities}.
+ *
+ * A native `<select>` of ~260 cities was two problems at once: it gave no hint
+ * that typing was possible, and its chrome could not be themed (the arrow and
+ * the option list are OS-rendered). This keeps the same theme tokens as the
+ * rest of the wizard while letting an applicant type "pune" or "ma" and pick
+ * from a ranked shortlist.
+ *
+ * Free text is still accepted — `profile.city` is a free-form string on the
+ * contract, and `resolveKnownCity` canonicalises aliases ("Bangalore" →
+ * "Bengaluru") while passing anything it does not recognise through, so a town
+ * missing from the list can never strand an applicant on an unsatisfiable
+ * "Please select a city".
+ */
+function CityPicker({
+  value,
+  error,
+  onChange,
+}: {
+  value: string;
+  error?: string | undefined;
+  onChange: (value: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const listId = 'city-picker-listbox';
+
+  const matches: readonly CityEntry[] = open ? searchCities(query, 8) : [];
+
+  // The listbox is absolutely positioned inside a `relative` wrapper, so any
+  // click outside the wrapper dismisses it without a document listener.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [open]);
+
+  // Reset in the handlers that change the query rather than in an effect —
+  // "the list just changed, so the highlight goes back to the top" is a direct
+  // consequence of typing or focusing, not synchronisation with anything outside.
+  const commit = (city: string) => {
+    onChange(city);
+    setQuery('');
+    setOpen(false);
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) {
+        setOpen(true);
+        return;
+      }
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      const next = activeIndex + delta;
+      setActiveIndex(Math.min(Math.max(next, 0), Math.max(matches.length - 1, 0)));
+      return;
+    }
+    if (event.key === 'Enter') {
+      if (open && matches[activeIndex]) {
+        event.preventDefault();
+        commit(matches[activeIndex].name);
+      }
+      return;
+    }
+    if (event.key === 'Escape') {
+      setOpen(false);
+      return;
+    }
+    if (event.key === 'Tab') {
+      // Tabbing away commits whatever is typed (canonicalised) rather than
+      // silently dropping it — the field is free-form, so a miss is legal.
+      if (query.trim().length > 0) {
+        onChange(resolveKnownCity(query) ?? '');
+      }
+      setOpen(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2" ref={containerRef}>
+      <label className="input-label" htmlFor="city-picker-input">
+        City
+      </label>
+      <div className="relative">
+        <input
+          id="city-picker-input"
+          type="text"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={
+            open && matches[activeIndex] ? `${listId}-${matches[activeIndex].name}` : undefined
+          }
+          autoComplete="off"
+          value={open ? query : value}
+          placeholder="Search for your city"
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setActiveIndex(0);
+            setOpen(true);
+          }}
+          onFocus={() => {
+            setQuery('');
+            setActiveIndex(0);
+            setOpen(true);
+          }}
+          onKeyDown={handleKeyDown}
+          className={`w-full bg-[var(--surface-secondary)] border rounded-xl px-4 py-3.5 pr-11 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)] transition-all outline-none hover:border-[var(--border-default)] focus:bg-[var(--surface-base)] focus:border-[var(--accent-primary)] focus:ring-3 focus:ring-[var(--accent-glow)] ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)]'}`}
+        />
+        <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[var(--text-tertiary)] pointer-events-none" />
+        {open && (
+          <div
+            id={listId}
+            role="listbox"
+            className="absolute z-20 mt-2 w-full max-h-64 overflow-y-auto rounded-2xl border border-[var(--border-default)] bg-[var(--surface-elevated)] shadow-xl shadow-black/20 p-1"
+          >
+            {matches.length === 0 ? (
+              <div className="px-4 py-3 text-[13px] text-[var(--text-tertiary)]">
+                No match — press Tab to keep "{query.trim()}"
+              </div>
+            ) : (
+              matches.map((city, index) => (
+                <div
+                  key={city.name}
+                  id={`${listId}-${city.name}`}
+                  role="option"
+                  aria-selected={index === activeIndex}
+                >
+                  <button
+                    type="button"
+                    // `onMouseDown` fires before the input's blur, so the click
+                    // both selects the city and keeps the field focused.
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      commit(city.name);
+                    }}
+                    onMouseEnter={() => {
+                      setActiveIndex(index);
+                    }}
+                    className={`flex w-full items-baseline justify-between gap-3 rounded-xl px-4 py-2.5 text-left transition-colors ${index === activeIndex ? 'bg-[var(--surface-tertiary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--surface-tertiary)]'}`}
+                  >
+                    <span className="text-[14px] font-medium">{city.name}</span>
+                    <span className="text-[11px] text-[var(--text-tertiary)]">{city.state}</span>
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+      {error ? (
+        <p className="text-xs text-[var(--state-error)]">{error}</p>
+      ) : (
+        value.length > 0 && <p className="text-xs text-[var(--text-tertiary)]">Selected: {value}</p>
+      )}
     </div>
   );
 }
@@ -2011,10 +2424,14 @@ function OtpInput({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const inputId = useId();
   return (
     <div className="space-y-2">
-      <label className="input-label">{label}</label>
+      <label htmlFor={inputId} className="input-label">
+        {label}
+      </label>
       <input
+        id={inputId}
         type="text"
         inputMode="numeric"
         maxLength={6}
@@ -2044,26 +2461,22 @@ function FormSelect({
   options: { value: string; label: string }[];
   disabled?: boolean;
 }) {
+  const selectId = useId();
   return (
     <div className="space-y-2">
-      <label className="input-label">{label}</label>
-      <div className="relative">
-        <select
-          value={value}
-          onChange={(e) => {
-            onChange(e.target.value);
-          }}
-          disabled={disabled}
-          className={`w-full bg-[var(--surface-secondary)] border rounded-xl px-4 py-3.5 text-[14px] text-[var(--text-primary)] appearance-none cursor-pointer transition-all outline-none hover:border-[var(--border-default)] focus:bg-[var(--surface-base)] focus:border-[var(--accent-primary)] focus:ring-3 focus:ring-[var(--accent-glow)] ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)]'}`}
-        >
-          {options.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-        <ChevronRight className="absolute right-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[var(--text-tertiary)] rotate-90 pointer-events-none" />
-      </div>
+      <label htmlFor={selectId} className="input-label">
+        {label}
+      </label>
+      <ThemedSelect
+        id={selectId}
+        value={value}
+        onChange={(next) => {
+          onChange(next);
+        }}
+        disabled={disabled}
+        options={options}
+        className={`w-full bg-[var(--surface-secondary)] border rounded-xl px-4 py-3.5 text-[14px] text-[var(--text-primary)] cursor-pointer transition-all outline-none hover:border-[var(--border-default)] focus:bg-[var(--surface-base)] focus:border-[var(--accent-primary)] focus:ring-3 focus:ring-[var(--accent-glow)] ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)]'}`}
+      />
       {error && <p className="text-xs text-[var(--state-error)]">{error}</p>}
     </div>
   );
@@ -2150,34 +2563,29 @@ function ErrorBanner({ error, onLoginClick }: { error: string; onLoginClick?: ()
 }
 
 // ── Document upload zone ───────────────────────────────────────────────────────
-// One of the backend's fixed 3 slots (id_front / id_back / selfie). The upload
-// lands server-side through the app's own BFF (`uploadDocument`); the browser
-// never performs a cross-origin PUT.
+// One slot of the gateway's required document set. The upload lands server-side
+// through the app's own BFF (`uploadDocument`); the browser never performs a
+// cross-origin PUT.
 function KycFileZone({
   label,
-  fieldName: _fieldName,
   value,
   onChange,
-  uid: _uid,
-  stepId: _stepId,
   requestId,
   docLabel,
 }: {
   label: string;
-  fieldName: string;
   value: string | null;
   onChange: (storagePath: string | null) => void;
-  uid: string;
-  stepId: string;
-  /** The application to attach this document to; required when `docLabel` is set. */
+  /** The application to attach this document to. */
   requestId: string | null;
   /**
-   * Real backend document slot for this field — the onboarding document
-   * model only has three: `id_front`/`id_back`/`selfie`. Omit for a field
-   * with no real slot yet (e.g. the business registration certificate),
-   * which falls back to a local-only, never-uploaded placeholder.
+   * Backend document slot for this field. Individuals use `id_front`/`id_back`/
+   * `selfie`; business applicants use `registration_certificate` plus the
+   * signatory's `sig_id_front`/`sig_id_back`/`sig_selfie` — exactly the sets
+   * `missingDocuments()` checks per `profile.entityType`, so the label passed
+   * here is what decides whether the applicant's application can submit.
    */
-  docLabel?: 'id_front' | 'id_back' | 'selfie';
+  docLabel: OnboardingDocumentLabel;
 }) {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -2192,13 +2600,6 @@ function KycFileZone({
     }
     if (file.size > 5 * 1024 * 1024) {
       setUploadError('File must be under 5MB.');
-      return;
-    }
-
-    if (!docLabel || !requestId) {
-      // No real document slot for this field yet — kept local-only so the
-      // step can still be filled out, but never durably uploaded anywhere.
-      onChange(URL.createObjectURL(file));
       return;
     }
 
@@ -2295,26 +2696,51 @@ function KycInputField({
   value,
   onChange,
   placeholder,
+  hint,
+  error,
   type = 'text',
+  inputMode,
+  maxLength,
 }: {
   label: string;
   value: string;
   onChange?: (v: string) => void;
   placeholder?: string;
+  /** Format guidance shown while the field is untouched. */
+  hint?: string | undefined;
+  error?: string | undefined;
   type?: string;
+  inputMode?: 'numeric' | 'text' | 'tel' | 'email' | undefined;
+  maxLength?: number;
 }) {
+  const message = error ?? hint;
+  const inputId = useId();
   return (
     <div className="space-y-1.5">
-      <label className="text-[11px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">
+      <label
+        htmlFor={inputId}
+        className="text-[11px] font-black uppercase tracking-widest text-[var(--text-tertiary)]"
+      >
         {label}
       </label>
       <input
+        id={inputId}
         type={type}
+        inputMode={inputMode}
+        maxLength={maxLength}
         value={value}
         onChange={(e) => onChange?.(e.target.value)}
         placeholder={placeholder}
-        className="w-full h-12 px-4 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[14px] placeholder:text-[var(--text-tertiary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 focus:border-[var(--accent-primary)]/50 transition-all"
+        aria-invalid={error ? true : undefined}
+        className={`w-full h-12 px-4 rounded-xl bg-[var(--surface-secondary)] border text-[var(--text-primary)] text-[14px] placeholder:text-[var(--text-tertiary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 transition-all ${error ? 'border-[var(--state-error)] focus:border-[var(--state-error)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent-primary)]/50'}`}
       />
+      {message && (
+        <p
+          className={`text-[11px] font-medium ${error ? 'text-[var(--state-error)]' : 'text-[var(--text-tertiary)]'}`}
+        >
+          {message}
+        </p>
+      )}
     </div>
   );
 }
@@ -2324,53 +2750,66 @@ function KycSelectField({
   value,
   onChange,
   options,
+  error,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
+  error?: string | undefined;
 }) {
+  const selectId = useId();
   return (
     <div className="space-y-1.5">
-      <label className="text-[11px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">
+      <label
+        htmlFor={selectId}
+        className="text-[11px] font-black uppercase tracking-widest text-[var(--text-tertiary)]"
+      >
         {label}
       </label>
-      <select
+      <ThemedSelect
+        id={selectId}
         value={value}
-        onChange={(e) => {
-          onChange(e.target.value);
+        onChange={(next) => {
+          onChange(next);
         }}
-        className="w-full h-12 px-4 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[14px] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 focus:border-[var(--accent-primary)]/50 transition-all appearance-none"
-      >
-        <option value="">Select…</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+        aria-invalid={error ? true : undefined}
+        options={[{ value: '', label: 'Select…' }, ...options]}
+        className={`w-full h-12 px-4 rounded-xl bg-[var(--surface-secondary)] border text-[var(--text-primary)] text-[14px] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 transition-all ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent-primary)]/50'}`}
+      />
+      {error && <p className="text-[11px] font-medium text-[var(--state-error)]">{error}</p>}
     </div>
   );
 }
 
 // ── KYC Forms ─────────────────────────────────────────────────────────────────
 
+/**
+ * The `idType` a KYC form resumes with: one of the offered values, or empty.
+ *
+ * A draft written before the option set changed must not leave the select on a
+ * value no option matches — the field would be stuck in a state the applicant
+ * cannot correct, and the submit would fail on a `documentType` they never chose.
+ */
+function initialKycIdType(initialData: Record<string, unknown>): string {
+  const value = initialData['idType'];
+  return typeof value === 'string' && isKycIdType(value) ? value : '';
+}
+
 function KycIdentityForm({
-  uid,
   requestId,
   initialData,
   onSubmit,
   submitting,
   submitLabel = 'Continue',
 }: {
-  uid: string;
   requestId: string | null;
   initialData: Record<string, unknown>;
   onSubmit: (data: Record<string, unknown>) => void;
   submitting: boolean;
   submitLabel?: string;
 }) {
-  const [idType, setIdType] = useState((initialData['idType'] as string) || '');
+  const [idType, setIdType] = useState(initialKycIdType(initialData));
   const [idNumber, setIdNumber] = useState((initialData['idNumber'] as string) || '');
   const [docFront, setDocFront] = useState<string | null>(
     (initialData['docFrontUrl'] as string) || null,
@@ -2379,27 +2818,33 @@ function KycIdentityForm({
     (initialData['docBackUrl'] as string) || null,
   );
   const [selfie, setSelfie] = useState<string | null>((initialData['selfieUrl'] as string) || null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // New state for Aadhaar verification
+  // Aadhaar's recorded format check — never rendered as "verified" (D-018).
   const [verifying, setVerifying] = useState(false);
   const [isVerified, setIsVerified] = useState(Boolean(initialData['isVerified']));
   const [verificationError, setVerificationError] = useState('');
 
-  // The real backend requires exactly 3 documents (id_front, id_back, selfie)
-  // to submit, unconditionally by ID type — REQUIRED_DOCUMENT_LABELS has no
-  // per-type variant. A passport holder skipping "back" here would never be
-  // able to clear missingDocuments server-side, so every ID type needs one.
+  const kycIdType: KycIdType | null = isKycIdType(idType) ? idType : null;
+
+  // The backend requires all three slots (id_front, id_back, selfie)
+  // unconditionally by ID type — `REQUIRED_DOCUMENT_LABELS` has no per-type
+  // variant. A passport holder skipping "back" here would never be able to
+  // clear `missingDocuments` server-side, so every ID type needs one.
 
   const handleVerifyAadhaar = async () => {
-    if (idNumber.length !== 12) {
-      setVerificationError('Aadhaar number must be 12 digits.');
+    if (normalizeAadhaar(idNumber).length !== 12) {
+      setVerificationError(ID_NUMBER_ERRORS.aadhaar);
       return;
     }
     setVerifying(true);
     setVerificationError('');
     try {
       // Format-check only, per D-018 — never rendered as government-verified.
-      const result = await verifyDocument({ documentType: 'aadhaar', documentNumber: idNumber });
+      const result = await verifyDocument({
+        documentType: 'aadhaar',
+        documentNumber: normalizeAadhaar(idNumber),
+      });
       if (!result.passed) {
         throw new Error(result.reason ?? 'Verification failed.');
       }
@@ -2419,21 +2864,38 @@ function KycIdentityForm({
   };
   const handleIdTypeChange = (value: string) => {
     setIdType(value);
+    setIdNumber('');
+    setErrors((prev) => ({ ...prev, idType: '', idNumber: '' }));
     resetVerification();
   };
   const handleIdNumberChange = (value: string) => {
     setIdNumber(value);
+    setErrors((prev) => ({ ...prev, idNumber: '' }));
     resetVerification();
   };
 
   const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!idType || !idNumber || !docFront || !selfie) return;
-    if (!docBack) return;
-    if (idType === 'aadhaar' && !isVerified) return;
+    const nextErrors: Record<string, string> = {};
+    if (!kycIdType) {
+      nextErrors['idType'] = 'Choose the ID type you are uploading.';
+    }
+    const idNumberError = kycIdType ? checkIdNumber(kycIdType, idNumber) : null;
+    if (idNumberError) {
+      nextErrors['idNumber'] = idNumberError;
+    }
+    if (!docFront) nextErrors['docFront'] = 'Upload the front of your ID.';
+    if (!docBack) nextErrors['docBack'] = 'Upload the back of your ID.';
+    if (!selfie) nextErrors['selfie'] = 'Upload a selfie holding your ID.';
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+    if (idType === 'aadhaar' && !isVerified) {
+      setVerificationError('Run the format check on your Aadhaar before continuing.');
+      return;
+    }
     onSubmit({
       idType,
-      idNumber,
+      idNumber: sanitizeIdentifier(idNumber, 30),
       docFrontUrl: docFront,
       docBackUrl: docBack,
       selfieUrl: selfie,
@@ -2441,18 +2903,17 @@ function KycIdentityForm({
     });
   };
 
+  const allSlotsFilled = docFront !== null && docBack !== null && selfie !== null;
+  const aadhaarBlocked = idType === 'aadhaar' && !isVerified;
+
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <KycSelectField
         label="ID Type"
         value={idType}
         onChange={handleIdTypeChange}
-        options={[
-          { value: 'aadhaar', label: 'Aadhaar Card' },
-          { value: 'passport', label: 'Passport' },
-          { value: 'driving_licence', label: 'Driving Licence' },
-          { value: 'voter_id', label: 'Voter ID' },
-        ]}
+        error={errors['idType']}
+        options={KYC_ID_TYPES.map((option) => ({ value: option.value, label: option.label }))}
       />
 
       <div className="space-y-2">
@@ -2463,6 +2924,10 @@ function KycIdentityForm({
               value={idNumber}
               onChange={handleIdNumberChange}
               placeholder="Enter your ID number"
+              inputMode={idType === 'aadhaar' ? 'numeric' : 'text'}
+              maxLength={idType === 'aadhaar' ? 12 : 30}
+              hint={kycIdType ? ID_NUMBER_ERRORS[kycIdType] : undefined}
+              error={errors['idNumber']}
             />
           </div>
           {idType === 'aadhaar' && (
@@ -2471,7 +2936,7 @@ function KycIdentityForm({
               onClick={() => {
                 void handleVerifyAadhaar();
               }}
-              disabled={verifying || isVerified || idNumber.length !== 12}
+              disabled={verifying || isVerified || normalizeAadhaar(idNumber).length !== 12}
               className={`h-12 px-6 rounded-xl font-bold text-[11px] uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${isVerified ? 'bg-emerald-500/20 text-emerald-500 cursor-default' : 'bg-[var(--accent-primary)] text-white hover:brightness-110 disabled:opacity-40'}`}
             >
               {verifying ? (
@@ -2500,46 +2965,45 @@ function KycIdentityForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <KycFileZone
           label="Document Front"
-          fieldName="doc_front"
           value={docFront}
-          onChange={setDocFront}
-          uid={uid}
-          stepId="kyc_identity"
+          onChange={(path) => {
+            setDocFront(path);
+            setErrors((prev) => ({ ...prev, docFront: '' }));
+          }}
           requestId={requestId}
           docLabel="id_front"
         />
         <KycFileZone
           label="Document Back"
-          fieldName="doc_back"
           value={docBack}
-          onChange={setDocBack}
-          uid={uid}
-          stepId="kyc_identity"
+          onChange={(path) => {
+            setDocBack(path);
+            setErrors((prev) => ({ ...prev, docBack: '' }));
+          }}
           requestId={requestId}
           docLabel="id_back"
         />
       </div>
       <KycFileZone
         label="Selfie Photo"
-        fieldName="selfie"
         value={selfie}
-        onChange={setSelfie}
-        uid={uid}
-        stepId="kyc_identity"
+        onChange={(path) => {
+          setSelfie(path);
+          setErrors((prev) => ({ ...prev, selfie: '' }));
+        }}
         requestId={requestId}
         docLabel="selfie"
       />
+      {Object.entries(errors)
+        .filter(([, message]) => message.startsWith('Upload '))
+        .map(([field, message]) => (
+          <p key={field} className="text-[11px] font-medium text-[var(--state-error)]">
+            {message}
+          </p>
+        ))}
       <button
         type="submit"
-        disabled={
-          submitting ||
-          !idType ||
-          !idNumber ||
-          !docFront ||
-          !selfie ||
-          !docBack ||
-          (idType === 'aadhaar' && !isVerified)
-        }
+        disabled={submitting || !allSlotsFilled || !kycIdType || !idNumber || aadhaarBlocked}
         className="w-full h-12 rounded-xl bg-[var(--accent-primary)] text-white font-black uppercase tracking-widest text-[11px] hover:brightness-110 disabled:opacity-40 transition-all flex items-center justify-center gap-2"
       >
         {submitting ? (
@@ -2554,14 +3018,12 @@ function KycIdentityForm({
 }
 
 function KycBusinessForm({
-  uid,
   requestId,
   initialData,
   onSubmit,
   submitting,
   submitLabel = 'Continue',
 }: {
-  uid: string;
   requestId: string | null;
   initialData: Record<string, unknown>;
   onSubmit: (data: Record<string, unknown>) => void;
@@ -2576,11 +3038,30 @@ function KycBusinessForm({
   const [gst, setGst] = useState((initialData['gst'] as string) || '');
   const [address, setAddress] = useState((initialData['address'] as string) || '');
   const [regDoc, setRegDoc] = useState<string | null>((initialData['regDocUrl'] as string) || null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!pan || !address || !regDoc) return;
-    onSubmit({ legalName, businessType, pan, cin, gst, address, regDocUrl: regDoc });
+    const nextErrors: Record<string, string> = {};
+    const panError = checkPAN(pan);
+    if (panError) nextErrors['pan'] = panError;
+    const gstError = checkGSTIN(gst);
+    if (gstError) nextErrors['gst'] = gstError;
+    const addressError = checkRegisteredAddress(address);
+    if (addressError) nextErrors['address'] = addressError;
+    if (!regDoc) nextErrors['regDoc'] = 'Upload the registration certificate.';
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    onSubmit({
+      legalName,
+      businessType,
+      pan: sanitizeIdentifier(pan, 10),
+      cin,
+      gst: sanitizeIdentifier(gst, 15) || undefined,
+      address: sanitizeMultiline(address, CONTRACT_LIMITS.MAX_REGISTERED_ADDRESS),
+      regDocUrl: regDoc,
+    });
   };
 
   const BUSINESS_TYPE_LABELS: Record<string, string> = {
@@ -2616,30 +3097,53 @@ function KycBusinessForm({
           </div>
         )}
       </div>
-      <KycInputField label="Business PAN" value={pan} onChange={setPan} placeholder="AAACB1234C" />
+      <KycInputField
+        label="Business PAN"
+        value={pan}
+        onChange={(v) => {
+          setPan(sanitizeIdentifier(v, 10));
+          setErrors((prev) => ({ ...prev, pan: '' }));
+        }}
+        placeholder="AAACB1234C"
+        maxLength={10}
+        hint="10 characters: 5 letters, 4 digits, 1 letter."
+        error={errors['pan']}
+      />
       <KycInputField
         label="GST Number (optional)"
         value={gst}
-        onChange={setGst}
+        onChange={(v) => {
+          setGst(sanitizeIdentifier(v, 15));
+          setErrors((prev) => ({ ...prev, gst: '' }));
+        }}
         placeholder="27AAACB1234C1Z5"
+        maxLength={15}
+        error={errors['gst']}
       />
       <KycInputField
         label="Registered Address"
         value={address}
-        onChange={setAddress}
+        onChange={(v) => {
+          setAddress(sanitizeMultiline(v, CONTRACT_LIMITS.MAX_REGISTERED_ADDRESS));
+          setErrors((prev) => ({ ...prev, address: '' }));
+        }}
         placeholder="Full address as on documents"
+        hint="As printed on your registration certificate."
+        error={errors['address']}
       />
       <KycFileZone
         label="Registration Certificate"
-        fieldName="reg_doc"
         value={regDoc}
-        onChange={setRegDoc}
-        uid={uid}
-        stepId="kyc_business"
-        // No real document slot exists yet for a business registration
-        // certificate — local-only placeholder (see KycFileZone's docLabel doc).
+        onChange={(path) => {
+          setRegDoc(path);
+          setErrors((prev) => ({ ...prev, regDoc: '' }));
+        }}
         requestId={requestId}
+        docLabel="registration_certificate"
       />
+      {errors['regDoc'] && (
+        <p className="text-[11px] font-medium text-[var(--state-error)]">{errors['regDoc']}</p>
+      )}
       <button
         type="submit"
         disabled={submitting || !pan || !address || !regDoc}
@@ -2657,14 +3161,12 @@ function KycBusinessForm({
 }
 
 function KycSignatoryForm({
-  uid,
   requestId,
   initialData,
   onSubmit,
   submitting,
   submitLabel = 'Continue',
 }: {
-  uid: string;
   requestId: string | null;
   initialData: Record<string, unknown>;
   onSubmit: (data: Record<string, unknown>) => void;
@@ -2675,7 +3177,7 @@ function KycSignatoryForm({
   const [designation, setDesignation] = useState((initialData['designation'] as string) || '');
   const [email, setEmail] = useState((initialData['email'] as string) || '');
   const [phone, setPhone] = useState((initialData['phone'] as string) || '');
-  const [idType, setIdType] = useState((initialData['idType'] as string) || '');
+  const [idType, setIdType] = useState(initialKycIdType(initialData));
   const [idNumber, setIdNumber] = useState((initialData['idNumber'] as string) || '');
   const [docFront, setDocFront] = useState<string | null>(
     (initialData['docFrontUrl'] as string) || null,
@@ -2684,33 +3186,59 @@ function KycSignatoryForm({
     (initialData['docBackUrl'] as string) || null,
   );
   const [selfie, setSelfie] = useState<string | null>((initialData['selfieUrl'] as string) || null);
-  const [declared, setDeclared] = useState(false);
-  // The real backend requires exactly 3 documents (id_front, id_back, selfie)
-  // to submit, unconditionally by ID type — REQUIRED_DOCUMENT_LABELS has no
-  // per-type variant. A passport holder skipping "back" here would never be
-  // able to clear missingDocuments server-side, so every ID type needs one.
+  const [declared, setDeclared] = useState(Boolean(initialData['declared']));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  // Business applicants must supply sig_id_front, sig_id_back and sig_selfie
+  // (plus the registration certificate); a passport holder skipping "back"
+  // would never clear missingDocuments server-side, so every ID type needs one.
+
+  const kycIdType: KycIdType | null = isKycIdType(idType) ? idType : null;
+
+  const clearError = (field: string) => {
+    setErrors((prev) => (prev[field] ? { ...prev, [field]: '' } : prev));
+  };
+  const handleIdTypeChange = (value: string) => {
+    setIdType(value);
+    setIdNumber('');
+    clearError('idType');
+    clearError('idNumber');
+  };
 
   const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (
-      !fullName ||
-      !designation ||
-      !email ||
-      !idType ||
-      !idNumber ||
-      !docFront ||
-      !selfie ||
-      !declared
-    )
-      return;
-    if (!docBack) return;
+    const nextErrors: Record<string, string> = {};
+
+    const nameError = checkPersonName(fullName, 'Full legal name');
+    if (nameError) nextErrors['fullName'] = nameError;
+    if (!designation) nextErrors['designation'] = 'Choose a designation.';
+    if (!isValidEmail(email)) {
+      nextErrors['email'] = 'Enter a valid email address.';
+    }
+    const phoneError = checkPhone(phone, false);
+    if (phoneError) nextErrors['phone'] = phoneError;
+    if (!kycIdType) nextErrors['idType'] = 'Choose the ID type you are uploading.';
+    // For Aadhaar this runs the Verhoeff checksum, so a mistyped digit is
+    // caught here rather than in an admin's face days later.
+    const idNumberError = kycIdType ? checkIdNumber(kycIdType, idNumber) : null;
+    if (idNumberError) nextErrors['idNumber'] = idNumberError;
+    if (!docFront) nextErrors['docFront'] = 'Upload the front of the representative ID.';
+    if (!docBack) nextErrors['docBack'] = 'Upload the back of the representative ID.';
+    if (!selfie) nextErrors['selfie'] = 'Upload a selfie of the representative holding their ID.';
+    if (!declared) {
+      nextErrors['declared'] = 'Confirm you are authorized to represent this business.';
+    }
+
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
     onSubmit({
-      fullName,
+      fullName: sanitizeText(fullName, CONTRACT_LIMITS.MAX_NAME),
       designation,
-      email,
-      phone,
+      email: sanitizeText(email, CONTRACT_LIMITS.MAX_EMAIL).toLowerCase(),
+      phone: sanitizePhoneInput(phone),
       idType,
-      idNumber,
+      idNumber: sanitizeIdentifier(idNumber, 30),
       docFrontUrl: docFront,
       docBackUrl: docBack,
       selfieUrl: selfie,
@@ -2730,13 +3258,22 @@ function KycSignatoryForm({
         <KycInputField
           label="Full Legal Name"
           value={fullName}
-          onChange={setFullName}
+          onChange={(v) => {
+            setFullName(sanitizeText(v, CONTRACT_LIMITS.MAX_NAME));
+            clearError('fullName');
+          }}
           placeholder="As on government ID"
+          maxLength={CONTRACT_LIMITS.MAX_NAME}
+          error={errors['fullName']}
         />
         <KycSelectField
           label="Designation"
           value={designation}
-          onChange={setDesignation}
+          onChange={(v) => {
+            setDesignation(v);
+            clearError('designation');
+          }}
+          error={errors['designation']}
           options={[
             { value: 'director', label: 'Director' },
             { value: 'partner', label: 'Partner' },
@@ -2749,80 +3286,117 @@ function KycSignatoryForm({
         <KycInputField
           label="Email"
           value={email}
-          onChange={setEmail}
+          onChange={(v) => {
+            setEmail(sanitizeText(v, CONTRACT_LIMITS.MAX_EMAIL));
+            clearError('email');
+          }}
           type="email"
+          inputMode="email"
+          maxLength={CONTRACT_LIMITS.MAX_EMAIL}
           placeholder="representative@company.com"
+          error={errors['email']}
         />
         <KycInputField
-          label="Phone"
+          label="Phone (optional)"
           value={phone}
-          onChange={setPhone}
-          placeholder="+91 9876543210"
+          onChange={(v) => {
+            setPhone(formatIndianPhoneNumber(v));
+            clearError('phone');
+          }}
+          type="tel"
+          inputMode="tel"
+          maxLength={15}
+          placeholder="+91 98765 43210"
+          hint="10-digit Indian mobile number."
+          error={errors['phone']}
         />
       </div>
       <KycSelectField
         label="ID Type"
         value={idType}
-        onChange={setIdType}
-        options={[
-          { value: 'aadhaar', label: 'Aadhaar Card' },
-          { value: 'passport', label: 'Passport' },
-          { value: 'driving_licence', label: 'Driving Licence' },
-          { value: 'voter_id', label: 'Voter ID' },
-        ]}
+        onChange={handleIdTypeChange}
+        error={errors['idType']}
+        options={KYC_ID_TYPES.map((option) => ({ value: option.value, label: option.label }))}
       />
       <KycInputField
         label="ID Number"
         value={idNumber}
-        onChange={setIdNumber}
-        placeholder="Enter ID number"
+        onChange={(v) => {
+          setIdNumber(sanitizeIdentifier(v, kycIdType === 'aadhaar' ? 12 : 30));
+          clearError('idNumber');
+        }}
+        placeholder={kycIdType === 'aadhaar' ? 'Enter 12-digit Aadhaar' : 'Enter ID number'}
+        inputMode={kycIdType === 'aadhaar' ? 'numeric' : 'text'}
+        maxLength={kycIdType === 'aadhaar' ? 12 : 30}
+        hint={kycIdType ? ID_NUMBER_ERRORS[kycIdType] : undefined}
+        error={errors['idNumber']}
       />
       <div className="grid gap-4 sm:grid-cols-2">
         <KycFileZone
           label="Document Front"
-          fieldName="sig_doc_front"
           value={docFront}
-          onChange={setDocFront}
-          uid={uid}
-          stepId="kyc_signatory"
+          onChange={(path) => {
+            setDocFront(path);
+            clearError('docFront');
+          }}
           requestId={requestId}
-          docLabel="id_front"
+          docLabel="sig_id_front"
         />
         <KycFileZone
           label="Document Back"
-          fieldName="sig_doc_back"
           value={docBack}
-          onChange={setDocBack}
-          uid={uid}
-          stepId="kyc_signatory"
+          onChange={(path) => {
+            setDocBack(path);
+            clearError('docBack');
+          }}
           requestId={requestId}
-          docLabel="id_back"
+          docLabel="sig_id_back"
         />
       </div>
       <KycFileZone
         label="Selfie Photo"
-        fieldName="sig_selfie"
         value={selfie}
-        onChange={setSelfie}
-        uid={uid}
-        stepId="kyc_signatory"
+        onChange={(path) => {
+          setSelfie(path);
+          clearError('selfie');
+        }}
         requestId={requestId}
-        docLabel="selfie"
+        docLabel="sig_selfie"
       />
-      <label className="flex items-start gap-3 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={declared}
-          onChange={(e) => {
-            setDeclared(e.target.checked);
-          }}
-          className="mt-0.5 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)]"
-        />
-        <span className="text-[12px] text-[var(--text-secondary)] leading-relaxed">
-          I confirm that I am authorized to represent this business and the information provided is
-          accurate.
-        </span>
-      </label>
+      {Object.entries(errors)
+        .filter(([field]) => field.startsWith('doc') || field === 'selfie')
+        .map(([field, message]) => (
+          <p
+            key={field}
+            className="text-[11px] font-medium text-[var(--state-error)] flex items-center gap-1.5"
+          >
+            <AlertCircle className="h-3.5 w-3.5" />
+            {message}
+          </p>
+        ))}
+      <div>
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={declared}
+            onChange={(e) => {
+              setDeclared(e.target.checked);
+              clearError('declared');
+            }}
+            aria-invalid={errors['declared'] ? true : undefined}
+            className="mt-0.5 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)]"
+          />
+          <span className="text-[12px] text-[var(--text-secondary)] leading-relaxed">
+            I confirm that I am authorized to represent this business and the information provided
+            is accurate.
+          </span>
+        </label>
+        {errors['declared'] && (
+          <p className="text-[11px] font-medium text-[var(--state-error)] mt-1.5">
+            {errors['declared']}
+          </p>
+        )}
+      </div>
       <button
         type="submit"
         disabled={
@@ -2833,9 +3407,9 @@ function KycSignatoryForm({
           !idType ||
           !idNumber ||
           !docFront ||
+          !docBack ||
           !selfie ||
-          !declared ||
-          !docBack
+          !declared
         }
         className="w-full h-12 rounded-xl bg-[var(--accent-primary)] text-white font-black uppercase tracking-widest text-[11px] hover:brightness-110 disabled:opacity-40 transition-all flex items-center justify-center gap-2"
       >

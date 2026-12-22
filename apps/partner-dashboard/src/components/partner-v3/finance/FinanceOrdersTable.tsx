@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import {
   ChevronDownIcon,
@@ -40,6 +40,10 @@ function amountValue(amount: string): number {
   return Number(amount.replace(/[^\d]/g, ''));
 }
 
+function compactOrderNumber(orderNumber: string): string {
+  return orderNumber.length > 14 ? `${orderNumber.slice(0, 11)}…` : orderNumber;
+}
+
 function sortIcon(active: boolean, direction: SortDirection) {
   if (!active) return <SortableIcon size={12} aria-hidden="true" />;
   return direction === 'asc' ? (
@@ -69,6 +73,18 @@ export function FinanceOrdersTable({
   const [sort, setSort] = useState<OrderSort | null>(initialSort);
   const [direction, setDirection] = useState<SortDirection>(initialDirection);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [detailsOrder, setDetailsOrder] = useState<FinanceOrder | null>(null);
+
+  useEffect(() => {
+    if (!detailsOrder) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDetailsOrder(null);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [detailsOrder]);
 
   const updateUrl = (next: {
     readonly search?: string;
@@ -163,7 +179,7 @@ export function FinanceOrdersTable({
         <table className={styles['ordersTable']}>
           <thead>
             <tr>
-              <th scope="col">Order</th>
+              <th scope="col">Guest &amp; order</th>
               <th scope="col">Event</th>
               <th scope="col">
                 <button
@@ -195,76 +211,61 @@ export function FinanceOrdersTable({
             {visibleRows.map((row) => (
               <tr key={row.id}>
                 <td data-label="Order">
-                  <span
-                    className={[styles['orderAvatar'], avatarClasses[row.avatarTone]]
-                      .filter(Boolean)
-                      .join(' ')}
-                  >
-                    {row.initials}
-                  </span>
-                  <span className={styles['orderIdentity']}>
-                    <strong>{row.name}</strong>
-                    <small>
-                      {row.orderNumber} · {row.date}
-                    </small>
+                  <span className={styles['orderCustomer']}>
+                    <span
+                      className={[styles['orderAvatar'], avatarClasses[row.avatarTone]]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      {row.initials}
+                    </span>
+                    <span className={styles['orderIdentity']}>
+                      <strong>{row.name}</strong>
+                      <small title={`Order ${row.orderNumber} · ${row.date}`}>
+                        Order {compactOrderNumber(row.orderNumber)} · {row.date}
+                      </small>
+                    </span>
                   </span>
                 </td>
                 <td data-label="Event">{row.event}</td>
                 <td data-label="Tickets">{row.tickets}</td>
                 <td data-label="Total">
-                  <strong>{row.amount}</strong>
+                  <span className={styles['orderIdentity']}>
+                    <strong>{row.amount}</strong>
+                    {row.gst ? <small>incl. GST {row.gst}</small> : null}
+                  </span>
                 </td>
                 <td data-label="Status">
                   <PayoutStatusBadge status={row.status} />
                 </td>
                 <td className={styles['orderActions']}>
-                  <button
-                    type="button"
-                    aria-label={`Open actions for order ${row.orderNumber}`}
-                    aria-expanded={openMenuId === row.id}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setOpenMenuId((current) => (current === row.id ? null : row.id));
-                    }}
-                  >
-                    <RowActionsIcon size={18} aria-hidden="true" />
-                  </button>
-                  {openMenuId === row.id ? (
-                    <div className={styles['orderMenu']} role="menu">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled
-                        title="Order details are unavailable in fixture mode."
-                      >
-                        View details
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled
-                        title="Refunds require the order mutation API."
-                      >
-                        Refund
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled
-                        title="Order cancellation requires the order mutation API."
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled
-                        title="Ticket resend requires the order mutation API."
-                      >
-                        Resend ticket
-                      </button>
-                    </div>
-                  ) : null}
+                  <div className={styles['orderActionsContainer']}>
+                    <button
+                      type="button"
+                      aria-label={`Open actions for order ${row.orderNumber}`}
+                      aria-expanded={openMenuId === row.id}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setOpenMenuId((current) => (current === row.id ? null : row.id));
+                      }}
+                    >
+                      <RowActionsIcon size={18} aria-hidden="true" />
+                    </button>
+                    {openMenuId === row.id ? (
+                      <div className={styles['orderMenu']} role="menu">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setDetailsOrder(row);
+                            setOpenMenuId(null);
+                          }}
+                        >
+                          View order details
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -274,6 +275,63 @@ export function FinanceOrdersTable({
           <div className={styles['financeEmpty']}>No orders match these filters.</div>
         ) : null}
       </div>
+      {detailsOrder ? (
+        <div
+          className={styles['orderDetailsOverlay']}
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setDetailsOrder(null);
+          }}
+        >
+          <section
+            className={styles['orderDetailsDialog']}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="order-details-title"
+          >
+            <header>
+              <div>
+                <span>Order details</span>
+                <h2 id="order-details-title">{detailsOrder.name}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailsOrder(null);
+                }}
+              >
+                Close
+              </button>
+            </header>
+            <dl>
+              <div>
+                <dt>Order number</dt>
+                <dd>{detailsOrder.orderNumber}</dd>
+              </div>
+              <div>
+                <dt>Event</dt>
+                <dd>{detailsOrder.event}</dd>
+              </div>
+              <div>
+                <dt>Date</dt>
+                <dd>{detailsOrder.date}</dd>
+              </div>
+              <div>
+                <dt>Tickets</dt>
+                <dd>{detailsOrder.tickets}</dd>
+              </div>
+              <div>
+                <dt>Total</dt>
+                <dd>{detailsOrder.amount}</dd>
+              </div>
+              <div>
+                <dt>Status</dt>
+                <dd>{detailsOrder.status}</dd>
+              </div>
+            </dl>
+          </section>
+        </div>
+      ) : null}
     </section>
   );
 }

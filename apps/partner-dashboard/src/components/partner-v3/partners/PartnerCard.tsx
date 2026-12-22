@@ -1,80 +1,82 @@
+import Image from 'next/image';
 import Link from 'next/link';
-
-import { Avatar } from '@/components/partner-v3/Avatar';
-import { Button } from '@/components/partner-v3/Button';
+import { useState } from 'react';
 
 import styles from './partners.module.css';
-import { PartnerStatusBadge } from './PartnerStatusBadge';
 
-import type { PartnerRelationship, PartnerRelationshipStatus } from '@/data/partner-data-source';
-
-const actionForStatus = (
-  status: PartnerRelationshipStatus | undefined,
-  kind: PartnerRelationship['kind'],
-) => {
-  if (status === 'Partnered') return kind === 'promoter' ? 'Assign to event' : 'Request a date';
-  if (!status) return 'Invite to partner';
-  return 'Send reminder';
-};
+import type { PartnerRelationship } from '@/data/partner-data-source';
 
 export function PartnerCard({
   partner,
   href,
-  onActionUnavailable,
-  hostAccent = false,
 }: {
   readonly partner: PartnerRelationship;
   readonly href: string;
-  readonly onActionUnavailable?: () => void;
+  readonly onActionUnavailable?: (() => void) | undefined;
   readonly hostAccent?: boolean;
+  readonly connecting?: boolean;
+  readonly connectError?: string | null | undefined;
+  readonly onConnect?: ((partner: PartnerRelationship) => void) | undefined;
 }) {
-  const actionLabel = actionForStatus(partner.status, partner.kind);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const [coverFailed, setCoverFailed] = useState(false);
+  const avatarSrc = partner.avatarUrl && !avatarFailed ? partner.avatarUrl : null;
   return (
-    <article
-      className={[
-        styles['partnerCard'],
-        styles[
-          `partnerCard${partner.cardTone.slice(0, 1).toUpperCase()}${partner.cardTone.slice(1)}`
-        ],
-      ].join(' ')}
-    >
-      <div className={styles['partnerCardArtwork']} aria-hidden="true">
-        <span>{partner.initials}</span>
+    <article className={styles['partnerCard']}>
+      <div className={styles['partnerCardCover']}>
+        {partner.coverUrl && !coverFailed ? (
+          <Image
+            src={partner.coverUrl}
+            alt=""
+            fill
+            sizes="320px"
+            unoptimized
+            onError={() => {
+              setCoverFailed(true);
+            }}
+          />
+        ) : null}
+      </div>
+      <div className={styles['partnerCardArtwork']}>
+        {avatarSrc ? (
+          <Image
+            src={avatarSrc}
+            alt={`${partner.name} profile`}
+            fill
+            sizes="320px"
+            unoptimized
+            onError={() => {
+              setAvatarFailed(true);
+            }}
+          />
+        ) : (
+          <span className={styles['partnerInitials']} aria-hidden="true">
+            {partner.initials}
+          </span>
+        )}
       </div>
       <div className={styles['partnerCardBody']}>
-        <div className={styles['partnerCardTopline']}>
-          {partner.status ? (
-            <PartnerStatusBadge status={partner.status} hostAccent={hostAccent} />
+        <div className={styles['partnerCardIdentity']}>
+          <h3>{partner.name}</h3>
+          <p>
+            {[partner.role, partner.location === '—' ? '' : partner.location]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+          {partner.stats.length ? (
+            <ul className={styles['partnerCardStats']} aria-label={`${partner.name} summary`}>
+              {partner.stats.slice(0, 2).map((stat) => (
+                <li key={stat.label}>
+                  <strong>{stat.value}</strong>
+                  <span>{stat.label}</span>
+                </li>
+              ))}
+            </ul>
           ) : null}
         </div>
-        <div className={styles['partnerIdentity']}>
-          <Avatar name={partner.name} />
-          <div>
-            <h3>{partner.name}</h3>
-            <p>
-              {partner.role}
-              {partner.genres.length ? ` · ${partner.genres.join(', ')}` : ''}
-            </p>
-          </div>
-        </div>
-        <div className={styles['partnerCardActions']}>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={!partner.status || partner.status !== 'Partnered'}
-            title={
-              partner.status === 'Partnered'
-                ? 'This action is unavailable in fixture mode'
-                : 'This relationship action is unavailable in fixture mode'
-            }
-            onClick={onActionUnavailable}
-          >
-            {actionLabel}
-          </Button>
-          <Link className={styles['profileLink']} href={href}>
-            View profile <span aria-hidden="true">↗</span>
-          </Link>
-        </div>
+        <Link className={styles['profileLink']} href={href}>
+          View profile <span aria-hidden="true">↗</span>
+        </Link>
       </div>
     </article>
   );

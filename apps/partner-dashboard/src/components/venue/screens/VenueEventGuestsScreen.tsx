@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { CloseIcon, ExportIcon, FilterIcon, SearchIcon, SendIcon } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
 
 import styles from '../event-detail/VenueEventDetail.module.css';
@@ -143,19 +144,22 @@ export function VenueEventGuestsScreen({
                 placeholder="Search guests..."
               />
             </label>
-            <label className={styles['ticketFilter']}>
+            <label htmlFor="venue-guests-ticket-filter" className={styles['ticketFilter']}>
               <FilterIcon size={19} aria-hidden="true" />
               <span className={styles['srOnly']}>Ticket type</span>
-              <select
+              <ThemedSelect<'all' | 'VIP Table' | 'GA'>
+                id="venue-guests-ticket-filter"
+                className=""
                 value={ticket}
-                onChange={(event) => {
-                  setTicket(event.target.value as 'all' | 'VIP Table' | 'GA');
+                onChange={(next) => {
+                  setTicket(next);
                 }}
-              >
-                <option value="all">All tickets</option>
-                <option value="VIP Table">VIP Table</option>
-                <option value="GA">GA</option>
-              </select>
+                options={[
+                  { value: 'all', label: 'All tickets' },
+                  { value: 'VIP Table', label: 'VIP Table' },
+                  { value: 'GA', label: 'GA' },
+                ]}
+              />
             </label>
             <button type="button" onClick={exportGuests} disabled={visibleGuests.length === 0}>
               <ExportIcon size={19} aria-hidden="true" />

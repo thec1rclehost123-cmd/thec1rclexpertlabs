@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({ permissions: [] as string[] }));
 vi.mock('@c1rcle/icons', () => {
   const Icon = () => <svg aria-hidden="true" />;
   return {
+    CheckIcon: Icon,
+    ChevronDownIcon: Icon,
     BackIcon: Icon,
     OrderIcon: Icon,
     RowActionsIcon: Icon,
@@ -38,7 +40,8 @@ describe('VenueOrdersScreen', () => {
     const user = userEvent.setup();
     render(<VenueOrdersScreen />);
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Filter by status' }), 'Paid');
+    await user.click(screen.getByRole('combobox', { name: 'Filter by status' }));
+    await user.click(screen.getByRole('option', { name: 'Paid' }));
     expect(screen.queryByText('Kabir Shah')).not.toBeInTheDocument();
     expect(screen.queryByText('Arjun Kapoor')).not.toBeInTheDocument();
 

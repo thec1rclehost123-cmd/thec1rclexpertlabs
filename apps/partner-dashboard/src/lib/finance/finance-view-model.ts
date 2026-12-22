@@ -1,3 +1,12 @@
+import {
+  PRODUCT_TIME_ZONE,
+  type BalanceSummaryResponse,
+  type BankAccountResponse,
+  type FinanceOrderDto,
+  type LedgerEntryDto,
+  type PayoutResponse,
+} from '@c1rcle/contracts';
+
 import type {
   FinanceAccent,
   FinanceBankAccount,
@@ -9,13 +18,6 @@ import type {
   FinanceTone,
   PartnerFinanceData,
 } from '@/data/partner-data-source';
-import type {
-  BalanceSummaryResponse,
-  BankAccountResponse,
-  FinanceOrderDto,
-  LedgerEntryDto,
-  PayoutResponse,
-} from '@c1rcle/contracts';
 
 /**
  * ─── Finance view model ─────────────────────────────────────────────────────
@@ -37,6 +39,7 @@ import type {
 
 /** How many trailing weeks the balance sparkline covers. */
 const TREND_WEEKS = 8;
+export const FINANCE_TIME_ZONE = PRODUCT_TIME_ZONE;
 
 const RUPEE = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -76,29 +79,34 @@ export function formatPaiseCompact(paise: number): string {
   return formatPaise(paise);
 }
 
-/** `2026-09-01T10:00:00.000Z` → `1 Sep 2026`. Locale-stable, server-safe. */
+/** `2026-09-01T10:00:00.000Z` → `1 Sept 2026` in the product's IST finance timezone. */
 export function formatDate(iso: string): string {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return '—';
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  // The month table is exhaustive for a valid `Date`, so the index is always in
-  // range — the fallback exists only so the function's return type is a plain
-  // `string` rather than `string | undefined` leaking into a rendered cell.
-  const month = months[parsed.getUTCMonth()] ?? '';
-  return `${String(parsed.getUTCDate())} ${month} ${String(parsed.getUTCFullYear())}`;
+  return new Intl.DateTimeFormat('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: FINANCE_TIME_ZONE,
+  }).format(parsed);
+}
+
+/**
+ * A calendar-day key in the finance timezone. The result is intentionally a
+ * UTC timestamp for the *IST calendar date*, not the instant's UTC date: that
+ * makes date arithmetic stable across server timezones while keeping the
+ * product's reporting boundary in IST.
+ */
+function financeDayKey(instant: Date): number {
+  const parts = new Intl.DateTimeFormat('en-IN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: FINANCE_TIME_ZONE,
+  }).formatToParts(instant);
+  const part = (type: Intl.DateTimeFormatPartTypes): number =>
+    Number(parts.find((candidate) => candidate.type === type)?.value);
+  return Date.UTC(part('year'), part('month') - 1, part('day'));
 }
 
 /** Up to two letters, for the order-row avatar. */
@@ -159,11 +167,11 @@ const ORDER_STATUS_TO_BADGE: Record<FinanceOrderDto['status'], FinanceOrderStatu
 };
 
 const PAYOUT_STATUS_TO_BADGE: Record<PayoutResponse['status'], FinancePayoutStatus> = {
-  requested: 'Scheduled',
-  processing: 'Scheduled',
+  requested: 'Requested',
+  processing: 'Processing',
   paid: 'Paid',
-  failed: 'Paid',
-  frozen: 'Scheduled',
+  failed: 'Failed',
+  frozen: 'Frozen',
 };
 
 const PAYOUT_STATUS_TO_TONE: Record<PayoutResponse['status'], FinanceTone> = {
@@ -194,6 +202,7 @@ export function toFinanceOrder(dto: FinanceOrderDto): FinanceOrder {
     // Net of refunds: a ₹1,000 order that was refunded shows as ₹0, because
     // that is the money the partner actually kept.
     amount: formatPaise(dto.grandTotalPaise - dto.refundedPaise),
+    gst: dto.gstPaise > 0 && dto.refundedPaise === 0 ? formatPaise(dto.gstPaise) : undefined,
     status: ORDER_STATUS_TO_BADGE[dto.status],
     avatarTone: avatarToneFor(dto.id),
   };
@@ -211,7 +220,9 @@ export function toFinancePayout(payout: PayoutResponse): FinancePayout {
           : payout.status === 'processing'
             ? 'Processing at the bank'
             : payout.status === 'paid'
-              ? 'Paid to your bank account'
+              ? payout.transferReference
+                ? `Paid · transfer ${payout.transferReference}`
+                : 'Paid to your bank account'
               : 'Scheduled',
     status: PAYOUT_STATUS_TO_BADGE[payout.status],
     amount: formatPaise(payout.amountPaise),
@@ -263,15 +274,15 @@ export function toBalanceTrend(
   entries: readonly LedgerEntryDto[],
   now: Date = new Date(),
 ): readonly number[] {
-  const thisWeekStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const thisWeekStart = financeDayKey(now);
   const buckets = new Array<number>(TREND_WEEKS).fill(0);
 
   for (const entry of entries) {
     if (!INFLOW_TYPES.has(entry.entryType)) continue;
     if (entry.status === 'pending') continue; // not money yet
-    const at = Date.parse(entry.createdAt);
-    if (Number.isNaN(at)) continue;
-    const daysAgo = Math.floor((thisWeekStart - at) / (24 * 60 * 60 * 1000));
+    const parsed = new Date(entry.createdAt);
+    if (Number.isNaN(parsed.getTime())) continue;
+    const daysAgo = Math.floor((thisWeekStart - financeDayKey(parsed)) / (24 * 60 * 60 * 1000));
     const weekIndex = Math.floor(daysAgo / 7);
     if (weekIndex < 0 || weekIndex >= TREND_WEEKS) continue;
     const slot = TREND_WEEKS - 1 - weekIndex;
@@ -294,15 +305,15 @@ export function formatBalanceDelta(entries: readonly LedgerEntryDto[]): string {
     (entry) => INFLOW_TYPES.has(entry.entryType) && entry.status !== 'pending',
   );
   const now = new Date();
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const today = financeDayKey(now);
   const dayMs = 24 * 60 * 60 * 1000;
 
   let thisWeek = 0;
   let lastWeek = 0;
   for (const entry of settled) {
-    const at = Date.parse(entry.createdAt);
-    if (Number.isNaN(at)) continue;
-    const daysAgo = Math.floor((today - at) / dayMs);
+    const parsed = new Date(entry.createdAt);
+    if (Number.isNaN(parsed.getTime())) continue;
+    const daysAgo = Math.floor((today - financeDayKey(parsed)) / dayMs);
     if (daysAgo < 0 || daysAgo >= 14) continue;
     if (daysAgo < 7) thisWeek += entry.amountPaise;
     else lastWeek += entry.amountPaise;
@@ -351,12 +362,15 @@ export function toNextPayoutMetric(payouts: readonly PayoutResponse[]): FinanceM
 /* ─── Assembly ─────────────────────────────────────────────────────────────── */
 
 export interface FinanceScreenInput {
+  readonly organizationId?: string;
   readonly accent: FinanceAccent;
   readonly balances: BalanceSummaryResponse;
   readonly ledger: readonly LedgerEntryDto[];
   readonly payouts: readonly PayoutResponse[];
   readonly bankAccounts: readonly BankAccountResponse[];
   readonly orders: readonly FinanceOrderDto[];
+  readonly coverage?: PartnerFinanceData['coverage'];
+  readonly asOf?: string;
   /**
    * The default bank account wins. `listBankAccounts` is unordered, so
    * "pick the default, else the first" is the only selection rule that is
@@ -375,6 +389,7 @@ export interface FinanceScreenInput {
  */
 export function toPartnerFinanceData(input: FinanceScreenInput): PartnerFinanceData {
   const { balances, ledger, payouts, bankAccounts, orders } = input;
+  const legacyLedgerIsBalanceSource = balances.readModel === 'legacy_ledger_v1';
   const defaultAccount =
     bankAccounts.find((account) => account.id === input.defaultBankAccountId) ??
     bankAccounts.find((account) => account.isDefault) ??
@@ -384,18 +399,74 @@ export function toPartnerFinanceData(input: FinanceScreenInput): PartnerFinanceD
   const pendingBalance: FinanceMetric = {
     label: 'Pending settlement',
     value: formatPaise(balances.pendingPaise),
-    detail: 'Clears once the sale settles',
+    detail: 'Not yet settlement eligible',
     tone: balances.pendingPaise > 0 ? 'warning' : 'neutral',
+  };
+
+  const reservedBalance: FinanceMetric = {
+    label: 'Payout reserved',
+    value: formatPaise(balances.reservedPaise),
+    detail: 'Requested or processing transfer',
+    tone: balances.reservedPaise > 0 ? 'warning' : 'neutral',
+  };
+  const holdParts = [
+    balances.holds.reservePaise > 0 ? 'policy reserve' : null,
+    balances.holds.cancellationPaise > 0 ? 'cancelled event' : null,
+    balances.holds.chargebackPaise > 0 ? 'chargeback' : null,
+    balances.holds.reconciliationPaise > 0 ? 'reconciliation' : null,
+    (balances.holds.refundPaise ?? 0) > 0 ? 'pending refunds' : null,
+    (balances.holds.disputePaise ?? 0) > 0 ? 'disputes' : null,
+    (balances.holds.providerUncertaintyPaise ?? 0) > 0 ? 'provider verification' : null,
+  ].filter((part): part is string => part !== null);
+  const heldBalance: FinanceMetric = {
+    label: 'On hold',
+    value: formatPaise(balances.heldPaise),
+    detail:
+      holdParts.length > 0
+        ? holdParts.join(' · ')
+        : balances.heldPaise > 0
+          ? 'Financial hold; contact support for details'
+          : 'No active finance holds',
+    tone: balances.heldPaise > 0 ? 'warning' : 'neutral',
+  };
+  const paidBalance: FinanceMetric = {
+    label: 'Paid out',
+    value: formatPaise(balances.paidPaise),
+    detail: 'Completed transfers',
+    tone: balances.paidPaise > 0 ? 'positive' : 'neutral',
   };
 
   return {
     dataStatus: 'api',
     accent: input.accent,
     availableBalance: formatPaise(balances.availablePaise),
-    balanceDelta: formatBalanceDelta(ledger),
+    // The legacy ledger endpoint is not a valid trend source after the balance
+    // read has been cut over to the financial journal. Keep the two sources
+    // separate until a journal-line trend projection is available.
+    balanceDelta: legacyLedgerIsBalanceSource ? formatBalanceDelta(ledger) : '—',
     balanceDetail: `${formatPaise(balances.lifetimePaise)} earned all time`,
-    balanceTrend: toBalanceTrend(ledger),
+    balanceTrend: legacyLedgerIsBalanceSource ? toBalanceTrend(ledger) : [],
     pendingBalance,
+    reservedBalance,
+    heldBalance,
+    paidBalance,
+    readModel: balances.readModel,
+    settlementUnavailableReason: balances.settlementUnavailableReason ?? null,
+    freshness: { asOf: input.asOf ?? new Date().toISOString(), timezone: FINANCE_TIME_ZONE },
+    coverage: input.coverage ?? {
+      ledger: { loaded: ledger.length, total: ledger.length, hasMore: false },
+      payouts: { loaded: payouts.length, total: payouts.length, hasMore: false },
+      orders: { loaded: orders.length, total: orders.length, hasMore: false },
+    },
+    payoutRequest: input.organizationId
+      ? {
+          organizationId: input.organizationId,
+          payoutsEnabled: balances.payoutsEnabled === true,
+          settlementUnavailableReason: balances.settlementUnavailableReason ?? null,
+          availablePaise: balances.availablePaise,
+          bankAccountId: defaultAccount?.id ?? null,
+        }
+      : null,
     nextPayout: toNextPayoutMetric(payouts),
     bankAccount: toFinanceBankAccount(defaultAccount),
     // Intentionally absent: there is no card on file, and no card number or

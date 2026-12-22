@@ -238,7 +238,7 @@
   left: 12px;
 }
 .history input,
-.history select {
+.history :is(select, [data-themed-select]) {
   min-height: 44px;
   border: 1px solid var(--partner-border);
   border-radius: var(--dashboard-radius-control);
@@ -467,7 +467,7 @@
     flex-direction: column;
   }
   .history input,
-  .history select {
+  .history :is(select, [data-themed-select]) {
     width: 100%;
   }
   .payoutRow {

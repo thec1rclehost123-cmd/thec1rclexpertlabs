@@ -1,30 +1,198 @@
 import {
   assignPromoterSchema,
+  cancelEventSchema,
   createEventSchema,
-  createSlotRequestSchema,
   createTicketTierSchema,
   eventDtoSchema,
+  eventPosterUrlSchema,
+  externalEventLocationInputSchema,
+  externalVenueContactSchema,
+  eventMediaSchema,
   posterUploadUrlDtoSchema,
   promoterAssignmentDtoSchema,
-  slotRequestDtoSchema,
+  promoCodeDtoSchema,
   ticketTierDtoSchema,
+  updateTicketTierLimitsSchema,
   updateEventSchema,
 } from '@c1rcle/contracts';
 
 import { apiClient } from '@/lib/api/client';
+import { validateEventMedia } from '@/lib/events/event-media';
+import { promoRequestsFromDraft } from '@/lib/events/event-promo-codes';
+import { eventEndAtFromDraft, eventStartAtFromDraft } from '@/lib/events/event-time';
 import { uploadToSignedUrl } from '@/lib/onboarding/uploadToSignedUrl';
 
 import type { EventEditorDraft } from '@/data/partner-data-source';
-import type { EventDto } from '@c1rcle/contracts';
+import type {
+  EventDto,
+  SlotRequestEventDraft,
+  TicketTierDto,
+  UpdateEventInput,
+  UpdateTicketTierLimitsRequest,
+} from '@c1rcle/contracts';
 
+export { eventEndAtFromDraft, eventStartAtFromDraft } from '@/lib/events/event-time';
+
+/** Builds the validated snapshot the Venue sees and the server publishes on approval. */
+export async function buildSlotRequestEventDraft(
+  organizationId: string,
+  draft: EventEditorDraft,
+  startAt: string,
+  endAt: string,
+): Promise<SlotRequestEventDraft> {
+  const venueId = draft.venueId.trim();
+  if (!venueId) throw new Error('Choose a C1RCLE Venue before requesting a slot.');
+
+  const mediaErrors = validateEventMedia(draft);
+  if (mediaErrors.length) throw new Error(mediaErrors.join(' '));
+  const promoRequests = promoRequestsFromDraft(draft);
+  const imageUrl = await resolvePosterImageUrl(organizationId, draft);
+  const media = await resolveEventMedia(organizationId, draft);
+  const paidTierIds = new Set(
+    draft.ticketTiers.filter((tier) => tier.accessType !== 'RSVP').map((tier) => tier.id),
+  );
+  const hasPaidTiers = paidTierIds.size > 0;
+  const event = createEventSchema.parse({
+    venueId,
+    title: draft.name.trim(),
+    summary: draft.description.trim().slice(0, 1000),
+    description: draft.description.trim(),
+    imageUrl,
+    ...(media ? { media } : {}),
+    startAt,
+    endAt,
+    visibilityMode: draft.visibilityMode ?? 'public',
+    addressDisclosure:
+      draft.addressDisclosure ??
+      (draft.visibilityMode === 'code' || draft.visibilityMode === 'invited' ? 'hidden' : 'public'),
+    tags: [...new Set([...draft.genres, ...draft.artists])].slice(0, 50),
+    compensation:
+      hasPaidTiers && draft.selectedPromoterIds.length
+        ? {
+            model: draft.compensation,
+            globalRatePercent:
+              draft.compensation === 'standard' ? Math.round(draft.commissionRate) : null,
+            tierRates:
+              draft.compensation === 'custom'
+                ? Object.fromEntries(
+                    Object.entries(draft.tierCommissions ?? {}).filter(([id]) =>
+                      paidTierIds.has(id),
+                    ),
+                  )
+                : {},
+            salaryAmountPaise:
+              draft.compensation === 'salary' ? Math.round((draft.salaryAmount ?? 0) * 100) : null,
+            salaryPeriod: draft.compensation === 'salary' ? draft.salaryPeriod : null,
+            salaryNotes: draft.compensation === 'salary' ? draft.salaryNotes || null : null,
+          }
+        : null,
+  });
+  return {
+    event: { ...event, venueId },
+    tiers: draft.ticketTiers.map((tier) => {
+      const isRsvp = tier.accessType === 'RSVP';
+      return {
+        localId: tier.id,
+        command: createTicketTierSchema.parse({
+          name: tier.name.trim(),
+          ...(!isRsvp ? { priceInPaise: Math.round(tier.price * 100) } : {}),
+          ...(!isRsvp && (tier.coverAmountPaise ?? 0) > 0
+            ? { coverAmountPaise: tier.coverAmountPaise }
+            : {}),
+          quantity: tier.quantity,
+          ...(!isRsvp && tier.accessMode ? { accessMode: tier.accessMode } : {}),
+          ...(tier.accessType ? { accessType: tier.accessType } : {}),
+          ...(tier.audienceType ? { audienceType: tier.audienceType } : {}),
+          ...(tier.guestCount ? { guestCount: tier.guestCount } : {}),
+          ...(!isRsvp && tier.admissionMode ? { admissionMode: tier.admissionMode } : {}),
+          ...(!isRsvp && tier.doorPrice != null
+            ? { doorPriceInPaise: Math.round(tier.doorPrice * 100) }
+            : {}),
+          ...(!isRsvp
+            ? {
+                pricingPhases: (tier.pricingPhases ?? []).map((phase) => ({
+                  id: phase.id,
+                  name: phase.name.trim() || `Phase ${phase.id}`,
+                  priceInPaise: Math.round(phase.priceInPaise),
+                  ...pricingPhaseWindowFromDraft(draft, phase),
+                  quantity: phase.quantity ?? null,
+                })),
+              }
+            : {}),
+          ...(tier.benefits ? { benefits: [...tier.benefits] } : {}),
+          ...(tier.minAge != null ? { minAge: tier.minAge } : {}),
+          ...(tier.maxAge != null ? { maxAge: tier.maxAge } : {}),
+          ...(tier.minPerOrder != null ? { minPerOrder: tier.minPerOrder } : {}),
+          ...(tier.maxPerUser != null ? { maxPerUser: tier.maxPerUser } : {}),
+          ...(tier.tableConfig ? { tableConfig: tier.tableConfig } : {}),
+          ...(!isRsvp && tier.commissionEligible != null
+            ? { commissionEligible: tier.commissionEligible }
+            : {}),
+          maxPerOrder: tier.maxPerOrder ?? (isRsvp ? 1 : 10),
+        }),
+      };
+    }),
+    promotions: promoRequests,
+    promoters: draft.selectedPromoterIds.map((promoterId) =>
+      assignPromoterSchema.parse({
+        promoterId,
+        eligibleTierIds: draft.ticketTiers
+          .filter(
+            (tier) =>
+              tier.accessType !== 'RSVP' && tier.price > 0 && tier.commissionEligible !== false,
+          )
+          .map((tier) => tier.id),
+        ratePercent:
+          hasPaidTiers && draft.compensation === 'standard' ? Math.round(draft.commissionRate) : 0,
+        ...(draft.compensation === 'custom'
+          ? {
+              tierRates: Object.fromEntries(
+                Object.entries(draft.promoterOverrides?.[promoterId] ?? draft.tierCommissions ?? {})
+                  .filter(([localTierId]) => paidTierIds.has(localTierId))
+                  .map(([localTierId, rate]) => [localTierId, { ratePercent: rate, flatPaise: 0 }]),
+              ),
+            }
+          : {}),
+      }),
+    ),
+  };
+}
+
+/**
+ * Publishes a venue event end-to-end (create event → tiers → review → publish).
+ *
+ * B2: `idempotencyKey` is minted ONCE per user intent by the flow (editor
+ * component) and reused across retries of the same publish. Every write here
+ * derives its `Idempotency-Key` from it, so a retry after a partial failure
+ * replays the same key at each step instead of minting fresh ones and
+ * duplicating the event. The fallback mint keeps legacy callers working but
+ * MUST NOT be used by a retrying caller.
+ */
 export async function publishVenueEvent(
   organizationId: string,
   draft: EventEditorDraft,
+  reservationOrKey?:
+    | {
+        readonly slotRequestId: string;
+        readonly startAt: string;
+        readonly endAt: string;
+      }
+    | string,
 ): Promise<EventDto> {
-  const startAt = eventStartAtFromDraft(draft);
+  const promoRequests = promoRequestsFromDraft(draft);
+  const mediaErrors = validateEventMedia(draft);
+  if (mediaErrors.length) throw new Error(mediaErrors.join(' '));
+  const slotReservation = typeof reservationOrKey === 'string' ? undefined : reservationOrKey;
+  const idempotencyKey = typeof reservationOrKey === 'string' ? reservationOrKey : undefined;
+  const startAt = slotReservation?.startAt ?? eventStartAtFromDraft(draft);
   if (!startAt) throw new Error('Enter a valid event date and start time.');
 
-  const workflowId = crypto.randomUUID();
+  // Stable across retries for an accepted reservation: if a network failure
+  // happens midway through tier creation/publish, each completed command is
+  // replayed instead of producing a second event or catalog row.
+  const workflowId = slotReservation
+    ? `host-slot-${slotReservation.slotRequestId}`
+    : (idempotencyKey ?? crypto.randomUUID());
   const paidTierIds = new Set(
     draft.ticketTiers.filter((tier) => tier.accessType !== 'RSVP').map((tier) => tier.id),
   );
@@ -35,14 +203,46 @@ export async function publishVenueEvent(
   });
 
   const imageUrl = await resolvePosterImageUrl(organizationId, draft);
+  const media = await resolveEventMedia(organizationId, draft);
   const event = await apiClient.post({
     path: `/api/v2/organizations/${encodeURIComponent(organizationId)}/events`,
     body: createEventSchema.parse({
-      venueId: draft.venueId,
+      ...(draft.externalVenue
+        ? {
+            externalLocation: {
+              name: draft.externalVenue.name,
+              address: draft.externalVenue.address,
+              ...(draft.externalVenue.city ? { city: draft.externalVenue.city } : {}),
+              ...(draft.externalVenue.region ? { region: draft.externalVenue.region } : {}),
+              ...(draft.externalVenue.postalCode
+                ? { postalCode: draft.externalVenue.postalCode }
+                : {}),
+              ...(draft.externalVenue.country ? { country: draft.externalVenue.country } : {}),
+              ...(draft.externalVenue.mapUrl ? { mapUrl: draft.externalVenue.mapUrl } : {}),
+              contact: {
+                managerName: draft.externalVenue.managerName,
+                phone: draft.externalVenue.managerPhone,
+                ...(draft.externalVenue.managerEmail
+                  ? { email: draft.externalVenue.managerEmail }
+                  : {}),
+              },
+            },
+          }
+        : { venueId: draft.venueId }),
+      ...(slotReservation ? { slotRequestId: slotReservation.slotRequestId } : {}),
       title: draft.name.trim(),
+      summary: draft.description.trim().slice(0, 1000),
+      description: draft.description.trim(),
       imageUrl,
+      ...(media ? { media } : {}),
       startAt,
-      endAt: eventEndAtFromDraft(draft),
+      endAt: slotReservation?.endAt ?? eventEndAtFromDraft(draft),
+      visibilityMode: draft.visibilityMode ?? 'public',
+      addressDisclosure:
+        draft.addressDisclosure ??
+        (draft.visibilityMode === 'code' || draft.visibilityMode === 'invited'
+          ? 'hidden'
+          : 'public'),
       tags: [...new Set([...draft.genres, ...draft.artists])].slice(0, 50),
       compensation:
         hasPaidTiers && draft.selectedPromoterIds.length
@@ -80,10 +280,15 @@ export async function publishVenueEvent(
       body: createTicketTierSchema.parse({
         name: tier.name.trim(),
         ...(!isRsvp ? { priceInPaise: Math.round(tier.price * 100) } : {}),
+        ...(!isRsvp && (tier.coverAmountPaise ?? 0) > 0
+          ? { coverAmountPaise: tier.coverAmountPaise }
+          : {}),
         quantity: tier.quantity,
+        ...(!isRsvp && tier.accessMode ? { accessMode: tier.accessMode } : {}),
         ...(tier.accessType ? { accessType: tier.accessType } : {}),
         ...(tier.audienceType ? { audienceType: tier.audienceType } : {}),
         ...(tier.guestCount ? { guestCount: tier.guestCount } : {}),
+        ...(!isRsvp && tier.admissionMode ? { admissionMode: tier.admissionMode } : {}),
         ...(!isRsvp && tier.doorPrice != null
           ? { doorPriceInPaise: Math.round(tier.doorPrice * 100) }
           : {}),
@@ -107,12 +312,21 @@ export async function publishVenueEvent(
         ...(!isRsvp && tier.commissionEligible != null
           ? { commissionEligible: tier.commissionEligible }
           : {}),
-        ...(tier.maxPerOrder != null ? { maxPerOrder: tier.maxPerOrder } : {}),
+        maxPerOrder: tier.maxPerOrder ?? (isRsvp ? 1 : 10),
       }),
       schema: ticketTierDtoSchema,
       headers: commandHeaders(`tier-${String(index)}`),
     });
     serverTierIds.set(tier.id, createdTier.id);
+  }
+
+  for (const [index, promo] of promoRequests.entries()) {
+    await apiClient.post({
+      path: `/api/v2/events/${encodeURIComponent(event.id)}/promo-codes`,
+      body: promo,
+      schema: promoCodeDtoSchema,
+      headers: commandHeaders(`promo-${String(index)}`),
+    });
   }
 
   // The editor stores compensation by its local tier ids, while the API
@@ -167,6 +381,10 @@ export async function publishVenueEvent(
     });
   }
 
+  // External locations enter the Admin review queue. They remain non-public;
+  // only the Host may publish after an Admin approves the location.
+  if (draft.externalVenue) return event;
+
   await apiClient.post({
     path: `/api/v2/events/${encodeURIComponent(event.id)}/review`,
     schema: eventDtoSchema,
@@ -180,118 +398,103 @@ export async function publishVenueEvent(
   });
 }
 
-export async function submitHostEventRequest(
+export async function updatePartnerEventDetails(
   organizationId: string,
-  draft: EventEditorDraft,
-): Promise<void> {
-  const startAt = eventStartAtFromDraft(draft);
-  if (!startAt) throw new Error('Enter a valid event date and start time.');
-
-  const workflowId = crypto.randomUUID();
-  const commandHeaders = (suffix: string) => ({
-    'x-organization-id': organizationId,
-    'Idempotency-Key': `${workflowId}-${suffix}`,
-  });
-
-  const imageUrl = await resolvePosterImageUrl(organizationId, draft);
-  const event = await apiClient.post({
-    path: `/api/v2/organizations/${encodeURIComponent(organizationId)}/events`,
-    body: createEventSchema.parse({
-      venueId: draft.venueId,
-      title: draft.name.trim(),
-      imageUrl,
-      startAt,
-      endAt: eventEndAtFromDraft(draft),
-      tags: [...new Set([...draft.genres, ...draft.artists])].slice(0, 50),
-    }),
+  eventId: string,
+  version: number,
+  changes: UpdateEventInput,
+): Promise<EventDto> {
+  return apiClient.patch({
+    path: `/api/v2/events/${encodeURIComponent(eventId)}`,
+    body: updateEventSchema.parse(changes),
     schema: eventDtoSchema,
-    headers: commandHeaders('event'),
+    headers: {
+      'x-organization-id': organizationId,
+      'If-Match': String(version),
+      'Idempotency-Key': crypto.randomUUID(),
+    },
   });
+}
 
+export async function resubmitExternalVenue(
+  organizationId: string,
+  eventId: string,
+  submission: unknown,
+): Promise<EventDto> {
+  return apiClient.post({
+    path: `/api/v2/events/${encodeURIComponent(eventId)}/external-location/resubmit`,
+    body: externalEventLocationInputSchema.parse(submission),
+    schema: eventDtoSchema,
+    headers: { 'x-organization-id': organizationId, 'Idempotency-Key': crypto.randomUUID() },
+  });
+}
+
+export async function loadExternalVenueContact(organizationId: string, eventId: string) {
+  return apiClient.get({
+    path: `/api/v2/events/${encodeURIComponent(eventId)}/external-location/contact`,
+    schema: externalVenueContactSchema,
+    headers: { 'x-organization-id': organizationId },
+  });
+}
+
+export async function continueApprovedExternalEvent(
+  organizationId: string,
+  eventId: string,
+  intentKey: string,
+): Promise<EventDto> {
   await apiClient.post({
-    path: `/api/v2/venues/${encodeURIComponent(draft.venueId)}/slot-requests`,
-    body: createSlotRequestSchema.parse({
-      eventId: event.id,
-      message: `Host request for "${draft.name.trim()}" on ${draft.dateLabel}`,
-    }),
-    schema: slotRequestDtoSchema,
-    headers: commandHeaders('slot-request'),
+    path: `/api/v2/events/${encodeURIComponent(eventId)}/review`,
+    schema: eventDtoSchema,
+    headers: {
+      'x-organization-id': organizationId,
+      'Idempotency-Key': `${intentKey}-review`,
+    },
+  });
+  return apiClient.post({
+    path: `/api/v2/events/${encodeURIComponent(eventId)}/publish`,
+    schema: eventDtoSchema,
+    headers: {
+      'x-organization-id': organizationId,
+      'Idempotency-Key': `${intentKey}-publish`,
+    },
   });
 }
 
-export function eventStartAtFromDraft(
-  draft: Pick<EventEditorDraft, 'date' | 'time'>,
-): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) return null;
-  const date = new Date(`${draft.date}T00:00:00.000Z`);
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== draft.date) return null;
-
-  const twelveHour = /^\s*(\d{1,2}):(\d{2})\s*(AM|PM)\b/i.exec(draft.time);
-  const twentyFourHour = /^\s*(\d{1,2}):(\d{2})\b/.exec(draft.time);
-  const match = twelveHour ?? twentyFourHour;
-  if (!match) return null;
-
-  let hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  if (minutes < 0 || minutes > 59) return null;
-  if (twelveHour) {
-    if (hours < 1 || hours > 12) return null;
-    hours %= 12;
-    if (twelveHour[3]?.toUpperCase() === 'PM') hours += 12;
-  } else if (hours < 0 || hours > 23) {
-    return null;
-  }
-
-  return `${draft.date}T${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:00.000Z`;
+export async function updatePartnerEventTicketLimit(
+  organizationId: string,
+  eventId: string,
+  tierId: string,
+  version: number,
+  changes: UpdateTicketTierLimitsRequest,
+  idempotencyKey = crypto.randomUUID(),
+): Promise<TicketTierDto> {
+  return apiClient.patch({
+    path: `/api/v2/events/${encodeURIComponent(eventId)}/ticket-tiers/${encodeURIComponent(tierId)}`,
+    body: updateTicketTierLimitsSchema.parse(changes),
+    schema: ticketTierDtoSchema,
+    headers: {
+      'x-organization-id': organizationId,
+      'If-Match': String(version),
+      'Idempotency-Key': idempotencyKey,
+    },
+  });
 }
 
-export function eventEndAtFromDraft(
-  draft: Pick<EventEditorDraft, 'date' | 'time'> & { readonly endTime?: string },
-): string | null {
-  const startAt = eventStartAtFromDraft(draft);
-  if (!startAt) return null;
-
-  let endTimeStr = draft.endTime?.trim();
-  if (!endTimeStr && draft.time.includes('-')) {
-    endTimeStr = draft.time.split('-')[1]?.trim();
-  } else if (!endTimeStr && draft.time.includes('–')) {
-    endTimeStr = draft.time.split('–')[1]?.trim();
-  }
-
-  if (!endTimeStr) return null;
-
-  const twelveHour = /^\s*(\d{1,2}):(\d{2})\s*(AM|PM)\b/i.exec(endTimeStr);
-  const twentyFourHour = /^\s*(\d{1,2}):(\d{2})\b/.exec(endTimeStr);
-  const match = twelveHour ?? twentyFourHour;
-  if (!match) return null;
-
-  let hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  if (minutes < 0 || minutes > 59) return null;
-  if (twelveHour) {
-    if (hours < 1 || hours > 12) return null;
-    hours %= 12;
-    if (twelveHour[3]?.toUpperCase() === 'PM') hours += 12;
-  } else if (hours < 0 || hours > 23) {
-    return null;
-  }
-
-  const startDate = new Date(startAt);
-  const endDate = new Date(
-    Date.UTC(
-      startDate.getUTCFullYear(),
-      startDate.getUTCMonth(),
-      startDate.getUTCDate(),
-      hours,
-      minutes,
-    ),
-  );
-
-  if (endDate <= startDate) {
-    endDate.setUTCDate(endDate.getUTCDate() + 1);
-  }
-
-  return endDate.toISOString();
+export async function cancelPartnerEvent(
+  organizationId: string,
+  eventId: string,
+  reason: string,
+  idempotencyKey = crypto.randomUUID(),
+): Promise<EventDto> {
+  return apiClient.post({
+    path: `/api/v2/events/${encodeURIComponent(eventId)}/cancel`,
+    body: cancelEventSchema.parse({ reason: reason.trim() }),
+    schema: eventDtoSchema,
+    headers: {
+      'x-organization-id': organizationId,
+      'Idempotency-Key': idempotencyKey,
+    },
+  });
 }
 
 /**
@@ -338,6 +541,16 @@ type PosterContentType = 'image/jpeg' | 'image/png' | 'image/webp';
 
 const POSTER_MAX_BYTES = 5 * 1024 * 1024;
 
+function requireGuestReachablePosterUrl(value: string): string {
+  const parsed = eventPosterUrlSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error(
+      'Upload the poster image or use a public HTTPS URL; localhost links are not allowed.',
+    );
+  }
+  return parsed.data;
+}
+
 function posterExtension(draft: Pick<EventEditorDraft, 'artwork'>): string {
   return draft.artwork.alt?.toLowerCase().split('.').pop() ?? '';
 }
@@ -353,6 +566,40 @@ function posterContentType(draft: Pick<EventEditorDraft, 'artwork'>): PosterCont
   }
 }
 
+export async function resolveEventMedia(
+  organizationId: string,
+  draft: Pick<EventEditorDraft, 'media'>,
+) {
+  if (!draft.media) return undefined;
+  const gallery = [];
+  for (const artwork of draft.media.gallery) {
+    const url = await resolvePosterImageUrl(organizationId, { artwork });
+    if (!url) throw new Error('Choose a valid gallery image.');
+    gallery.push({ url, alt: artwork.alt ?? '' });
+  }
+  const spotlights = [];
+  for (const feature of draft.media.spotlights) {
+    const imageUrl = feature.artwork
+      ? await resolvePosterImageUrl(organizationId, { artwork: feature.artwork })
+      : null;
+    spotlights.push({
+      id: feature.id,
+      title: feature.title.trim(),
+      description: feature.description,
+      link: feature.link || null,
+      imageUrl,
+      startTime: feature.startTime || null,
+      endTime: feature.endTime || null,
+    });
+  }
+  return eventMediaSchema.parse({
+    titleFont: draft.media.titleFont,
+    youtubeUrl: draft.media.youtubeUrl || null,
+    gallery,
+    spotlights,
+  });
+}
+
 async function resolvePosterImageUrl(
   organizationId: string,
   draft: Pick<EventEditorDraft, 'artwork'>,
@@ -360,14 +607,14 @@ async function resolvePosterImageUrl(
   if (draft.artwork.type !== 'image' || !draft.artwork.value) return null;
 
   if (/^https?:\/\//i.test(draft.artwork.value)) {
-    return draft.artwork.value;
+    return requireGuestReachablePosterUrl(draft.artwork.value);
   }
 
   if (!draft.artwork.value.startsWith('blob:')) {
     if (draft.artwork.value.startsWith('/')) {
       const origin =
         typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3001';
-      return `${origin}${draft.artwork.value}`;
+      return requireGuestReachablePosterUrl(`${origin}${draft.artwork.value}`);
     }
     return null;
   }
@@ -406,6 +653,31 @@ async function resolvePosterImageUrl(
   const fileName = draft.artwork.alt?.includes('.') ? draft.artwork.alt : `poster.${ext}`;
 
   const file = new File([blob], fileName, { type: contentType });
+  const publicUrl = requireGuestReachablePosterUrl(grant.publicUrl);
   await uploadToSignedUrl(grant.uploadUrl, grant.headers, file);
-  return grant.publicUrl;
+  return publicUrl;
+}
+
+/** Explicit lifecycle commands retain event history and the server's accepted-slot validation. */
+export async function changePartnerEventLifecycle(
+  organizationId: string,
+  eventId: string,
+  command:
+    | { action: 'postpone'; reason: string }
+    | {
+        action: 'reschedule';
+        startAt: string;
+        endAt?: string | null;
+        slotRequestId?: string;
+        venueId?: string;
+        expectedVersion: number;
+      },
+  idempotencyKey: string,
+): Promise<EventDto> {
+  return apiClient.post({
+    path: `/api/v2/events/${encodeURIComponent(eventId)}/lifecycle`,
+    body: command,
+    schema: eventDtoSchema,
+    headers: { 'x-organization-id': organizationId, 'Idempotency-Key': idempotencyKey },
+  });
 }

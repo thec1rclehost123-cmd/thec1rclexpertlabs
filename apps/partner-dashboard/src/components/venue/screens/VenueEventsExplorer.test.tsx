@@ -9,6 +9,7 @@ import { VenueEventsExplorer } from './VenueEventsExplorer';
 vi.mock('@c1rcle/icons', () => {
   const Icon = () => <svg aria-hidden="true" />;
   return {
+    CheckIcon: Icon,
     ChevronDownIcon: Icon,
     FilterIcon: Icon,
     GalleryViewIcon: Icon,
@@ -76,8 +77,10 @@ describe('VenueEventsExplorer', () => {
 
     await user.click(screen.getByRole('button', { name: 'Filters' }));
     const filters = screen.getByLabelText('Event filters');
-    await user.selectOptions(within(filters).getByLabelText('Status'), 'Confirmed');
-    await user.selectOptions(within(filters).getByLabelText('Date'), '2025-06');
+    await user.click(within(filters).getByLabelText('Status'));
+    await user.click(screen.getByRole('option', { name: 'Confirmed' }));
+    await user.click(within(filters).getByLabelText('Date'));
+    await user.click(screen.getByRole('option', { name: 'June 2025' }));
 
     expect(screen.getByRole('link', { name: 'Bollywood Brunch' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Sunset Sessions Vol. 4' })).not.toBeInTheDocument();

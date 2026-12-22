@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import {
   CalendarIcon,
   CloseIcon,
@@ -10,30 +12,53 @@ import {
 import { Button } from '@/components/partner-v3/Button';
 import { EventPoster } from '@/components/partner-v3/events/EventPoster';
 
+import { slotRequestArtwork } from './slot-request-artwork';
 import styles from './slot-requests.module.css';
 import { SlotRequestStatusBadge } from './SlotRequestStatusBadge';
+import { VenueBookingCancellation } from './VenueBookingCancellation';
 
-import type { SlotRequest } from '@/data/partner-data-source';
+import type { SlotRequest, SlotRequestActionKind } from '@/data/partner-data-source';
 
 type ReviewPanel = 'details' | 'preview';
 type PreviewMode = 'guest' | 'mobile';
+
+export interface SlotRequestReviewProps {
+  readonly request: SlotRequest;
+  readonly panel: ReviewPanel;
+  readonly previewMode: PreviewMode;
+  readonly busy?: boolean;
+  readonly busyAction?: SlotRequestActionKind | null;
+  readonly actionError?: string | null;
+  readonly onPanelChange: (panel: ReviewPanel) => void;
+  readonly onPreviewModeChange: (mode: PreviewMode) => void;
+  readonly onClose: () => void;
+  readonly onBookingCancelled?: () => void;
+  readonly onAction?: (id: string, kind: SlotRequestActionKind, reason?: string) => void;
+}
 
 export function SlotRequestReview({
   request,
   panel,
   previewMode,
+  busy,
+  busyAction,
+  actionError,
   onPanelChange,
   onPreviewModeChange,
   onClose,
-}: {
-  readonly request: SlotRequest;
-  readonly panel: ReviewPanel;
-  readonly previewMode: PreviewMode;
-  readonly onPanelChange: (panel: ReviewPanel) => void;
-  readonly onPreviewModeChange: (mode: PreviewMode) => void;
-  readonly onClose: () => void;
-}) {
+  onAction,
+  onBookingCancelled,
+}: SlotRequestReviewProps) {
+  const [rejectionOpen, setRejectionOpen] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState('');
   const isIncoming = request.direction === 'incoming';
+  const canDecide = isIncoming && request.status === 'pending';
+  const canRetryPublish =
+    isIncoming &&
+    request.status === 'approved' &&
+    request.hasEventDraft === true &&
+    request.linkedEventStatus !== 'published';
+  const canCancel = !isIncoming && request.status === 'approved';
   return (
     <div className={styles['reviewRoot']} role="presentation">
       <button
@@ -50,17 +75,7 @@ export function SlotRequestReview({
       >
         <header className={styles['reviewHeader']}>
           <div className={styles['reviewArtwork']}>
-            <EventPoster
-              artwork={{
-                type: 'gradient',
-                value: request.id.includes('retro')
-                  ? 'mystery'
-                  : request.id.includes('sunday')
-                    ? 'sunset'
-                    : 'eclipse',
-              }}
-              sizes="88px"
-            />
+            <EventPoster artwork={slotRequestArtwork(request)} sizes="88px" />
           </div>
           <div className={styles['reviewIdentity']}>
             <SlotRequestStatusBadge status={request.status} />
@@ -111,41 +126,100 @@ export function SlotRequestReview({
             />
           )}
         </div>
+        {!isIncoming && request.status === 'rejected' && request.rejectionReason ? (
+          <p className={styles['actionError']}>Venue response: {request.rejectionReason}</p>
+        ) : null}
+        {isIncoming && request.status === 'approved' ? (
+          <VenueBookingCancellation
+            requestId={request.id}
+            {...(onBookingCancelled ? { onCancelled: onBookingCancelled } : {})}
+          />
+        ) : null}
         <footer className={styles['reviewFooter']}>
           <Button type="button" variant="secondary" onClick={onClose}>
             Close
           </Button>
-          {request.status === 'pending' &&
-            (isIncoming ? (
-              <>
+          {canDecide || canRetryPublish ? (
+            <>
+              {canDecide ? (
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled
-                  title="Request decisions require the slot-request API"
+                  disabled={busy}
+                  onClick={() => {
+                    setRejectionOpen(true);
+                  }}
                 >
                   Decline
                 </Button>
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled
-                  title="Request decisions require the slot-request API"
-                >
-                  Accept
-                </Button>
-              </>
-            ) : (
+              ) : null}
               <Button
                 type="button"
-                variant="secondary"
-                disabled
-                title="Request cancellation requires the slot-request API"
+                variant="primary"
+                disabled={busy}
+                onClick={() => {
+                  onAction?.(request.id, 'accept');
+                }}
               >
-                Cancel request
+                {busy && busyAction === 'accept'
+                  ? canRetryPublish
+                    ? 'Publishing…'
+                    : 'Accepting…'
+                  : canRetryPublish
+                    ? 'Retry publish'
+                    : 'Accept'}
               </Button>
-            ))}
+            </>
+          ) : null}
+          {canCancel ? (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                onAction?.(request.id, 'cancel');
+              }}
+            >
+              Cancel request
+            </Button>
+          ) : null}
         </footer>
+        {rejectionOpen && canDecide ? (
+          <form
+            className={styles['rejectionForm']}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const reason = rejectionReason.trim();
+              if (reason.length > 0 && reason.length <= 1000) {
+                onAction?.(request.id, 'reject', reason);
+              }
+            }}
+          >
+            <label htmlFor="slot-request-rejection-reason">Reason for declining</label>
+            <textarea
+              id="slot-request-rejection-reason"
+              value={rejectionReason}
+              maxLength={1000}
+              required
+              disabled={busy}
+              onChange={(event) => {
+                setRejectionReason(event.target.value);
+              }}
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy ? true : rejectionReason.trim().length === 0}
+            >
+              {busy && busyAction === 'reject' ? 'Declining…' : 'Confirm decline'}
+            </Button>
+          </form>
+        ) : null}
+        {actionError ? (
+          <p className={styles['actionError']} role="alert">
+            {actionError}
+          </p>
+        ) : null}
       </section>
     </div>
   );
@@ -184,10 +258,10 @@ function Details({ request }: { readonly request: SlotRequest }) {
       <section className={styles['detailSection']}>
         <h3>Artists &amp; promoters</h3>
         <div className={styles['tagList']}>
-          {event.artists.map((artist) => (
+          {(event.artists ?? []).map((artist) => (
             <span key={artist}>{artist}</span>
           ))}
-          {event.promoters.map((promoter) => (
+          {(event.promoters ?? []).map((promoter) => (
             <span key={promoter}>{promoter}</span>
           ))}
         </div>
@@ -195,7 +269,7 @@ function Details({ request }: { readonly request: SlotRequest }) {
       <section className={styles['detailSection']}>
         <h3>Ticket tiers</h3>
         <div className={styles['tierList']}>
-          {event.tiers.map((tier) => (
+          {(event.tiers ?? []).map((tier) => (
             <div key={tier.name}>
               <span>
                 <strong>{tier.name}</strong>
@@ -209,7 +283,7 @@ function Details({ request }: { readonly request: SlotRequest }) {
       <section className={styles['detailSection']}>
         <h3>Dynamic pricing</h3>
         <div className={styles['tagList']}>
-          {event.pricing.map((price) => (
+          {(event.pricing ?? []).map((price) => (
             <span key={price}>{price}</span>
           ))}
         </div>
@@ -276,14 +350,7 @@ function LivePreview({
         </div>
         <EventPoster
           className={styles['previewPoster']}
-          artwork={{
-            type: 'gradient',
-            value: request.id.includes('retro')
-              ? 'mystery'
-              : request.id.includes('sunday')
-                ? 'sunset'
-                : 'eclipse',
-          }}
+          artwork={slotRequestArtwork(request)}
           sizes="400px"
         />
         <div className={styles['previewCopy']}>

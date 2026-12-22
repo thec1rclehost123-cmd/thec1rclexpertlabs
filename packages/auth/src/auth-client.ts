@@ -2,13 +2,19 @@ import { createApiClient, isApiClientError } from '@c1rcle/api-client';
 import { getClientEnv } from '@c1rcle/config';
 import {
   authBridgeResponseSchema,
+  forgotPasswordRequestSchema,
   loginRequestSchema,
   noContentSchema,
+  passwordResetAckSchema,
+  resetPasswordRequestSchema,
   sessionSchema,
   signupRequestSchema,
+  userSchema,
 } from '@c1rcle/contracts';
 
 import { clearSession, getAccessToken, markAnonymous, setSession } from './session-store.js';
+
+import type { User } from '@c1rcle/contracts';
 
 interface SignupInput {
   readonly email: string;
@@ -20,6 +26,22 @@ interface LoginInput {
   readonly email: string;
   readonly password: string;
 }
+
+interface ResetPasswordInput {
+  readonly token: string;
+  readonly newPassword: string;
+}
+
+interface ChangePasswordInput {
+  readonly currentPassword: string;
+  readonly newPassword: string;
+}
+
+/**
+ * The change-password BFF passes the gateway body through untyped; we only
+ * need it to be a JSON object; the fresh session is read via `refresh()`.
+ */
+const changePasswordResponseSchema = userSchema.partial();
 
 /** Fixed, non-oracular message for any authentication failure. */
 const GENERIC_AUTH_FAILURE = 'Authentication failed';
@@ -100,7 +122,7 @@ export async function signup(input: SignupInput): Promise<void> {
   });
 
   clearActiveOrgHint();
-  setSession({ user: response.user }, response.accessToken, response.expiresAt);
+  setSession({ user: response.user }, response.accessToken ?? null, response.expiresAt);
 }
 
 /**
@@ -108,7 +130,7 @@ export async function signup(input: SignupInput): Promise<void> {
  * single generic message so the UI cannot be used as an account-existence
  * oracle; other failures (network, 5xx) propagate unchanged.
  */
-export async function login(input: LoginInput): Promise<void> {
+export async function login(input: LoginInput): Promise<User> {
   const body = loginRequestSchema.parse({
     email: input.email,
     password: input.password,
@@ -122,7 +144,8 @@ export async function login(input: LoginInput): Promise<void> {
     });
 
     clearActiveOrgHint();
-    setSession({ user: response.user }, response.accessToken, response.expiresAt);
+    setSession({ user: response.user }, response.accessToken ?? null, response.expiresAt);
+    return response.user;
   } catch (error) {
     if (isApiClientError(error) && (error.status === 400 || error.status === 401)) {
       throw new Error(GENERIC_AUTH_FAILURE);
@@ -151,7 +174,7 @@ export async function refresh(): Promise<boolean> {
         headers: csrfHeaders(),
       });
 
-      setSession({ user: response.user }, response.accessToken, response.expiresAt);
+      setSession({ user: response.user }, response.accessToken ?? null, response.expiresAt);
       return true;
     } catch {
       clearSession();
@@ -202,4 +225,63 @@ export async function fetchSession(): Promise<void> {
   } catch {
     markAnonymous();
   }
+}
+
+/**
+ * Bootstrap an in-memory access token on page load. `GET /api/auth/session`
+ * first establishes this app's namespaced CSRF cookie (the refresh route
+ * requires it), then the refresh cookie is exchanged for an access token.
+ * Resolves `true` when the session was recovered.
+ */
+export async function hydrateSession(): Promise<boolean> {
+  try {
+    await createAuthClient().get({
+      path: '/api/auth/session',
+      schema: sessionSchema,
+    });
+  } catch {
+    // A 401 here still lets refresh() make the final call and clean up.
+  }
+  return refresh();
+}
+
+/**
+ * Ask for a password-reset email. The BFF always answers with the same
+ * generic ack, so this never reveals whether the address is registered.
+ */
+export async function requestPasswordReset(email: string): Promise<void> {
+  const body = forgotPasswordRequestSchema.parse({ email });
+  await createAuthClient().post({
+    path: '/api/auth/forgot-password',
+    body,
+    schema: passwordResetAckSchema,
+  });
+}
+
+/** Complete a reset with the emailed one-time token. */
+export async function resetPassword(input: ResetPasswordInput): Promise<void> {
+  const body = resetPasswordRequestSchema.parse({
+    token: input.token,
+    newPassword: input.newPassword,
+  });
+  await createAuthClient().post({
+    path: '/api/auth/reset-password',
+    body,
+    schema: passwordResetAckSchema,
+  });
+}
+
+/**
+ * Change the signed-in user's password (also clears `mustChangePassword`).
+ * The gateway rotates the session cookies, so the in-memory session is
+ * refreshed afterwards.
+ */
+export async function changePassword(input: ChangePasswordInput): Promise<void> {
+  await createAuthClient().post({
+    path: '/api/auth/change-password',
+    body: { currentPassword: input.currentPassword, newPassword: input.newPassword },
+    schema: changePasswordResponseSchema,
+    headers: csrfHeaders(),
+  });
+  await refresh();
 }

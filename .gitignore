@@ -36,3 +36,6 @@ apps/api-gateway/.env.local.emulator.bak
 
 # Next.js build output
 .next/
+
+# Md files
+BUG_REPORT.md

@@ -59,14 +59,14 @@
 
 .venue-studio input,
 .venue-studio button,
-.venue-studio select,
+.venue-studio :is(select, [data-themed-select]),
 .venue-studio textarea {
   font-family: inherit;
 }
 
 .venue-studio input:focus-visible,
 .venue-studio button:focus-visible,
-.venue-studio select:focus-visible,
+.venue-studio :is(select, [data-themed-select]):focus-visible,
 .venue-studio textarea:focus-visible {
   outline: 2px solid var(--dashboard-accent);
   outline-offset: 2px;

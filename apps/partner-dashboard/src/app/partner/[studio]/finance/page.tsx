@@ -2,13 +2,11 @@ import { notFound } from 'next/navigation';
 
 import { FinanceLoadFailureState } from '@/components/partner-v3/finance/FinanceLoadFailureState';
 import { HostFinanceScreen } from '@/components/partner-v3/finance/HostFinanceScreen';
-import { PromoterFinanceScreen } from '@/components/partner-v3/finance/PromoterFinanceScreen';
+import { PartnerFinanceScreen } from '@/components/partner-v3/finance/PartnerFinanceScreen';
 import { VenueFinanceScreen } from '@/components/partner-v3/finance/VenueFinanceScreen';
-import { fixturePartnerDataSource } from '@/data/fixture-partner-data-source';
 import { FinanceLoadError, loadFinanceData } from '@/lib/finance/load-finance-data';
 
 import type {
-  FinanceDateRange,
   FinanceOrderStatus,
   FinanceView,
   PartnerFinanceData,
@@ -26,22 +24,14 @@ export default async function StudioFinancePage({
     notFound();
   }
 
-  // Promoters get their own screen (leaderboard-shaped, not a payouts desk), and
-  // `PromoterFinanceData` is a different model from `PartnerFinanceData` — so it
-  // is not on this loader's path yet. Left on the fixture deliberately rather
-  // than force-fed partner-shaped data that would misreport a commission as a
-  // balance.
-  if (studio === 'promoter') {
-    const data = await fixturePartnerDataSource.getPromoterFinance();
-    return <PromoterFinanceScreen data={data} />;
-  }
-
   const query = await searchParams;
   const getValue = (value: string | string[] | undefined) =>
     Array.isArray(value) ? value[0] : value;
   const viewValue = getValue(query['view']);
-  const view: FinanceView = viewValue === 'orders' || viewValue === 'bank' ? viewValue : 'payouts';
-  const range: FinanceDateRange = getValue(query['range']) === 'all' ? 'all' : 'current';
+  const view: FinanceView =
+    viewValue === 'bank' || (studio !== 'promoter' && viewValue === 'orders')
+      ? viewValue
+      : 'payouts';
   const statusValue = getValue(query['status']);
   const status: 'All' | FinanceOrderStatus =
     statusValue === 'confirmed'
@@ -69,7 +59,10 @@ export default async function StudioFinancePage({
   // here keeps `reason` intact and lets each case offer the right next step.
   let data: PartnerFinanceData;
   try {
-    data = await loadFinanceData({ accent: studio === 'host' ? 'lavender' : 'orange' });
+    data = await loadFinanceData({
+      accent: studio === 'host' ? 'lavender' : 'orange',
+      promoterScope: studio === 'promoter',
+    });
   } catch (cause) {
     if (cause instanceof FinanceLoadError) {
       return <FinanceLoadFailureState reason={cause.reason} />;
@@ -82,11 +75,16 @@ export default async function StudioFinancePage({
     data,
     view,
     search: getValue(query['search']) ?? '',
-    range,
     status,
     sort,
     direction,
   };
 
-  return studio === 'host' ? <HostFinanceScreen {...props} /> : <VenueFinanceScreen {...props} />;
+  return studio === 'host' ? (
+    <HostFinanceScreen {...props} />
+  ) : studio === 'promoter' ? (
+    <PartnerFinanceScreen {...props} baseHref="/partner/promoter/finance" promoterScope />
+  ) : (
+    <VenueFinanceScreen {...props} />
+  );
 }

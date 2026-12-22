@@ -1,17 +1,10 @@
 import Link from 'next/link';
 
-import {
-  RequestPayoutIcon,
-  ScheduledPayoutIcon,
-  SettingsIcon,
-  TrendUpIcon,
-  WithdrawIcon,
-} from '@c1rcle/icons';
-
-import { Button } from '@/components/partner-v3/Button';
+import { ScheduledPayoutIcon, SettingsIcon, TrendUpIcon } from '@c1rcle/icons';
 
 import styles from './finance.module.css';
 import { FinanceMetric } from './FinanceMetric';
+import { PayoutRequestAction } from './PayoutRequestAction';
 
 import type { PartnerFinanceData } from '@/data/partner-data-source';
 
@@ -37,9 +30,11 @@ function areaPath(points: readonly number[], width = 600, height = 190): string 
 export function FinanceSummary({
   data,
   bankHref,
+  hostSettlement = false,
 }: {
   readonly data: PartnerFinanceData;
   readonly bankHref: string;
+  readonly hostSettlement?: boolean;
 }) {
   const sparkLine = linePath(data.balanceTrend);
   const sparkArea = areaPath(data.balanceTrend);
@@ -66,31 +61,22 @@ export function FinanceSummary({
           </svg>
           <div className={styles['balanceContent']}>
             <div className={styles['balanceLabelRow']}>
-              <span id="available-balance-title">Available balance</span>
+              <span id="available-balance-title">
+                {hostSettlement ? 'Settlement eligible' : 'Available balance'}
+              </span>
               <span className={styles['balanceDelta']}>
                 <TrendUpIcon size={12} aria-hidden="true" />
                 {data.balanceDelta}
               </span>
             </div>
-            <strong className={styles['balanceValue']}>{data.availableBalance}</strong>
+            <strong className={styles['balanceValue']}>
+              {hostSettlement && data.settlementUnavailableReason
+                ? 'Unavailable'
+                : data.availableBalance}
+            </strong>
             <p>{data.balanceDetail}</p>
             <div className={styles['balanceActions']}>
-              <Button
-                className={styles['financePrimaryAction']}
-                variant="primary"
-                disabled
-                title="Withdrawals require the payout mutation API."
-              >
-                <WithdrawIcon size={16} aria-hidden="true" /> Withdraw
-              </Button>
-              <Button
-                className={styles['financeSecondaryAction']}
-                variant="secondary"
-                disabled
-                title="Payout requests require the payout mutation API."
-              >
-                <RequestPayoutIcon size={16} aria-hidden="true" /> Request payout
-              </Button>
+              <PayoutRequestAction request={data.payoutRequest} />
             </div>
           </div>
         </section>
@@ -124,8 +110,42 @@ export function FinanceSummary({
           metric={data.pendingBalance}
           icon={<span className={styles['hourglassIcon']}>⌛</span>}
         />
+        <FinanceMetric
+          metric={data.heldBalance}
+          icon={<span className={styles['hourglassIcon']}>!</span>}
+        />
+        <FinanceMetric
+          metric={data.reservedBalance}
+          icon={<span className={styles['hourglassIcon']}>→</span>}
+        />
+        <FinanceMetric
+          metric={data.paidBalance}
+          icon={<span className={styles['hourglassIcon']}>✓</span>}
+        />
         <FinanceMetric metric={data.nextPayout} icon={<ScheduledPayoutIcon size={20} />} />
       </div>
+      {hostSettlement ? (
+        <section aria-label="Host settlement policy" className={styles['financeDisclosure']}>
+          <p>
+            Host proceeds become settlement-eligible in stages: up to 75% at 24 hours after the
+            event’s effective end, with the remaining 25% at 72 hours.
+          </p>
+          <p>
+            Refunds, disputes, cancellation liability, provider verification and reconciliation
+            holds can retain affected proceeds. Postponed events do not release proceeds on the
+            original schedule.
+          </p>
+          <p>
+            Eligibility does not automatically send a payout. Payout requests are currently{' '}
+            {data.payoutRequest?.payoutsEnabled === true ? 'enabled' : 'disabled'}.
+          </p>
+          {data.settlementUnavailableReason ? (
+            <p role="status">
+              Settlement eligibility unavailable: {data.settlementUnavailableReason}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
     </div>
   );
 }

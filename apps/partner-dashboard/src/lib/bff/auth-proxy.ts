@@ -10,6 +10,10 @@
  */
 import { NextResponse } from 'next/server';
 
+import {
+  SESSION_COOKIE_NAME,
+  withGatewaySessionCookieName,
+} from '@c1rcle/auth/gateway-session-cookie';
 import { getClientEnv } from '@c1rcle/config';
 
 import type { NextRequest } from 'next/server';
@@ -32,42 +36,12 @@ function gatewayBaseUrl(): string {
   return getClientEnv().NEXT_PUBLIC_API_BASE_URL.replace(/\/$/, '');
 }
 
-/** Name the frontend uses for the Better-Auth session cookie (proxy + BFF). */
-export const SESSION_COOKIE_NAME = 'better-auth.session_token';
-
 /**
- * A production gateway (`useSecureCookies`) itself reads the `__Secure-`
- * prefixed session cookie; a development gateway reads the unprefixed name.
- * The frontend always stores the unprefixed name (see `rescopeSessionCookies`),
- * so when forwarding browser cookies to the gateway we emit both names with
- * the same value — the gateway picks whichever name it is configured for, and
- * the other is ignored.
+ * Name the frontend uses for the Better-Auth session cookie (proxy + BFF).
+ * Re-exported from the shared module that also owns the `__Secure-` twin rule,
+ * so there is exactly one definition of both.
  */
-function withGatewaySessionCookieName(
-  cookieHeader: string | null | undefined,
-): string | null | undefined {
-  if (cookieHeader === undefined || cookieHeader === null || cookieHeader.length === 0) {
-    return cookieHeader;
-  }
-  if (cookieHeader.includes(`__Secure-${SESSION_COOKIE_NAME}=`)) {
-    return cookieHeader;
-  }
-  const match = new RegExp(`(?:^|;)\\s*${escapeRegExp(SESSION_COOKIE_NAME)}=([^;]+)`).exec(
-    cookieHeader,
-  );
-  if (match === null) {
-    return cookieHeader;
-  }
-  const value = match[1];
-  if (value === undefined) {
-    return cookieHeader;
-  }
-  return `${cookieHeader}; __Secure-${SESSION_COOKIE_NAME}=${value}`;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+export { SESSION_COOKIE_NAME };
 
 function isProduction(): boolean {
   return getClientEnv().NEXT_PUBLIC_ENVIRONMENT === 'production';
@@ -153,6 +127,17 @@ export function assertCsrf(req: NextRequest): NextResponse | null {
   return null;
 }
 
+/**
+ * A dynamic `[id]` segment is URL-decoded by Next before it reaches the
+ * handler, so `..%2F..%2Fx` would otherwise be spliced into the gateway path.
+ * Gateway ids are opaque `[A-Za-z0-9_-]` tokens; anything else is rejected.
+ */
+export function assertPathId(id: string): NextResponse | null {
+  return /^[A-Za-z0-9_-]{1,128}$/.test(id)
+    ? null
+    : errorEnvelope('validation', 'Invalid identifier.', 400);
+}
+
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
@@ -206,6 +191,21 @@ export function setCsrfCookie(res: NextResponse, token: string): void {
   });
 }
 
+/**
+ * Actively expires the frontend-scoped session cookie. Logout must not depend
+ * on the gateway: if its revoke call fails (or its response carries no
+ * `Set-Cookie`), the browser would otherwise keep a live session cookie.
+ */
+export function clearSessionCookie(res: NextResponse): void {
+  res.cookies.set(SESSION_COOKIE_NAME, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isProduction(),
+    path: '/',
+    maxAge: 0,
+  });
+}
+
 export function clearCsrfCookie(res: NextResponse): void {
   res.cookies.set(csrfCookieName(), '', { path: '/', maxAge: 0 });
 }
@@ -216,6 +216,8 @@ export interface ForwardInit {
   readonly cookie?: string | null;
   /** Extra headers to forward verbatim (e.g. `Idempotency-Key`). */
   readonly headers?: Readonly<Record<string, string>>;
+  /** Optional abort so a fossilised gateway cannot stall the BFF forever. */
+  readonly signal?: AbortSignal;
 }
 
 /**
@@ -228,9 +230,8 @@ export async function forwardToGateway(path: string, init: ForwardInit): Promise
   if (init.body !== undefined) {
     headers['content-type'] = 'application/json';
   }
-  const cookieHeader = withGatewaySessionCookieName(init.cookie);
-  if (cookieHeader !== undefined && cookieHeader !== null && cookieHeader.length > 0) {
-    headers['cookie'] = cookieHeader;
+  if (init.cookie !== undefined && init.cookie !== null && init.cookie.length > 0) {
+    headers['cookie'] = withGatewaySessionCookieName(init.cookie);
   }
   for (const [key, value] of Object.entries(init.headers ?? {})) {
     headers[key] = value;
@@ -242,6 +243,7 @@ export async function forwardToGateway(path: string, init: ForwardInit): Promise
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
     redirect: 'manual',
     cache: 'no-store',
+    ...(init.signal !== undefined ? { signal: init.signal } : {}),
   });
 }
 
@@ -384,17 +386,29 @@ function isFlatEnvelope(value: unknown): value is Record<string, unknown> {
  * account-existence-oracle suppression). Falls back to a generic envelope for
  * a non-JSON / malformed error body.
  */
-export function passThroughGatewayError(status: number, bodyText: string): NextResponse {
+export function passThroughGatewayError(
+  status: number,
+  bodyText: string,
+  retryAfter?: string | null,
+): NextResponse {
   let parsed: unknown;
   try {
     parsed = JSON.parse(bodyText) as unknown;
   } catch {
     parsed = undefined;
   }
-  if (isFlatEnvelope(parsed)) {
-    return NextResponse.json(parsed, { status });
+  const res = isFlatEnvelope(parsed)
+    ? NextResponse.json(parsed, { status })
+    : errorEnvelope('server', 'The authentication service is unavailable.', status);
+  if (status === 429 && retryAfter !== undefined && retryAfter !== null) {
+    res.headers.set('Retry-After', retryAfter);
   }
-  return errorEnvelope('server', 'The authentication service is unavailable.', status);
+  return res;
+}
+
+/** Generic 502 for a gateway that could not be reached (never echoes the cause). */
+export function gatewayUnreachable(): NextResponse {
+  return errorEnvelope('server', 'The authentication service is unavailable.', 502);
 }
 
 /** Parses a gateway success body. Callers only reach this on `response.ok`. */

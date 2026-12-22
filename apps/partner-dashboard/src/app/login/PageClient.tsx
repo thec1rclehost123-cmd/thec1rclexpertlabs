@@ -23,15 +23,17 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, useEffect, Suspense } from 'react';
 
 import { isApiClientError } from '@c1rcle/api-client';
-import { login, logout, useSessionStore } from '@c1rcle/auth';
+import { login, useSessionStore } from '@c1rcle/auth';
 
-import {
-  normalizePartnerRole,
-  resolvePartnerV3Path,
-} from '@/components/partner-shell/partner-role-routing';
-import { setActiveOrg } from '@/lib/org/active-org';
+import { normalizePartnerRole } from '@/components/partner-shell/partner-role-routing';
+import { activateOrganizationWorkspace } from '@/lib/org/active-org';
 import { getOrganizations } from '@/lib/org/org-repository';
-import { filterOrgsByPartnerType } from '@/lib/org/route-after-auth';
+import {
+  filterOrgsByPartnerType,
+  redirectToFirstPendingInvite,
+  resolveLandingPath,
+} from '@/lib/org/route-after-auth';
+import { safeNextPath } from '@/lib/safe-next-path';
 
 import type { WorkspaceType } from '@/lib/org/route-after-auth';
 
@@ -274,11 +276,18 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [workspaceError, setWorkspaceError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (sessionState.status === 'authenticated' && sessionState.session?.user) {
-      const next = searchParams.get('next') ?? searchParams.get('callbackUrl');
+      const next = safeNextPath(searchParams.get('next') ?? searchParams.get('callbackUrl'));
+      if (sessionState.session.user.mustChangePassword) {
+        router.replace(
+          next ? `/change-password?next=${encodeURIComponent(next)}` : '/change-password',
+        );
+        return;
+      }
       if (next) {
         router.replace(next);
       }
@@ -295,7 +304,14 @@ function LoginForm() {
     try {
       await login({ email, password });
 
-      const next = searchParams.get('next') ?? searchParams.get('callbackUrl');
+      const next = safeNextPath(searchParams.get('next') ?? searchParams.get('callbackUrl'));
+      const freshUser = useSessionStore.getState().session?.user;
+      if (freshUser?.mustChangePassword) {
+        router.push(
+          next ? `/change-password?next=${encodeURIComponent(next)}` : '/change-password',
+        );
+        return;
+      }
       if (next) {
         router.push(next);
         return;
@@ -303,6 +319,9 @@ function LoginForm() {
 
       const orgs = await getOrganizations();
       if (orgs.length === 0) {
+        // A fresh login with no membership is usually an invitee who hasn't
+        // accepted yet — take them to the invite, not the applicant onboarding.
+        if (await redirectToFirstPendingInvite(router)) return;
         router.push(`/onboard?type=${userType}`);
         return;
       }
@@ -310,7 +329,9 @@ function LoginForm() {
       const matches = await filterOrgsByPartnerType(orgs, userType);
 
       if (matches.length === 0) {
-        await logout();
+        // Stay signed in: an invitee who picks the wrong workspace (venue
+        // finger, host team) just picks again — signing them out here forces
+        // a full re-login for a tap mistake.
         setError(
           `This account is not registered as a ${roleConfig[userType].label} workspace. Please select the correct workspace, or apply for access.`,
         );
@@ -319,8 +340,7 @@ function LoginForm() {
       }
 
       if (matches.length === 1 && matches[0]) {
-        setActiveOrg(matches[0].id);
-        router.push(resolvePartnerV3Path(userType) ?? '/partner/select-organization');
+        activateOrganizationWorkspace(matches[0].id, await resolveLandingPath(matches[0].id));
         return;
       }
 
@@ -447,6 +467,7 @@ function LoginForm() {
                         type="button"
                         onClick={() => {
                           setUserType(type);
+                          setWorkspaceError('');
                           const params = new URLSearchParams(searchParams.toString());
                           params.set('type', type);
                           router.replace(`/login?${params.toString()}`);
@@ -475,13 +496,38 @@ function LoginForm() {
                   })}
                 </div>
 
+                <AnimatePresence initial={false}>
+                  {workspaceError && (
+                    <motion.div
+                      key="workspace-error"
+                      role="alert"
+                      id="workspace-error"
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.2, ease: 'easeOut' }}
+                      className="-mt-4 p-4 bg-[var(--state-error-bg)] border border-red-500/20 rounded-2xl flex items-start gap-3"
+                    >
+                      <AlertCircle className="h-5 w-5 text-[var(--state-error)] flex-shrink-0 mt-0.5" />
+                      <p className="text-[14px] text-[var(--state-error)] font-medium">
+                        {workspaceError}
+                      </p>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
                 <button
                   type="button"
-                  disabled={!userType}
+                  aria-describedby={workspaceError ? 'workspace-error' : undefined}
                   onClick={() => {
-                    if (userType) setStep('credentials');
+                    if (!userType) {
+                      setWorkspaceError('Please select a workspace to continue.');
+                      return;
+                    }
+                    setWorkspaceError('');
+                    setStep('credentials');
                   }}
-                  className="btn btn-primary btn-xl w-full group disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="btn btn-primary btn-xl w-full group"
                 >
                   <span className="flex items-center gap-2">
                     Continue
@@ -590,6 +636,7 @@ function LoginForm() {
                       />
                       <button
                         type="button"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
                         onClick={() => {
                           setShowPassword(!showPassword);
                         }}

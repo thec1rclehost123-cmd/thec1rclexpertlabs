@@ -89,6 +89,8 @@ export function useSession() {
   return {
     isAuthenticated: sessionState.status === 'authenticated',
     isLoading: sessionState.status === 'unknown',
+    /** True once the one-time bootstrap has settled. See `SessionState.hydrated`. */
+    isHydrated: sessionState.hydrated,
     user: sessionState.session?.user ?? null,
   };
 }

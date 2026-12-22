@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 
 import { BackIcon, OrderIcon, RowActionsIcon, SearchIcon, SortableIcon } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
 
 import { venueOrders } from '../venue-orders-model';
@@ -97,18 +98,17 @@ export function VenueOrdersScreen() {
                 placeholder="Search by name or order #"
               />
             </label>
-            <label className={styles['statusFilter']}>
+            <label htmlFor="venue-orders-status-filter" className={styles['statusFilter']}>
               <span className={styles['srOnly']}>Filter by status</span>
-              <select
+              <ThemedSelect
+                id="venue-orders-status-filter"
+                className=""
                 value={status}
-                onChange={(event) => {
-                  setStatus(event.target.value as StatusFilter);
+                onChange={(next) => {
+                  setStatus(next);
                 }}
-              >
-                {statusOptions.map((option) => (
-                  <option key={option}>{option}</option>
-                ))}
-              </select>
+                options={statusOptions.map((option) => ({ value: option, label: option }))}
+              />
             </label>
           </div>
         </header>

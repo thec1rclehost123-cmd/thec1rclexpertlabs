@@ -40,10 +40,10 @@ body {
 /* stylelint-disable-next-line no-duplicate-selectors */
 :root {
   /* ─── Brand Colors ─── */
-  --c1rcle-orange: #f44a22;
-  --c1rcle-orange-glow: rgb(244 74 34 / 25%);
-  --c1rcle-orange-dim: #c31;
-  --c1rcle-orange-light: #ff6b4a;
+  --c1rcle-orange: #ff6842;
+  --c1rcle-orange-glow: rgb(255 104 66 / 25%);
+  --c1rcle-orange-dim: #df4825;
+  --c1rcle-orange-light: #ff8a6d;
 
   /* ─── Accent Alias (Backward Compatibility) ─── */
   --accent-primary: var(--c1rcle-orange);
@@ -93,6 +93,10 @@ body {
   --trend-neutral: #6b7280;
 
   /* ─── Typography Stack ─── */
+  --font-display: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
+  --font-body: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
+  --font-partner-v3: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
+  --font-archivo: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
   --font-system:
     var(--font-body), -apple-system, blinkmacsystemfont, 'Segoe UI', roboto, sans-serif;
   --font-display-stack: var(--font-display), var(--font-system);
@@ -2234,7 +2238,7 @@ html:not(.dark) .venue-shell .card:hover {
 /* ── Inputs & textareas ── */
 html:not(.dark) .venue-shell input:not([type='checkbox'], [type='radio']),
 html:not(.dark) .venue-shell textarea,
-html:not(.dark) .venue-shell select {
+html:not(.dark) .venue-shell :is(select, [data-themed-select]) {
   background: #fff;
   border-color: #d1d5db;
   color: #111827;
@@ -2242,7 +2246,7 @@ html:not(.dark) .venue-shell select {
 
 html:not(.dark) .venue-shell input:focus,
 html:not(.dark) .venue-shell textarea:focus,
-html:not(.dark) .venue-shell select:focus {
+html:not(.dark) .venue-shell :is(select, [data-themed-select]):focus {
   border-color: #f44a22;
   box-shadow: 0 0 0 3px rgb(244 74 34 / 12%);
 }
@@ -2660,4 +2664,59 @@ a:focus-visible,
 summary:focus-visible {
   outline: 2px solid #3b82f6;
   outline-offset: 2px;
+}
+
+/* Search controls use their rounded container as the focus cue. Avoid the
+   generic accent outline around the native search input itself. */
+html
+  body
+  .partner-v3-app
+  :is(
+    input[type='search'],
+    input[placeholder*='search' i],
+    input[aria-label*='search' i]
+  ):focus-visible {
+  outline: none;
+}
+
+.partner-v3-app
+  :where(label, form, div):has(
+    > :is(input[type='search'], input[placeholder*='search' i], input[aria-label*='search' i]):focus
+  ) {
+  border-color: rgb(255 255 255 / 30%);
+  outline: none;
+  box-shadow: none;
+}
+
+:root [data-title-font='classic'] {
+  font-family: var(--font-inter), sans-serif;
+  font-weight: 800;
+}
+:root [data-title-font='eclectic'] {
+  font-family: var(--event-font-eclectic), serif;
+  font-weight: 700;
+}
+:root [data-title-font='fancy'] {
+  font-family: var(--event-font-fancy), cursive;
+  font-weight: 400;
+}
+:root [data-title-font='digital'] {
+  font-family: var(--event-font-digital), monospace;
+  font-weight: 400;
+}
+:root [data-title-font='literary'] {
+  font-family: var(--event-font-literary), serif;
+  font-weight: 600;
+}
+:root [data-title-font='impact'] {
+  font-family: var(--event-font-impact), sans-serif;
+  font-weight: 400;
+}
+:root [data-title-font='modern'] {
+  font-family: var(--event-font-modern), sans-serif;
+  font-weight: 700;
+}
+:root [data-title-font='condensed'] {
+  font-family: var(--event-font-condensed), sans-serif;
+  font-weight: 400;
 }

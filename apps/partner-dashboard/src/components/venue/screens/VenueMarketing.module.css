@@ -245,7 +245,8 @@
   color: var(--partner-muted);
 }
 .popoverSearch:focus-within {
-  box-shadow: 0 0 0 1px rgb(244 74 34/50%);
+  border-color: rgb(255 255 255 / 30%);
+  box-shadow: none;
 }
 .popoverSearch input {
   min-width: 0;
@@ -1057,7 +1058,7 @@
   padding-left: 38px;
 }
 .historyActions input,
-.historyActions select {
+.historyActions :is(select, [data-themed-select]) {
   width: 100%;
   min-height: 38px;
   border: 1px solid var(--partner-border);
@@ -1068,7 +1069,7 @@
   font-size: 13px;
   color-scheme: dark;
 }
-.historyActions button {
+.historyActions button:not([data-themed-select]) {
   display: inline-flex;
   min-height: 38px;
   align-items: center;
@@ -1081,7 +1082,7 @@
   font-size: 13px;
   cursor: pointer;
 }
-.historyActions button:disabled {
+.historyActions button:not([data-themed-select]):disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }

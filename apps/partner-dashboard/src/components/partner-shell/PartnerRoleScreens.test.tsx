@@ -27,6 +27,7 @@ vi.mock('@c1rcle/icons', () => {
   const Icon = () => <svg aria-hidden="true" />;
   return {
     CheckIcon: Icon,
+    ChevronDownIcon: Icon,
     CloseIcon: Icon,
     LocationIcon: Icon,
     SearchIcon: Icon,

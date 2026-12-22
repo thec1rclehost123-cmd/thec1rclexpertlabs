@@ -4,6 +4,7 @@
  * This file re-exports all domain contracts for convenient importing.
  * Source of truth is in ./contracts/ directory (modular monolith structure).
  */
+export { PRODUCT_TIME_ZONE, PRODUCT_TIME_ZONE_OFFSET_MINUTES } from './contracts/timezone.js';
 
 // Shared primitives
 export type {
@@ -38,6 +39,7 @@ export type {
   SignupRequest,
   LoginRequest,
   AuthBridgeResponse,
+  ChangePasswordRequest,
   OtpSendRequest,
   OtpVerifyRequest,
   OtpAckResponse,
@@ -53,6 +55,7 @@ export {
   signupRequestSchema,
   loginRequestSchema,
   authBridgeResponseSchema,
+  changePasswordSchema,
   otpSendRequestSchema,
   otpVerifyRequestSchema,
   otpAckResponseSchema,
@@ -64,6 +67,7 @@ export {
 // Organization, Venue, Member
 export type {
   OrganizationRoleDto,
+  AssignableRoleDto,
   OrganizationStatusDto,
   OrganizationDto,
   CreateOrganizationInput,
@@ -81,9 +85,11 @@ export type {
   SlotRequestListResponse,
   SlotRequestActor,
   SlotRequestDetailDto,
+  RejectSlotRequestInput,
   InvitationStatus,
   InvitationDto,
   CreateInvitationRequest,
+  UpdateMemberRoleRequest,
   VenueAvailabilityDto,
   VenueMenuDto,
   UpdateVenueMenuRequest,
@@ -91,6 +97,10 @@ export type {
 
 export {
   organizationRoleSchema,
+  assignableRoleSchema,
+  assignableRolesFor,
+  canManageRoleDto,
+  ROLE_LABELS_DTO,
   organizationStatusSchema,
   organizationDtoSchema,
   createOrganizationSchema,
@@ -98,13 +108,16 @@ export {
   venueDtoSchema,
   createVenueSchema,
   organizationMemberDtoSchema,
+  updateMemberRoleSchema,
   inviteMemberSchema,
   venueAddressSchema,
   venueProfileDtoSchema,
   venueSlotDtoSchema,
   createVenueBlockSchema,
+  publishVenueAvailabilitySchema,
   slotRequestDtoSchema,
   createSlotRequestSchema,
+  rejectSlotRequestSchema,
   slotRequestListResponseSchema,
   slotRequestActorSchema,
   slotRequestDetailDtoSchema,
@@ -123,6 +136,11 @@ export {
 export type {
   EventStatusDto,
   EventDto,
+  EventOperationsDto,
+  OrganizationEventListResponse,
+  VenueOperationalEventDto,
+  VenueOperationalEventListResponse,
+  VenueOperationalTierSummaryDto,
   EventPreviewDto,
   CreateEventInput,
   UpdateEventInput,
@@ -130,20 +148,51 @@ export type {
   PosterUploadUrlRequest,
   PosterUploadUrlDto,
   TicketTierDto,
+  VenueEventDetailResponse,
   CreateTicketTierRequest,
+  UpdateTicketTierLimitsRequest,
   PublicTicketTierDto,
   PublicTicketTierListResponse,
+  TicketAddonDto,
+  CreateTicketAddonRequest,
+  TicketAddonListResponse,
+  PublicTicketAddonDto,
+  PublicTicketAddonListResponse,
   PromoCodeDto,
   CreatePromoCodeRequest,
   TablePackageDto,
   CreateTablePackageRequest,
   PromoterAssignmentDto,
+  PromoterAssignedEventDto,
+  PromoterAssignmentCandidateDto,
   AssignPromoterRequest,
+  PromoterAssignmentActionRequest,
+  PromoterAssignmentRevokeRequest,
 } from './contracts/event.js';
+export {
+  externalEventLocationInputSchema,
+  externalVenueContactSchema,
+  externalVenueReviewDecisionSchema,
+  externalVenueReviewQueueItemSchema,
+} from './contracts/event.js';
+export type { ExternalEventLocationInput, ExternalVenueContact } from './contracts/event.js';
+export {
+  eventDraftRequestSchema,
+  eventDraftDtoSchema,
+  eventDraftResponseSchema,
+} from './contracts/event-draft.js';
+export type { EventDraftRequest, EventDraftDto } from './contracts/event-draft.js';
 
 export {
   eventStatusSchema,
   eventDtoSchema,
+  eventPosterUrlSchema,
+  eventMediaSchema,
+  eventOperationsDtoSchema,
+  organizationEventListResponseSchema,
+  venueOperationalEventDtoSchema,
+  venueOperationalEventListResponseSchema,
+  venueOperationalTierSummarySchema,
   eventPreviewDtoSchema,
   createEventSchema,
   updateEventSchema,
@@ -152,16 +201,57 @@ export {
   posterUploadUrlDtoSchema,
   ticketTierStatusSchema,
   ticketTierDtoSchema,
+  venueEventDetailResponseSchema,
   createTicketTierSchema,
+  updateTicketTierLimitsSchema,
   publicTicketTierDtoSchema,
   publicTicketTierListResponseSchema,
+  ticketAddonDtoSchema,
+  createTicketAddonSchema,
+  ticketAddonListResponseSchema,
+  publicTicketAddonDtoSchema,
+  publicTicketAddonListResponseSchema,
   promoCodeDtoSchema,
   createPromoCodeSchema,
   tablePackageDtoSchema,
   createTablePackageSchema,
   promoterAssignmentDtoSchema,
+  promoterAssignedEventDtoSchema,
+  promoterAssignmentCandidateDtoSchema,
   assignPromoterSchema,
+  promoterAssignmentActionSchema,
+  promoterAssignmentRevokeSchema,
 } from './contracts/event.js';
+
+export type { TicketAccessCodeDto, TicketAccessGrantDto } from './contracts/ticket-access.js';
+export {
+  ticketAccessCodeStatusSchema,
+  ticketAccessCodeDtoSchema,
+  createTicketAccessCodeSchema,
+  createTicketAccessInvitationSchema,
+  ticketAccessCodeCreateResponseSchema,
+  ticketAccessCodeListResponseSchema,
+  redeemTicketAccessCodeSchema,
+  ticketAccessGrantDtoSchema,
+} from './contracts/ticket-access.js';
+
+export type {
+  EventCoverPolicyTermsDto,
+  EventCoverPolicyHistoryDto,
+  EventCoverWalletItemDto,
+  EventCoverRedemptionChallengeDto,
+} from './contracts/event-cover.js';
+export {
+  eventCoverPolicyTermsSchema,
+  proposeEventCoverPolicySchema,
+  eventCoverPolicyProposalDtoSchema,
+  eventCoverPolicyAcceptanceDtoSchema,
+  eventCoverPolicyHistoryDtoSchema,
+  eventCoverWalletItemDtoSchema,
+  eventCoverWalletResponseSchema,
+  createEventCoverRedemptionChallengeSchema,
+  eventCoverRedemptionChallengeDtoSchema,
+} from './contracts/event-cover.js';
 
 // Partner (partnerships, promoters, referrals, analytics)
 export type {
@@ -171,6 +261,7 @@ export type {
   SetVenueShareRequest,
   PartnerAccessDto,
   OrganizationOverviewDto,
+  OrganizationSalesBreakdownDto,
   OrganizationTrendsDto,
   TrendGranularity,
   TrendBucketDto,
@@ -178,6 +269,13 @@ export type {
   OrganizationEventCardDto,
   OrganizationEventCardListResponse,
   EventAnalyticsDto,
+  VenueOperationalOverviewDto,
+  VenueOperationalAnalyticsDto,
+  EventBookingHeatmapDto,
+  EventPromoterAnalyticsDto,
+  PromoterCampaignSummaryDto,
+  PromoterAttributedOrderDto,
+  PromoterAttributedOrderListResponse,
   ReferralLinkDto,
   CreateReferralLinkRequest,
   PromoterConnectionDto,
@@ -185,7 +283,25 @@ export type {
   DiscoverPartnerDto,
   DiscoverPartnerKind,
   DiscoverPartnersQuery,
+  PartnerGlobalSearchQuery,
+  PartnerGlobalSearchResponse,
+  EventComparisonResponse,
 } from './contracts/partner.js';
+
+export type {
+  PartnerSettingsDto,
+  UpdatePartnerSettingsInput,
+  PartnerPublicProfileDto,
+} from './contracts/partner-profile.js';
+export {
+  partnerPublicProfileDtoSchema,
+  partnerPublicProfileEventSchema,
+  partnerProfileFieldsSchema,
+  partnerPrivacySchema,
+  partnerInAppNotificationsSchema,
+  partnerSettingsDtoSchema,
+  updatePartnerSettingsSchema,
+} from './contracts/partner-profile.js';
 
 export {
   partnershipStatusSchema,
@@ -196,6 +312,7 @@ export {
   partnerPermissionSchema,
   partnerAccessDtoSchema,
   organizationOverviewDtoSchema,
+  organizationSalesBreakdownDtoSchema,
   organizationTrendsDtoSchema,
   trendGranularitySchema,
   trendBucketDtoSchema,
@@ -203,13 +320,26 @@ export {
   organizationEventCardDtoSchema,
   organizationEventCardListResponseSchema,
   eventAnalyticsDtoSchema,
+  venueOperationalOverviewDtoSchema,
+  venueOperationalAnalyticsDtoSchema,
+  eventBookingHeatmapDtoSchema,
+  eventPromoterAnalyticsDtoSchema,
+  promoterCampaignSummaryDtoSchema,
+  promoterAttributedOrderDtoSchema,
+  promoterAttributedOrderListResponseSchema,
   referralLinkDtoSchema,
+  promoterReferralLinkListResponseSchema,
   createReferralLinkSchema,
   promoterConnectionDtoSchema,
   requestConnectionSchema,
   discoverPartnerKindSchema,
   discoverPartnerDtoSchema,
   discoverPartnersQuerySchema,
+  partnerGlobalSearchQuerySchema,
+  partnerGlobalSearchResultSchema,
+  partnerGlobalSearchResponseSchema,
+  eventComparisonItemSchema,
+  eventComparisonResponseSchema,
 } from './contracts/partner.js';
 
 // Onboarding / KYC / Admin Authority
@@ -224,6 +354,7 @@ export type {
   DocumentUploadUrlDto,
   DocumentReadUrlDto,
   VerifyDocumentRequest,
+  VerifyPhoneRequest,
   VerificationResultDto,
   ReviewOnboardingRequest,
   RejectKycDocumentRequest,
@@ -247,6 +378,10 @@ export {
   onboardingProfileSchema,
   onboardingDocumentStatusSchema,
   onboardingDocumentSchema,
+  promoterAgreementAcceptanceSchema,
+  promoterAgreementDtoSchema,
+  promoterAgreementAcceptanceRequestSchema,
+  promoterAgreementStatusDtoSchema,
   onboardingRequestDtoSchema,
   startOnboardingSchema,
   saveOnboardingProgressSchema,
@@ -256,6 +391,7 @@ export {
   documentUploadUrlDtoSchema,
   documentReadUrlDtoSchema,
   verifyDocumentSchema,
+  verifyPhoneSchema,
   verificationResultDtoSchema,
   reviewOnboardingSchema,
   rejectKycDocumentSchema,
@@ -276,10 +412,13 @@ export {
 // Checkout / Orders / Payments / Entitlements / RSVP
 export type {
   PricingLineDto,
+  TicketAddonSelectionDto,
+  TicketAddonEntitlementDto,
   PricingBreakdownDto,
   CheckoutQuoteRequest,
   CheckoutQuoteResponse,
   CheckoutHoldRequest,
+  CheckoutAttendee,
   CheckoutHoldResponse,
   PaymentAttemptRequest,
   PaymentAttemptResponse,
@@ -300,18 +439,24 @@ export type {
   PaymentVerificationResponse,
   RefundRequest,
   RefundResponse,
+  PaymentRecoveryResponse,
 } from './contracts/checkout.js';
 
 export {
+  ticketAddonSelectionSchema,
+  ticketAddonEntitlementSchema,
+  MAX_CHECKOUT_TICKETS_PER_LINE,
   pricingLineDtoSchema,
   pricingBreakdownDtoSchema,
   checkoutQuoteRequestSchema,
   checkoutQuoteResponseSchema,
   cartReservationStatusSchema,
   checkoutHoldRequestSchema,
+  checkoutAttendeeSchema,
   checkoutHoldResponseSchema,
   paymentAttemptRequestSchema,
   paymentAttemptResponseSchema,
+  paymentRecoveryResponseSchema,
   paymentConfirmRequestSchema,
   paymentConfirmResponseSchema,
   rsvpRequestSchema,
@@ -365,6 +510,8 @@ export type {
   RevokeReasonBody,
   ScannerSessionTokenHeader,
   TicketLookupResponse,
+  TicketAddonRedemptionRequest,
+  TicketAddonRedemptionResponse,
   CheckInDto,
   CheckInListResponse,
   ScannerSessionCreateBody,
@@ -437,6 +584,8 @@ export {
   scannerSessionDtoSchema,
   scanRequestSchema,
   scanResponseSchema,
+  ticketAddonRedemptionRequestSchema,
+  ticketAddonRedemptionResponseSchema,
   overrideRequestSchema,
   overrideResponseSchema,
   doorStatsQuerySchema,
@@ -488,12 +637,14 @@ export type {
   AdminOrderContactDto,
   AdminOrderDto,
   AdminOrderListResponse,
+  AdminPromoterOrderInvestigation,
 } from './contracts/admin-orders.js';
 
 export {
   adminOrderContactDtoSchema,
   adminOrderDtoSchema,
   adminOrderListResponseSchema,
+  adminPromoterOrderInvestigationSchema,
 } from './contracts/admin-orders.js';
 
 // Phase 7: Admin analytics desk (platform-wide revenue/ticket/event summary)
@@ -511,13 +662,25 @@ export {
 export type {
   AdminTicketStatus,
   AdminTicketDto,
+  AdminTicketEventChangeRefundReviews,
   AdminTicketListResponse,
+  AdminTicketTransferDto,
+  AdminTicketTransfersResponse,
+  AdminTicketCoverReconciliation,
+  AdminEventCoverReconciliation,
+  AdminEventCoverReversalResponse,
 } from './contracts/admin-tickets.js';
 
 export {
   adminTicketStatusSchema,
   adminTicketDtoSchema,
+  adminTicketEventChangeRefundReviewsSchema,
   adminTicketListResponseSchema,
+  adminTicketTransferDtoSchema,
+  adminTicketTransfersResponseSchema,
+  adminTicketCoverReconciliationSchema,
+  adminEventCoverReconciliationSchema,
+  adminEventCoverReversalResponseSchema,
 } from './contracts/admin-tickets.js';
 
 // Phase 7: Admin promotions desk (platform-wide, read-only promo code listing)
@@ -540,6 +703,11 @@ export type {
   AdminPromoterAssignmentStatus,
   AdminPromoterAssignmentDto,
   AdminPromoterAssignmentListResponse,
+  AdminPromoterReferralLinkDto,
+  AdminPromoterReferralLinkListResponse,
+  AdminPromoterRiskFlag,
+  AdminPromoterRiskFlagsResponse,
+  AdminPromoterReferralLinkActionResponse,
   AdminPromoterSuspendRequest,
   AdminPromoterActionResponse,
 } from './contracts/admin-promoters.js';
@@ -548,6 +716,11 @@ export {
   adminPromoterAssignmentStatusSchema,
   adminPromoterAssignmentDtoSchema,
   adminPromoterAssignmentListResponseSchema,
+  adminPromoterReferralLinkDtoSchema,
+  adminPromoterReferralLinkListResponseSchema,
+  adminPromoterRiskFlagSchema,
+  adminPromoterRiskFlagsResponseSchema,
+  adminPromoterReferralLinkActionResponseSchema,
   adminPromoterSuspendRequestSchema,
   adminPromoterActionResponseSchema,
 } from './contracts/admin-promoters.js';
@@ -581,13 +754,20 @@ export type {
   LeaderboardQuery,
   LeaderboardStatResponse,
   RequestRefundInput,
+  ReconcileRefundRequestInput,
   RejectRefundRequestInput,
   AdminRefundRequestStatus,
   AdminRefundRequestDto,
   AdminPayoutStatus,
   RunPayoutBatchInput,
+  CompleteManualPayoutInput,
   PayoutBatchResult,
   FinanceOrderDto,
+  ReconciliationRunDto,
+  ReconciliationDiscrepancyDto,
+  ResolveReconciliationDiscrepancyInput,
+  ProviderChargebackDto,
+  FinancialAdjustmentResult,
 } from './contracts/phase6.js';
 
 export {
@@ -601,6 +781,7 @@ export {
   payoutListResponseSchema,
   adminPayoutStatusSchema,
   runPayoutBatchSchema,
+  completeManualPayoutSchema,
   payoutBatchResultSchema,
   bankAccountRequestSchema,
   bankAccountResponseSchema,
@@ -618,10 +799,22 @@ export {
   leaderboardTopResponseSchema,
   requestRefundSchema,
   rejectRefundRequestSchema,
+  reconcileRefundRequestSchema,
   adminRefundApprovalDtoSchema,
   adminRefundRequestStatusSchema,
   adminRefundRequestDtoSchema,
   adminRefundRequestListResponseSchema,
+  reconciliationRunStatusSchema,
+  reconciliationDiscrepancyKindSchema,
+  reconciliationDiscrepancyStateSchema,
+  reconciliationRunDtoSchema,
+  reconciliationDiscrepancyDtoSchema,
+  reconciliationRunListResponseSchema,
+  reconciliationDiscrepancyListResponseSchema,
+  resolveReconciliationDiscrepancySchema,
+  providerChargebackDtoSchema,
+  providerChargebackListResponseSchema,
+  financialAdjustmentResultSchema,
 } from './contracts/phase6.js';
 
 // Phase 7: Trust & safety + admin desks
@@ -674,6 +867,7 @@ export {
 // Guest profile (guest-portal signup onboarding)
 export type { GuestProfileDto, UpsertGuestProfileRequest } from './contracts/guest-profile.js';
 export { guestProfileDtoSchema, upsertGuestProfileSchema } from './contracts/guest-profile.js';
+// Public / discovery (Phase 4 PR1)
 export type {
   HostPublicDto,
   VenuePublicDetailDto,
@@ -690,6 +884,46 @@ export {
   eventPublicDetailDtoSchema,
   discoveryFeedDtoSchema,
 } from './contracts/public.js';
+
+// Phase 8: guest follow graph + notification inbox (session-scoped).
+// NotificationDto/notificationDtoSchema are aliased — the V2 partner-inbox
+// exports below use the same names for a distinct DTO (org-tenant inbox vs
+// guest follow notifications). Every other name here is already distinct
+// (this file pluralizes "notification[s]ListResponse" etc.), so only those
+// two need it.
+
+export type {
+  CreateFollowRequest,
+  EventChangeResponseDto,
+  EventChangeResponseRequest,
+  FollowDto,
+  FollowListResponse,
+  FollowStatusDto,
+  FollowTargetTypeDto,
+  MarkNotificationsReadRequest,
+  MarkReadResultDto,
+  NotificationDto as SocialNotificationDto,
+  NotificationListResponse,
+  UnreadCountDto,
+} from './contracts/social.js';
+export {
+  createFollowSchema,
+  eventChangeResponseDtoSchema,
+  eventChangeResponseRequestSchema,
+  followDtoSchema,
+  followListResponseSchema,
+  followStatusDtoSchema,
+  followTargetParamsSchema,
+  followTargetTypeSchema,
+  listMyFollowsQuerySchema,
+  listNotificationsQuerySchema,
+  markNotificationsReadSchema,
+  markReadResultDtoSchema,
+  notificationDtoSchema as socialNotificationDtoSchema,
+  notificationListResponseSchema,
+  notificationTypeSchema,
+  unreadCountDtoSchema,
+} from './contracts/social.js';
 
 // Notifications (V2 partner inbox)
 export type {
@@ -717,3 +951,24 @@ export {
   notificationDecisionSchema,
   notificationActionRequestSchema,
 } from './contracts/notifications.js';
+
+export type {
+  WaitlistEntryDto,
+  WaitlistQueueResponse,
+  WaitlistOfferResponse,
+} from './contracts/waitlist.js';
+export {
+  waitlistEntryDtoSchema,
+  waitlistQueueResponseSchema,
+  waitlistOfferResponseSchema,
+} from './contracts/waitlist.js';
+
+export {
+  managedTicketSchema,
+  managedTicketListSchema,
+  ticketTransferPreviewSchema,
+} from './contracts/guest-ticket-management.js';
+export type { ManagedTicket, TicketTransferPreview } from './contracts/guest-ticket-management.js';
+
+export { guestRefundReviewRequestSchema, guestRefundReviewDtoSchema } from './contracts/phase6.js';
+export type { GuestRefundReviewDto } from './contracts/phase6.js';

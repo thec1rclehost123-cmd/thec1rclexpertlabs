@@ -2,24 +2,98 @@
 
 import { useEffect, useState } from 'react';
 
+import { isApiClientError } from '@c1rcle/api-client';
+
 import { Button, IconButton } from '@/components/partner-v3';
+import { describeApiError } from '@/lib/api/describe-error';
+import { staffApi } from '@/lib/api/staff-api';
+import { getActiveOrgId } from '@/lib/org/active-org';
+import { useActorRole } from '@/lib/org/use-actor-role';
 
 import styles from './partners.module.css';
+import { roleOptionsFor } from './staff-roles';
 
-import type { PartnerPermission } from '@/data/partner-data-source';
+import type { CreateInvitationRequest } from '@/lib/api/staff-api';
 
-const permissions: readonly PartnerPermission[] = [
-  'Door check-in',
-  'Finance view',
-  'Event editing',
-  'Guest messaging',
-];
+type InviteRole = CreateInvitationRequest['role'];
 
-export function PartnerStaffInviteDialog({ onClose }: { readonly onClose: () => void }) {
-  const [email, setEmail] = useState('');
-  const [selected, setSelected] = useState<PartnerPermission[]>(['Door check-in']);
+// Deliberately loose: one @, something before it, a dotted domain after it.
+// The gateway is the real authority; this only catches obvious typos early.
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validateEmail(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return 'Enter an email address to invite.';
+  if (!EMAIL_PATTERN.test(trimmed)) {
+    return 'Enter a valid email address, like name@example.com.';
+  }
+  return '';
+}
+
+/** Splits a gateway failure into an email-field message and a general notice. */
+function splitInviteError(error: unknown): { emailError: string; notice: string } {
+  const fallback = "We couldn't send the invite. Please try again.";
+  if (isApiClientError(error)) {
+    const fieldErrors = error.fieldErrors ?? {};
+    const emailMessages = fieldErrors['email'] ?? [];
+    const otherDetails = Object.entries(fieldErrors)
+      .filter(([field]) => field !== 'email')
+      .flatMap(([, messages]) => messages);
+    const emailError =
+      emailMessages.length > 0 ? 'Enter a valid email address, like name@example.com.' : '';
+    if (otherDetails.length > 0) {
+      return { emailError, notice: otherDetails.slice(0, 3).join(' ') };
+    }
+    if (emailError) return { emailError, notice: '' };
+    if (error.status === 409) {
+      return { emailError: '', notice: 'This person is already a member or has a pending invite.' };
+    }
+    if (
+      (error.status === 400 || error.status === 422) &&
+      /validation failed/i.test(error.message)
+    ) {
+      return {
+        emailError: '',
+        notice: 'Some details were not accepted. Check the email address and role, then try again.',
+      };
+    }
+    if (error.status === 403) {
+      return { emailError: '', notice: "You don't have permission to invite with this role." };
+    }
+    return { emailError: '', notice: describeApiError(error, fallback) };
+  }
+  return { emailError: '', notice: describeApiError(error, fallback) };
+}
+
+export function PartnerStaffInviteDialog({
+  onClose,
+  onInvited,
+  defaultCapability,
+  organizationId,
+  initialEmail,
+  initialRole,
+}: {
+  readonly onClose: () => void;
+  readonly onInvited?: (() => void) | undefined;
+  readonly defaultCapability?: 'venue' | 'host' | undefined;
+  readonly organizationId?: string | undefined;
+  readonly initialEmail?: string | undefined;
+  readonly initialRole?: InviteRole | undefined;
+}) {
+  const [email, setEmail] = useState(initialEmail ?? '');
+  // Only the roles this person may hand out are offered; the server enforces
+  // the same ladder, this just avoids offering choices it would refuse.
+  const actorRole = useActorRole(organizationId ?? getActiveOrgId());
+  const roleOptions = roleOptionsFor(actorRole);
+  const [chosenRole, setRole] = useState<InviteRole | null>(initialRole ?? null);
+  const role: InviteRole | null =
+    chosenRole !== null && roleOptions.some((option) => option.value === chosenRole)
+      ? chosenRole
+      : (roleOptions[roleOptions.length - 1]?.value ?? null);
   const [confirmed, setConfirmed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState('');
+  const [emailError, setEmailError] = useState('');
 
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
@@ -31,12 +105,58 @@ export function PartnerStaffInviteDialog({ onClose }: { readonly onClose: () => 
     };
   }, [onClose]);
 
-  const togglePermission = (permission: PartnerPermission) => {
-    setSelected((current) =>
-      current.includes(permission)
-        ? current.filter((item) => item !== permission)
-        : [...current, permission],
-    );
+  const canSubmit = email.trim().length > 0 && confirmed && !submitting && role !== null;
+
+  const handleProceed = () => {
+    const trimmedEmail = email.trim();
+    const emailProblem = validateEmail(trimmedEmail);
+    if (emailProblem) {
+      setEmailError(emailProblem);
+      document.getElementById('staff-email')?.focus();
+      return;
+    }
+    if (role === null) {
+      setNotice('Pick a role first.');
+      return;
+    }
+    setSubmitting(true);
+    setNotice('');
+
+    const run = async () => {
+      let orgId = organizationId ?? getActiveOrgId();
+      if (!orgId) {
+        try {
+          const { resolveBrowserOrganizationId } =
+            await import('@/lib/org/resolve-browser-organization');
+          orgId = await resolveBrowserOrganizationId(defaultCapability ?? 'venue');
+        } catch {
+          // ignore error
+        }
+      }
+      if (!orgId) {
+        setSubmitting(false);
+        setNotice('No active organization selected. Select an organization first.');
+        return;
+      }
+
+      try {
+        await staffApi.createInvitation(orgId, {
+          email: trimmedEmail,
+          role,
+          ...(defaultCapability ? { capabilities: [defaultCapability] } : {}),
+        });
+        onInvited?.();
+        onClose();
+      } catch (error: unknown) {
+        setSubmitting(false);
+        const split = splitInviteError(error);
+        setEmailError(split.emailError);
+        setNotice(split.notice);
+        if (split.emailError) document.getElementById('staff-email')?.focus();
+      }
+    };
+
+    void run();
   };
 
   return (
@@ -56,47 +176,72 @@ export function PartnerStaffInviteDialog({ onClose }: { readonly onClose: () => 
         <div className={styles['dialogHeader']}>
           <div>
             <span className={styles['sectionKicker']}>Team access</span>
-            <h2 id="add-staff-title">Add staff</h2>
-            <p>Invite a teammate and set what they can access.</p>
+            <h2 id="add-staff-title">{initialEmail ? 'Add staff again' : 'Add staff'}</h2>
+            <p>
+              {initialEmail
+                ? 'Re-invite this staff member. A new invitation will be sent with fresh temporary credentials.'
+                : "Invite a teammate by email. We'll send them a link to join with the role you pick."}
+            </p>
           </div>
           <IconButton label="Close add staff dialog" onClick={onClose}>
             ×
           </IconButton>
         </div>
-        <label className={styles['fieldLabel']} htmlFor="staff-email">
-          Contact
-          <input
-            id="staff-email"
-            type="email"
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              setNotice('');
-            }}
-            placeholder="teammate@email.com"
-          />
-        </label>
+        <div className={styles['fieldGroup']}>
+          <label className={styles['fieldLabel']} htmlFor="staff-email">
+            Email
+            <input
+              id="staff-email"
+              type="email"
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                setEmailError('');
+                setNotice('');
+              }}
+              onBlur={() => {
+                if (email.trim()) setEmailError(validateEmail(email));
+              }}
+              placeholder="teammate@email.com"
+              autoComplete="email"
+              aria-invalid={emailError ? true : undefined}
+              aria-describedby={emailError ? 'staff-email-error' : undefined}
+            />
+          </label>
+          {emailError ? (
+            <p id="staff-email-error" className={styles['fieldError']} role="alert">
+              {emailError}
+            </p>
+          ) : null}
+        </div>
         <fieldset className={styles['permissionFieldset']}>
-          <legend>Access permissions</legend>
+          <legend>Role</legend>
           <div className={styles['permissionOptions']}>
-            {permissions.map((permission) => (
+            {roleOptions.length === 0 ? (
+              <p className={styles['dialogNotice']}>
+                {actorRole === null
+                  ? 'Checking what you can assign…'
+                  : 'Your role cannot invite team members.'}
+              </p>
+            ) : null}
+            {roleOptions.map((option) => (
               <button
-                key={permission}
+                key={option.value}
                 type="button"
                 className={[
                   styles['permissionToggle'],
-                  selected.includes(permission) ? styles['permissionToggleActive'] : '',
+                  role === option.value ? styles['permissionToggleActive'] : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
-                aria-pressed={selected.includes(permission)}
+                aria-pressed={role === option.value}
                 onClick={() => {
-                  togglePermission(permission);
+                  setRole(option.value);
                   setNotice('');
                 }}
               >
-                <span aria-hidden="true">{selected.includes(permission) ? '✓' : '+'}</span>
-                {permission}
+                <span aria-hidden="true">{role === option.value ? '✓' : '+'}</span>
+                {option.label} · {option.hint}
               </button>
             ))}
           </div>
@@ -110,29 +255,40 @@ export function PartnerStaffInviteDialog({ onClose }: { readonly onClose: () => 
               setNotice('');
             }}
           />{' '}
-          <span>I confirm this person should have the access selected above.</span>
+          <span>
+            I confirm this person should have{' '}
+            {roleOptions.find((o) => o.value === role)?.label ?? 'this'} access
+            {defaultCapability ? ` on this ${defaultCapability} organisation` : ''}.
+          </span>
         </label>
         {notice ? (
           <p className={styles['dialogNotice']} role="status">
             {notice}
           </p>
         ) : null}
-        <Button
-          type="button"
-          variant="primary"
-          disabled={!email || !confirmed}
-          onClick={() => {
-            setNotice('Staff invitations are unavailable in fixture mode. No invitation was sent.');
-          }}
-        >
-          Proceed
+        <Button type="button" variant="primary" disabled={!canSubmit} onClick={handleProceed}>
+          {submitting ? 'Sending…' : 'Send invite'}
         </Button>
       </section>
     </div>
   );
 }
 
-export function AddStaffButton({ buttonClassName }: { readonly buttonClassName?: string }) {
+export function AddStaffButton({
+  buttonClassName,
+  defaultCapability,
+  onInvited,
+  disabled = false,
+  disabledTitle,
+  organizationId,
+}: {
+  readonly buttonClassName?: string;
+  readonly defaultCapability?: 'venue' | 'host' | undefined;
+  readonly onInvited?: (() => void) | undefined;
+  readonly disabled?: boolean;
+  readonly disabledTitle?: string | undefined;
+  readonly organizationId?: string | undefined;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -140,17 +296,22 @@ export function AddStaffButton({ buttonClassName }: { readonly buttonClassName?:
         type="button"
         variant="primary"
         className={buttonClassName}
+        disabled={disabled}
+        {...(disabled && disabledTitle ? { title: disabledTitle } : {})}
         onClick={() => {
           setOpen(true);
         }}
       >
         Add staff
       </Button>
-      {open ? (
+      {open && !disabled ? (
         <PartnerStaffInviteDialog
           onClose={() => {
             setOpen(false);
           }}
+          {...(onInvited ? { onInvited } : {})}
+          {...(defaultCapability ? { defaultCapability } : {})}
+          {...(organizationId ? { organizationId } : {})}
         />
       ) : null}
     </>

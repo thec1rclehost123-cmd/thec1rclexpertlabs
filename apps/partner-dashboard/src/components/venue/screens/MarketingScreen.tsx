@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 
 import { ExportIcon, SearchIcon } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
 
 import {
@@ -38,7 +39,7 @@ export function MarketingScreen({
   const canView =
     auth.grantedPermissions.length === 0 ||
     auth.grantedPermissions.includes('*') ||
-    auth.hasPermission('VIEW_MARKETING');
+    auth.hasPermission('MANAGE_PAGE_CONTENT');
 
   if (!canView) {
     return (
@@ -870,26 +871,32 @@ function CampaignHistory() {
             placeholder="Search campaigns"
           />
         </label>
-        <label>
+        <label htmlFor="venue-marketing-event-filter">
           <span className={styles['srOnly']}>Event</span>
-          <select defaultValue="All events">
-            <option>All events</option>
-            <option>{venueMarketingSource.event.name}</option>
-          </select>
+          <ThemedSelect
+            id="venue-marketing-event-filter"
+            className=""
+            defaultValue="All events"
+            options={[
+              { value: 'All events', label: 'All events' },
+              { value: venueMarketingSource.event.name, label: venueMarketingSource.event.name },
+            ]}
+          />
         </label>
-        <label>
+        <label htmlFor="venue-marketing-channel-filter">
           <span className={styles['srOnly']}>Channel</span>
-          <select
+          <ThemedSelect<string>
+            id="venue-marketing-channel-filter"
+            className=""
             value={channel}
-            onChange={(e) => {
-              setChannel(e.target.value);
+            onChange={(next) => {
+              setChannel(next);
             }}
-          >
-            <option>All channels</option>
-            {CHANNELS.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
+            options={[
+              { value: 'All channels', label: 'All channels' },
+              ...CHANNELS.map((c) => ({ value: c, label: c })),
+            ]}
+          />
         </label>
         <button type="button" disabled title="Export unavailable.">
           <ExportIcon size={18} aria-hidden="true" /> Export

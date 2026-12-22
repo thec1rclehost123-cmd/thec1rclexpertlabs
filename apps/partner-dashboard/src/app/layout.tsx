@@ -1,37 +1,20 @@
-import { Archivo, Bricolage_Grotesque, Hanken_Grotesk } from 'next/font/google';
+import { Inter } from 'next/font/google';
 import { cookies } from 'next/headers';
 
 import { getServerSession } from '@c1rcle/auth/server-session';
 
 import { DashboardAuthProvider } from '@/components/providers/DashboardAuthProvider';
+import { PasswordChangeGuard } from '@/components/providers/PasswordChangeGuard';
 import { SessionProvider } from '@/components/providers/session-provider';
 
+import { eventTitleFontVariables } from './event-title-fonts';
 import './globals.css';
 import '@/styles/partner-v3.css';
 
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 
-const displayFont = Bricolage_Grotesque({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
-  variable: '--font-display',
-  display: 'swap',
-});
-
-const bodyFont = Hanken_Grotesk({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
-  variable: '--font-body',
-  display: 'swap',
-});
-
-const partnerV3Font = Archivo({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800', '900'],
-  variable: '--font-partner-v3',
-  display: 'swap',
-});
+const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--font-inter' });
 
 export const metadata: Metadata = {
   title: {
@@ -57,13 +40,18 @@ export default async function RootLayout({ children }: { readonly children: Reac
   return (
     <html
       lang="en"
-      className={`dark ${displayFont.variable} ${bodyFont.variable} ${partnerV3Font.variable}`}
+      className={`${inter.variable} ${eventTitleFontVariables} dark`}
       data-scroll-behavior="smooth"
       suppressHydrationWarning
     >
-      <body className="antialiased bg-[#0A0A0B] text-white">
+      <body
+        className={`${inter.className} antialiased bg-[#070807] text-white`}
+        suppressHydrationWarning
+      >
         <SessionProvider initialUser={session}>
-          <DashboardAuthProvider>{children}</DashboardAuthProvider>
+          <DashboardAuthProvider>
+            <PasswordChangeGuard>{children}</PasswordChangeGuard>
+          </DashboardAuthProvider>
         </SessionProvider>
       </body>
     </html>

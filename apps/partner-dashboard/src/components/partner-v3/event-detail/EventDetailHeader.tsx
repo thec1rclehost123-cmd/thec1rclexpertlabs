@@ -12,6 +12,7 @@ import {
 
 import { EventPoster } from '@/components/partner-v3/events/EventPoster';
 import { EventStatusBadge } from '@/components/partner-v3/events/EventStatusBadge';
+import { FixtureBadge } from '@/components/partner-v3/FixtureBadge';
 
 import styles from './event-detail.module.css';
 import { EventMetric } from './EventMetric';
@@ -42,14 +43,6 @@ export function EventDetailHeader({
         .join(' ')}
       aria-labelledby="event-detail-title"
     >
-      <div className={styles['detailBackdrop']} aria-hidden="true">
-        <EventPoster
-          className={styles['detailBackdropArtwork']}
-          artwork={data.event.artwork}
-          sizes="100vw"
-        />
-        <span />
-      </div>
       <div className={styles['detailPoster']}>
         <EventPoster
           className={styles['detailPosterArtwork']}
@@ -73,6 +66,7 @@ export function EventDetailHeader({
               </span>
               <EventStatusBadge status={data.event.status} />
             </div>
+            <FixtureBadge dataStatus={data.dataStatus} />
           </div>
           <div className={styles['detailActions']}>
             <Link className={styles['detailActionSecondary']} href={editHref}>

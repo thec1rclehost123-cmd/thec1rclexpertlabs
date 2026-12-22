@@ -15,6 +15,7 @@ import {
   TrendUpIcon,
 } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
 
 import { venueFinanceModel } from '../venue-finance-model';
@@ -138,12 +139,15 @@ export function FinanceScreen() {
                 placeholder="Search events"
               />
             </label>
-            <label>
+            <label htmlFor="venue-finance-date-range">
               <span className={styles['srOnly']}>Date range</span>
               <CalendarIcon size={18} aria-hidden="true" />
-              <select defaultValue="1 Jun – 14 Jul 2025">
-                <option>1 Jun – 14 Jul 2025</option>
-              </select>
+              <ThemedSelect
+                id="venue-finance-date-range"
+                className=""
+                defaultValue="1 Jun – 14 Jul 2025"
+                options={[{ value: '1 Jun – 14 Jul 2025', label: '1 Jun – 14 Jul 2025' }]}
+              />
             </label>
           </div>
         </header>

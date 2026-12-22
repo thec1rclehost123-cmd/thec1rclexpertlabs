@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import {
   assertCsrf,
+  assertPathId,
   assertSameOrigin,
   errorEnvelope,
   forwardToGateway,
@@ -37,6 +38,10 @@ export async function PATCH(req: NextRequest, ctx: RouteParams): Promise<NextRes
   }
 
   const { id } = await ctx.params;
+  const idError = assertPathId(id);
+  if (idError !== null) {
+    return idError;
+  }
   const { cookie, headers: authHeaders } = gatewayAuthInit(req);
   const gatewayResponse = await forwardToGateway(`/api/v2/onboarding/applications/${id}`, {
     method: 'PATCH',
@@ -53,7 +58,10 @@ export async function PATCH(req: NextRequest, ctx: RouteParams): Promise<NextRes
     return passThroughGatewayError(gatewayResponse.status, bodyText);
   }
 
-  const res = NextResponse.json(parseJson(bodyText), { status: 200 });
+  const res = NextResponse.json(parseJson(bodyText), {
+    status: 200,
+    headers: { 'cache-control': 'private, no-store' },
+  });
   rescopeSessionCookies(gatewayResponse, res);
   return res;
 }

@@ -12,6 +12,7 @@ import {
   PartnerTable,
   PartnerTableHeader,
 } from '@/components/partner-shell/PartnerDirectoryUi';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 
 import styles from '../venue/screens/VenuePartners.module.css';
 
@@ -219,16 +220,16 @@ export function HostPartnersScreen({
             />
             <label className={s('cityFilter')}>
               <LocationIcon size={18} aria-hidden="true" />
-              <select
+              <ThemedSelect
+                aria-label="City"
                 value={city}
-                onChange={(e) => {
-                  setCity(e.target.value);
+                onChange={(next) => {
+                  setCity(next);
                 }}
-              >
-                {cities.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
+                options={cities.map((c) => ({ value: c, label: c }))}
+                wrapperClassName="flex-1"
+                className="min-h-[44px] border-0 bg-transparent text-[14px] text-[var(--partner-text)] outline-none"
+              />
             </label>
           </div>
 

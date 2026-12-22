@@ -1,7 +1,7 @@
 .page {
   width: min(980px, 100%);
   margin: 0 auto;
-  padding: 32px 32px 64px;
+  padding: 0 32px 48px;
   color: #f5f5f3;
   font-family: var(--font-partner-v3), sans-serif;
 }
@@ -33,10 +33,10 @@
   gap: 10px;
   margin: 25px 0 34px;
 }
-.filters select {
+.filters :is(select, [data-themed-select]) {
   min-height: 42px;
   min-width: 150px;
-  padding: 0 32px 0 14px;
+  padding: 0 14px;
   border: 1px solid rgb(255 255 255 / 9%);
   border-radius: 11px;
   background: #141414;
@@ -214,13 +214,13 @@
 .xp b {
   font-size: 17px;
 }
-.page select:focus-visible {
+.page :is(select, [data-themed-select]):focus-visible {
   outline: 2px solid #ff8a55;
   outline-offset: 2px;
 }
 @media (max-width: 700px) {
   .page {
-    padding: 24px 16px 46px;
+    padding: 0 16px 46px;
   }
   .podium {
     gap: 7px;
@@ -257,9 +257,11 @@
   .filters {
     margin-bottom: 24px;
   }
-  .filters select {
-    min-width: 0;
+  .filterSelect {
     flex: 1;
+  }
+  .filters :is(select, [data-themed-select]) {
+    min-width: 0;
   }
   .rankedRow {
     grid-template-columns: 22px 40px 1fr auto;

@@ -1,15 +1,14 @@
 import { cookies } from 'next/headers';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { OverviewLoadFailureState } from '@/components/partner-v3/overview/OverviewLoadFailureState';
 import { OverviewScreen } from '@/components/partner-v3/overview/OverviewScreen';
-import { PromoterOverviewScreen } from '@/components/partner-v3/overview/PromoterOverviewScreen';
-import { fixturePartnerDataSource } from '@/data/fixture-partner-data-source';
+import { PromoterOverviewConnected } from '@/components/partner-v3/promoter/PromoterOverviewConnected';
+import { loadPromoterOverview } from '@/lib/events/load-promoter-overview';
 import { getActiveOrgIdFromCookieHeader } from '@/lib/org/active-org-cookie';
-import { OverviewLoadError } from '@/lib/overview/load-overview-data';
+import { loadOverviewData, OverviewLoadError } from '@/lib/overview/load-overview-data';
 import { isStudioRole } from '@/studios/studio-config';
-
-import type { loadOverviewData } from '@/lib/overview/load-overview-data';
 
 export default async function StudioOverviewPage({
   params,
@@ -20,26 +19,30 @@ export default async function StudioOverviewPage({
   if (!isStudioRole(studio)) notFound();
 
   if (studio === 'promoter') {
-    // The promoter overview is a DIFFERENT model (`PromoterOverviewData`): its
-    // headline is link clicks and commission, which the organization-scoped
-    // analytics routes do not model. It stays on the fixture until a promoter
-    // read model exists, rather than being forced into the venue shape.
-    const overview = await fixturePartnerDataSource.getPromoterOverview();
-    return (
-      <PromoterOverviewScreen
-        data={overview}
-        links={{
-          events: '/partner/promoter/events',
-          guests: '/partner/promoter/guests',
-          analytics: '/partner/promoter/analytics',
-          finance: '/partner/promoter/finance',
-        }}
-      />
-    );
+    let data: Awaited<ReturnType<typeof loadPromoterOverview>>;
+    try {
+      data = await loadPromoterOverview();
+    } catch {
+      return (
+        <section className="mx-auto flex min-h-[50vh] max-w-2xl flex-col items-start justify-center px-6 text-white">
+          <p className="text-xs uppercase tracking-[0.2em] text-white/50">Promoter workspace</p>
+          <h1 className="mt-3 text-2xl font-semibold">Performance unavailable</h1>
+          <p className="mt-3 text-sm text-white/65">
+            Current referral or finance data could not be loaded. Retry to check the live backend
+            state.
+          </p>
+          <Link className="mt-5 underline" href="/partner/promoter/overview">
+            Try again
+          </Link>
+        </section>
+      );
+    }
+    return <PromoterOverviewConnected data={data} />;
   }
 
   const isHost = studio === 'host';
   const prefix = `/partner/${studio}`;
+  const organizationId = getActiveOrgIdFromCookieHeader((await cookies()).toString());
 
   // Real reads. The accent is a role tint, nothing more — the gateway decides
   // whether this viewer may read this org's numbers.
@@ -52,10 +55,10 @@ export default async function StudioOverviewPage({
   // `reason` intact and lets each case offer the right next step.
   let overview: Awaited<ReturnType<typeof loadOverviewData>>;
   try {
-    // Temporarily use fixture data so the dashboard isn't empty during local dev
-    overview = isHost
-      ? await fixturePartnerDataSource.getHostOverview()
-      : await fixturePartnerDataSource.getVenueOverview();
+    overview = await loadOverviewData({
+      accent: 'orange',
+      organizationId,
+    });
   } catch (cause) {
     if (cause instanceof OverviewLoadError) {
       return <OverviewLoadFailureState reason={cause.reason} />;
@@ -64,19 +67,17 @@ export default async function StudioOverviewPage({
     throw cause;
   }
 
-  const organizationId = getActiveOrgIdFromCookieHeader((await cookies()).toString());
-
   return (
     <OverviewScreen
       data={overview}
-      accent={isHost ? 'lavender' : 'orange'}
+      accent="orange"
       studio={isHost ? 'host' : 'venue'}
       organizationId={organizationId}
       links={{
         createEvent: `${prefix}/events/create`,
         calendar: `${prefix}/calendar`,
         events: `${prefix}/events`,
-        finance: `${prefix}/finance`,
+        finance: `${prefix}/finance?view=orders`,
         partners: `${prefix}/partners`,
       }}
     />

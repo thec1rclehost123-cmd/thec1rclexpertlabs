@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { forwardToGateway } from '@/lib/bff/auth-proxy';
 
+import { POST as changePassword } from './change-password/route';
+import { POST as forgotPassword } from './forgot-password/route';
 import { POST as login } from './login/route';
 import { POST as logout } from './logout/route';
 import { POST as refresh } from './refresh/route';
@@ -75,6 +77,10 @@ describe('POST /api/auth/signup', () => {
     );
 
     expect(res.status).toBe(201);
+    expect(mockForward).toHaveBeenCalledWith('/api/v2/auth/partner/signup', {
+      method: 'POST',
+      body: { email: 'a@b.com', password: 'password123', displayName: 'A' },
+    });
     await expect(res.json()).resolves.toMatchObject({ accessToken: 'tok_abc' });
     const setCookie = res.headers.get('set-cookie') ?? '';
     expect(setCookie).toContain('partner.c1rcle.csrf=');
@@ -200,6 +206,69 @@ describe('POST /api/auth/refresh', () => {
   });
 });
 
+describe('POST /api/auth/change-password', () => {
+  it('rejects without a CSRF token', async () => {
+    const res = await changePassword(
+      post(
+        '/api/auth/change-password',
+        { origin: APP_ORIGIN },
+        { currentPassword: 'TempPass12345678', newPassword: 'brand-new-password-1' },
+      ),
+    );
+    expect(res.status).toBe(403);
+    expect(mockForward).not.toHaveBeenCalled();
+  });
+
+  it('forwards the rotation with the incoming cookie when the CSRF token matches', async () => {
+    mockForward.mockResolvedValue(
+      gatewayResponse({
+        user: { ...AUTH_BODY.user, mustChangePassword: false },
+        expiresAt: 1_900_000_000_000,
+      }),
+    );
+
+    const res = await changePassword(
+      post(
+        '/api/auth/change-password',
+        {
+          origin: APP_ORIGIN,
+          'x-csrf-token': 'tok',
+          cookie: 'partner.c1rcle.csrf=tok; better-auth.session_token=sess_abc',
+        },
+        { currentPassword: 'TempPass12345678', newPassword: 'brand-new-password-1' },
+      ),
+    );
+
+    expect(res.status).toBe(200);
+    const [calledPath, calledInit] = mockForward.mock.calls[0] ?? [];
+    expect(calledPath).toBe('/api/v2/auth/change-password');
+    expect(calledInit?.cookie ?? '').toContain('better-auth.session_token=sess_abc');
+  });
+
+  it('passes a wrong-current-password 400 through unchanged', async () => {
+    mockForward.mockResolvedValue(
+      gatewayResponse(
+        { code: 'validation', message: 'Current password is incorrect', status: 400 },
+        { status: 400 },
+      ),
+    );
+
+    const res = await changePassword(
+      post(
+        '/api/auth/change-password',
+        {
+          origin: APP_ORIGIN,
+          'x-csrf-token': 'tok',
+          cookie: 'partner.c1rcle.csrf=tok; better-auth.session_token=sess_abc',
+        },
+        { currentPassword: 'wrong-password', newPassword: 'brand-new-password-1' },
+      ),
+    );
+
+    expect(res.status).toBe(400);
+  });
+});
+
 describe('POST /api/auth/logout', () => {
   it('rejects without a CSRF token', async () => {
     const res = await logout(post('/api/auth/logout', { origin: APP_ORIGIN }));
@@ -219,6 +288,23 @@ describe('POST /api/auth/logout', () => {
 
     expect(res.status).toBe(204);
     expect((res.headers.get('set-cookie') ?? '').toLowerCase()).toContain('partner.c1rcle.csrf=;');
+  });
+
+  it('expires the session cookie even when the gateway revoke call fails', async () => {
+    mockForward.mockRejectedValue(new Error('gateway down'));
+
+    const res = await logout(
+      post('/api/auth/logout', {
+        origin: APP_ORIGIN,
+        'x-csrf-token': 'tok',
+        cookie: 'partner.c1rcle.csrf=tok; better-auth.session_token=abc',
+      }),
+    );
+
+    expect(res.status).toBe(204);
+    const cleared = res.cookies.get('better-auth.session_token');
+    expect(cleared?.value).toBe('');
+    expect(res.headers.get('set-cookie') ?? '').toMatch(/better-auth\.session_token=;.*Max-Age=0/i);
   });
 });
 
@@ -245,5 +331,63 @@ describe('GET /api/auth/session', () => {
 
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ user: { id: 'usr_1' } });
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('set-cookie')).toContain('partner.c1rcle.csrf=');
+  });
+
+  it('does not rotate an existing app-scoped CSRF cookie during session hydration', async () => {
+    mockForward.mockResolvedValue(
+      gatewayResponse({ user: AUTH_BODY.user, expiresAt: AUTH_BODY.expiresAt }),
+    );
+
+    const res = await session(
+      new NextRequest(`${APP_ORIGIN}/api/auth/session`, {
+        headers: {
+          origin: APP_ORIGIN,
+          cookie: 'partner.c1rcle.csrf=existing-token',
+        },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('mints the app-scoped CSRF cookie when only the legacy shared cookie exists', async () => {
+    mockForward.mockResolvedValue(
+      gatewayResponse({ user: AUTH_BODY.user, expiresAt: AUTH_BODY.expiresAt }),
+    );
+
+    const res = await session(
+      new NextRequest(`${APP_ORIGIN}/api/auth/session`, {
+        headers: {
+          origin: APP_ORIGIN,
+          cookie: 'c1rcle.csrf=legacy-token; better-auth.session_token=sess_abc',
+        },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie')).toContain('partner.c1rcle.csrf=');
+  });
+});
+
+describe('Partner recovery destination', () => {
+  it('binds the callback origin to this BFF, ignoring caller body destinations', async () => {
+    mockForward.mockResolvedValueOnce(gatewayResponse({ status: true }));
+    const body = { email: 'synthetic@example.invalid', redirectTo: 'https://attacker.example' };
+    const response = await forgotPassword(
+      new NextRequest(`${APP_ORIGIN}/api/auth/forgot-password`, {
+        method: 'POST',
+        headers: { origin: APP_ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(mockForward).toHaveBeenCalledWith('/api/v2/auth/forgot-password', {
+      method: 'POST',
+      body,
+      headers: { origin: APP_ORIGIN },
+    });
   });
 });

@@ -1,11 +1,18 @@
 'use client';
 
+import { useRef } from 'react';
+
+import { PartnerDashboardSkeleton } from '@/components/partner-v3/PartnerDashboardSkeleton';
 import { EmptyState, ErrorState } from '@/components/partner-v3/States';
 import { useVenueCalendar } from '@/lib/calendar/use-venue-calendar';
 import {
   blockVenueDate,
   currentMonthKey,
+  publishVenueAvailability,
+  unblockVenueDate,
+  unpublishVenueAvailability,
   type CreateVenueBlockInput,
+  type PublishVenueAvailabilityInput,
 } from '@/lib/calendar/venue-calendar-repository';
 
 import { VenueCalendarScreen } from './VenueCalendarScreen';
@@ -15,18 +22,26 @@ export function VenueCalendarRoute({
   initialMonth,
   initialDate,
   initialDialog,
+  initialAvailabilityDialog,
 }: {
   readonly organizationId: string | null;
   readonly initialMonth?: string;
   readonly initialDate?: string;
   readonly initialDialog?: boolean;
+  readonly initialAvailabilityDialog?: boolean;
 }) {
+  const unblockIdempotencyKeys = useRef(new Map<string, string>());
+  const unpublishIdempotencyKeys = useRef(new Map<string, string>());
+  const availabilityIdempotencyKeys = useRef(new Map<string, string>());
   const state = useVenueCalendar({
     organizationId,
     anchorMonth: initialMonth ?? currentMonthKey(),
     monthsBefore: 1,
     monthsAfter: 12,
   });
+  // B2: one Idempotency-Key per block intent — reused across retries of the
+  // same block, reset once it succeeds so the next block is a new intent.
+  const blockKeyRef = useRef<string | null>(null);
 
   if (!organizationId) {
     return (
@@ -36,7 +51,9 @@ export function VenueCalendarRoute({
       />
     );
   }
-  if (state.loading) return null;
+  if (state.loading) {
+    return <PartnerDashboardSkeleton label="Loading venue calendar…" />;
+  }
   if (state.error) {
     return (
       <ErrorState title="Calendar unavailable" description={state.error} onRetry={state.retry} />
@@ -58,8 +75,56 @@ export function VenueCalendarRoute({
       initialMonth={initialMonth ?? currentMonthKey()}
       {...(initialDate ? { initialDate } : {})}
       {...(initialDialog ? { initialDialog } : {})}
+      {...(initialAvailabilityDialog ? { initialAvailabilityDialog } : {})}
       onBlockDate={async (input: CreateVenueBlockInput) => {
-        await blockVenueDate({ organizationId, venueId, input });
+        blockKeyRef.current ??= crypto.randomUUID();
+        await blockVenueDate({
+          organizationId,
+          venueId,
+          input,
+          idempotencyKey: blockKeyRef.current,
+        });
+        blockKeyRef.current = null;
+        state.retry();
+      }}
+      onUnblockDate={async (blockId) => {
+        let idempotencyKey = unblockIdempotencyKeys.current.get(blockId);
+        if (!idempotencyKey) {
+          idempotencyKey = crypto.randomUUID();
+          unblockIdempotencyKeys.current.set(blockId, idempotencyKey);
+        }
+        await unblockVenueDate({ organizationId, venueId, blockId, idempotencyKey });
+        state.retry();
+      }}
+      onUnpublishAvailability={async (availabilityId) => {
+        let idempotencyKey = unpublishIdempotencyKeys.current.get(availabilityId);
+        if (!idempotencyKey) {
+          idempotencyKey = crypto.randomUUID();
+          unpublishIdempotencyKeys.current.set(availabilityId, idempotencyKey);
+        }
+        await unpublishVenueAvailability({
+          organizationId,
+          venueId,
+          availabilityId,
+          idempotencyKey,
+        });
+        unpublishIdempotencyKeys.current.delete(availabilityId);
+        state.retry();
+      }}
+      onPublishAvailability={async (input: PublishVenueAvailabilityInput) => {
+        const key = JSON.stringify(input);
+        let idempotencyKey = availabilityIdempotencyKeys.current.get(key);
+        if (!idempotencyKey) {
+          idempotencyKey = crypto.randomUUID();
+          availabilityIdempotencyKeys.current.set(key, idempotencyKey);
+        }
+        await publishVenueAvailability({
+          organizationId,
+          venueId,
+          input,
+          idempotencyKey,
+        });
+        availabilityIdempotencyKeys.current.delete(key);
         state.retry();
       }}
     />

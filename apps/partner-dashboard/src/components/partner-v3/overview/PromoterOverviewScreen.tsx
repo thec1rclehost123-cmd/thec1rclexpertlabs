@@ -2,6 +2,8 @@ import Link from 'next/link';
 
 import { CalendarIcon, SearchIcon } from '@c1rcle/icons';
 
+import { FixtureBadge } from '@/components/partner-v3/FixtureBadge';
+
 import { OverviewTrendCard } from './OverviewTrendCard';
 import styles from './promoter-overview.module.css';
 
@@ -20,6 +22,7 @@ export function PromoterOverviewScreen({
   return (
     <div className={styles['overview']}>
       <h1>Overview</h1>
+      <FixtureBadge dataStatus={data.dataStatus} />
 
       <div className={styles['topGrid']}>
         <OverviewTrendCard
@@ -33,7 +36,6 @@ export function PromoterOverviewScreen({
           initialRange="1M"
           rangePlacement="bottom"
           showMetricSummary={false}
-          axisLabels={['26 Jul', '1 Aug', '7 Aug', '13 Aug', '19 Aug', '25 Aug']}
           chartClassName={styles['promoterChart']}
           className={styles['promoterTrendCard']}
         />
