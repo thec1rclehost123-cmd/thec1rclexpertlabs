@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@c1rcle/icons', () => {
   const Icon = () => <svg aria-hidden="true" />;
   return {
+    CheckIcon: Icon,
+    ChevronDownIcon: Icon,
     CloseIcon: Icon,
     ExportIcon: Icon,
     FilterIcon: Icon,
@@ -38,7 +40,8 @@ describe('VenueEventGuestsScreen', () => {
     const user = userEvent.setup();
     render(<VenueEventGuestsScreen model={model} />);
 
-    await user.selectOptions(screen.getByLabelText('Ticket type'), 'VIP Table');
+    await user.click(screen.getByLabelText('Ticket type'));
+    await user.click(screen.getByRole('option', { name: 'VIP Table' }));
     expect(screen.getByText('Aisha Menon')).toBeInTheDocument();
     expect(screen.queryByText('Arjun Patel')).not.toBeInTheDocument();
 

@@ -123,9 +123,9 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.eventSelect select {
+.eventSelect :is(select, [data-themed-select]) {
   min-height: 38px;
-  padding: 0 28px 0 12px;
+  padding: 0 12px;
   border: 1px solid rgb(255 255 255 / 10%);
   border-radius: 10px;
   outline: 0;
@@ -136,7 +136,7 @@
   letter-spacing: 0;
   text-transform: none;
 }
-.eventSelect select:focus-visible {
+.eventSelect :is(select, [data-themed-select]):focus-visible {
   border-color: var(--door-accent);
   outline: 2px solid var(--door-accent);
   outline-offset: 2px;

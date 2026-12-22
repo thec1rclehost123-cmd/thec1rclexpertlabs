@@ -45,6 +45,7 @@ import { refresh as refreshAuthSession, useSessionStore } from '@c1rcle/auth';
 import { getClientEnv } from '@c1rcle/config';
 import { onboardingProfileSchema } from '@c1rcle/contracts';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { PromoterAgreementPanel } from '@/components/promoter/PromoterAgreementPanel';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
 import { confirmPhoneOtp, getTestingBypassEnabled, sendPhoneOtp } from '@/lib/firebase/phone-auth';
@@ -2466,24 +2467,16 @@ function FormSelect({
       <label htmlFor={selectId} className="input-label">
         {label}
       </label>
-      <div className="relative">
-        <select
-          id={selectId}
-          value={value}
-          onChange={(e) => {
-            onChange(e.target.value);
-          }}
-          disabled={disabled}
-          className={`w-full bg-[var(--surface-secondary)] border rounded-xl px-4 py-3.5 text-[14px] text-[var(--text-primary)] appearance-none cursor-pointer transition-all outline-none hover:border-[var(--border-default)] focus:bg-[var(--surface-base)] focus:border-[var(--accent-primary)] focus:ring-3 focus:ring-[var(--accent-glow)] ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)]'}`}
-        >
-          {options.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-        <ChevronRight className="absolute right-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[var(--text-tertiary)] rotate-90 pointer-events-none" />
-      </div>
+      <ThemedSelect
+        id={selectId}
+        value={value}
+        onChange={(next) => {
+          onChange(next);
+        }}
+        disabled={disabled}
+        options={options}
+        className={`w-full bg-[var(--surface-secondary)] border rounded-xl px-4 py-3.5 text-[14px] text-[var(--text-primary)] cursor-pointer transition-all outline-none hover:border-[var(--border-default)] focus:bg-[var(--surface-base)] focus:border-[var(--accent-primary)] focus:ring-3 focus:ring-[var(--accent-glow)] ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)]'}`}
+      />
       {error && <p className="text-xs text-[var(--state-error)]">{error}</p>}
     </div>
   );
@@ -2774,25 +2767,16 @@ function KycSelectField({
       >
         {label}
       </label>
-      <div className="relative">
-        <select
-          id={selectId}
-          value={value}
-          onChange={(e) => {
-            onChange(e.target.value);
-          }}
-          aria-invalid={error ? true : undefined}
-          className={`w-full h-12 px-4 pr-11 rounded-xl bg-[var(--surface-secondary)] border text-[var(--text-primary)] text-[14px] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 transition-all appearance-none ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent-primary)]/50'}`}
-        >
-          <option value="">Select…</option>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-tertiary)] pointer-events-none" />
-      </div>
+      <ThemedSelect
+        id={selectId}
+        value={value}
+        onChange={(next) => {
+          onChange(next);
+        }}
+        aria-invalid={error ? true : undefined}
+        options={[{ value: '', label: 'Select…' }, ...options]}
+        className={`w-full h-12 px-4 rounded-xl bg-[var(--surface-secondary)] border text-[var(--text-primary)] text-[14px] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 transition-all ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent-primary)]/50'}`}
+      />
       {error && <p className="text-[11px] font-medium text-[var(--state-error)]">{error}</p>}
     </div>
   );

@@ -23,8 +23,8 @@ const block: CalendarBlock = {
   id: 'm3-e2e-nov-30',
   date: day.date,
   reason: 'M3 E2E reversible calendar block test',
-  from: '2026-11-30T19:00:00.000Z',
-  to: '2026-11-30T23:00:00.000Z',
+  from: '19:00',
+  to: '23:00',
 };
 
 describe('CalendarDayDetails unblock action', () => {
@@ -50,7 +50,7 @@ describe('CalendarDayDetails unblock action', () => {
     render(
       <CalendarDayDetails
         day={day}
-        block={block}
+        blocks={[block]}
         accent="orange"
         mode="venue"
         onUnblock={onUnblock}
@@ -61,6 +61,7 @@ describe('CalendarDayDetails unblock action', () => {
     await user.click(button);
     expect(await screen.findByRole('button', { name: 'Unblocking…' })).toBeDisabled();
     expect(onUnblock).toHaveBeenCalledTimes(1);
+    expect(onUnblock).toHaveBeenCalledWith(block.id);
 
     resolveUnblock?.();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unblock date' })).toBeEnabled());
@@ -72,7 +73,7 @@ describe('CalendarDayDetails unblock action', () => {
     render(
       <CalendarDayDetails
         day={day}
-        block={block}
+        blocks={[block]}
         accent="orange"
         mode="venue"
         onUnblock={onUnblock}
@@ -86,8 +87,36 @@ describe('CalendarDayDetails unblock action', () => {
     expect(screen.getByRole('button', { name: 'Unblock date' })).toBeEnabled();
   });
 
+  it('lists every block on the date in 12-hour time and unblocks the chosen one', async () => {
+    const user = userEvent.setup();
+    const onUnblock = vi.fn().mockResolvedValue(undefined);
+    const second: CalendarBlock = {
+      id: 'second-block',
+      date: day.date,
+      reason: 'Private event',
+      from: '19:00',
+      to: '23:00',
+    };
+    render(
+      <CalendarDayDetails
+        day={day}
+        blocks={[{ ...block, reason: 'Other', from: '12:00', to: '20:00' }, second]}
+        accent="orange"
+        mode="venue"
+        onUnblock={onUnblock}
+      />,
+    );
+
+    expect(screen.getByText('Other · 12:00 PM – 8:00 PM')).toBeInTheDocument();
+    expect(screen.getByText('Private event · 7:00 PM – 11:00 PM')).toBeInTheDocument();
+    const buttons = screen.getAllByRole('button', { name: 'Unblock date' });
+    expect(buttons).toHaveLength(2);
+    await user.click(buttons[1]!);
+    expect(onUnblock).toHaveBeenCalledWith('second-block');
+  });
+
   it('keeps the action disabled when no authorized mutation is supplied', () => {
-    render(<CalendarDayDetails day={day} block={block} accent="orange" mode="venue" />);
+    render(<CalendarDayDetails day={day} blocks={[block]} accent="orange" mode="venue" />);
     expect(screen.getByRole('button', { name: 'Unblock date' })).toBeDisabled();
   });
 });

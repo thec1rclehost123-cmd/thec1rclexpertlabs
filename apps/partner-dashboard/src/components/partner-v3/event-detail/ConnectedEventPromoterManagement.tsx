@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, type SyntheticEvent } from 'react';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { formatProductDateTime } from '@/lib/events/event-time';
 import {
   createEventPromoterAssignment,
@@ -292,23 +293,22 @@ export function ConnectedEventPromoterManagement({
             }}
             className="mt-5 grid gap-4 md:grid-cols-2"
           >
-            <label className="grid gap-1 text-sm">
-              Promoter
-              <select
+            <div className="grid gap-1 text-sm">
+              <label htmlFor="event-promoter-invite-promoter">Promoter</label>
+              <ThemedSelect
+                id="event-promoter-invite-promoter"
                 value={promoterId}
-                onChange={(event) => {
-                  setPromoterId(event.target.value);
+                onChange={(next) => {
+                  setPromoterId(next);
                 }}
+                options={connections.map((connection) => ({
+                  value: connection.id,
+                  label: connection.name,
+                }))}
                 className="rounded-lg border border-white/20 bg-neutral-900 p-3"
-                required
-              >
-                {connections.map((connection) => (
-                  <option key={connection.id} value={connection.id}>
-                    {connection.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                aria-required="true"
+              />
+            </div>
             <label className="grid gap-1 text-sm">
               Commission rate (%)
               <input

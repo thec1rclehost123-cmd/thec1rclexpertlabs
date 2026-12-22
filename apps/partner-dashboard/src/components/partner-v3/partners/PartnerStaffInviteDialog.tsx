@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from 'react';
 
+import { isApiClientError } from '@c1rcle/api-client';
+
 import { Button, IconButton } from '@/components/partner-v3';
+import { describeApiError } from '@/lib/api/describe-error';
 import { staffApi } from '@/lib/api/staff-api';
 import { getActiveOrgId } from '@/lib/org/active-org';
 import { useActorRole } from '@/lib/org/use-actor-role';
@@ -14,9 +17,52 @@ import type { CreateInvitationRequest } from '@/lib/api/staff-api';
 
 type InviteRole = CreateInvitationRequest['role'];
 
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
+// Deliberately loose: one @, something before it, a dotted domain after it.
+// The gateway is the real authority; this only catches obvious typos early.
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validateEmail(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return 'Enter an email address to invite.';
+  if (!EMAIL_PATTERN.test(trimmed)) {
+    return 'Enter a valid email address, like name@example.com.';
+  }
+  return '';
+}
+
+/** Splits a gateway failure into an email-field message and a general notice. */
+function splitInviteError(error: unknown): { emailError: string; notice: string } {
+  const fallback = "We couldn't send the invite. Please try again.";
+  if (isApiClientError(error)) {
+    const fieldErrors = error.fieldErrors ?? {};
+    const emailMessages = fieldErrors['email'] ?? [];
+    const otherDetails = Object.entries(fieldErrors)
+      .filter(([field]) => field !== 'email')
+      .flatMap(([, messages]) => messages);
+    const emailError =
+      emailMessages.length > 0 ? 'Enter a valid email address, like name@example.com.' : '';
+    if (otherDetails.length > 0) {
+      return { emailError, notice: otherDetails.slice(0, 3).join(' ') };
+    }
+    if (emailError) return { emailError, notice: '' };
+    if (error.status === 409) {
+      return { emailError: '', notice: 'This person is already a member or has a pending invite.' };
+    }
+    if (
+      (error.status === 400 || error.status === 422) &&
+      /validation failed/i.test(error.message)
+    ) {
+      return {
+        emailError: '',
+        notice: 'Some details were not accepted. Check the email address and role, then try again.',
+      };
+    }
+    if (error.status === 403) {
+      return { emailError: '', notice: "You don't have permission to invite with this role." };
+    }
+    return { emailError: '', notice: describeApiError(error, fallback) };
+  }
+  return { emailError: '', notice: describeApiError(error, fallback) };
 }
 
 export function PartnerStaffInviteDialog({
@@ -47,6 +93,7 @@ export function PartnerStaffInviteDialog({
   const [confirmed, setConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState('');
+  const [emailError, setEmailError] = useState('');
 
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
@@ -62,8 +109,10 @@ export function PartnerStaffInviteDialog({
 
   const handleProceed = () => {
     const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
-      setNotice('Enter an email address to invite.');
+    const emailProblem = validateEmail(trimmedEmail);
+    if (emailProblem) {
+      setEmailError(emailProblem);
+      document.getElementById('staff-email')?.focus();
       return;
     }
     if (role === null) {
@@ -100,7 +149,10 @@ export function PartnerStaffInviteDialog({
         onClose();
       } catch (error: unknown) {
         setSubmitting(false);
-        setNotice(errorMessage(error));
+        const split = splitInviteError(error);
+        setEmailError(split.emailError);
+        setNotice(split.notice);
+        if (split.emailError) document.getElementById('staff-email')?.focus();
       }
     };
 
@@ -135,20 +187,33 @@ export function PartnerStaffInviteDialog({
             ×
           </IconButton>
         </div>
-        <label className={styles['fieldLabel']} htmlFor="staff-email">
-          Email
-          <input
-            id="staff-email"
-            type="email"
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              setNotice('');
-            }}
-            placeholder="teammate@email.com"
-            autoComplete="email"
-          />
-        </label>
+        <div className={styles['fieldGroup']}>
+          <label className={styles['fieldLabel']} htmlFor="staff-email">
+            Email
+            <input
+              id="staff-email"
+              type="email"
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                setEmailError('');
+                setNotice('');
+              }}
+              onBlur={() => {
+                if (email.trim()) setEmailError(validateEmail(email));
+              }}
+              placeholder="teammate@email.com"
+              autoComplete="email"
+              aria-invalid={emailError ? true : undefined}
+              aria-describedby={emailError ? 'staff-email-error' : undefined}
+            />
+          </label>
+          {emailError ? (
+            <p id="staff-email-error" className={styles['fieldError']} role="alert">
+              {emailError}
+            </p>
+          ) : null}
+        </div>
         <fieldset className={styles['permissionFieldset']}>
           <legend>Role</legend>
           <div className={styles['permissionOptions']}>

@@ -17,6 +17,7 @@ import {
   SendIcon,
 } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
 import { getActiveOrgId } from '@/lib/org/active-org';
 import { resolveBrowserOrganizationId } from '@/lib/org/resolve-browser-organization';
@@ -527,19 +528,18 @@ function DiscoverPartners({
             placeholder={`Search ${isHost ? 'hosts' : 'promoters'} by name or city`}
           />
         </label>
-        <label className={styles['cityFilter']}>
+        <label htmlFor="venue-partners-city-filter" className={styles['cityFilter']}>
           <LocationIcon size={18} aria-hidden="true" />
           <span className={styles['srOnly']}>City</span>
-          <select
+          <ThemedSelect<string>
+            id="venue-partners-city-filter"
+            className=""
             value={city}
-            onChange={(event) => {
-              setCity(event.target.value);
+            onChange={(next) => {
+              setCity(next);
             }}
-          >
-            {cities.map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
+            options={cities.map((item) => ({ value: item, label: item }))}
+          />
         </label>
         <label className={styles['filterCheckbox']}>
           <input

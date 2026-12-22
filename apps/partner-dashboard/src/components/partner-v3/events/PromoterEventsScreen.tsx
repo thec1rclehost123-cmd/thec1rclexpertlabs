@@ -15,17 +15,24 @@ import {
 
 import { FixtureBadge } from '@/components/partner-v3/FixtureBadge';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 
 import { EventEmptyState } from './EventEmptyState';
 import { EventPoster } from './EventPoster';
 import styles from './events.module.css';
 
+import type { ThemedSelectOption } from '@/components/partner-v3/ThemedSelect';
 import type { PromoterEventsData } from '@/data/partner-data-source';
 
 type PromoterEventsTab = 'discover' | 'linked' | 'invitations';
 
 const cityOptions = ['all', 'Pune', 'Mumbai'] as const;
 type PromoterCity = (typeof cityOptions)[number];
+
+const citySelectOptions: readonly ThemedSelectOption<PromoterCity>[] = cityOptions.map((value) => ({
+  value,
+  label: value === 'all' ? 'All Cities' : value,
+}));
 
 export function PromoterEventsScreen({
   data,
@@ -149,18 +156,13 @@ export function PromoterEventsScreen({
               />
             </label>
             {data.dataStatus === 'fixture' ? (
-              <select
+              <ThemedSelect<PromoterCity>
                 className={styles['promoterCity']}
                 aria-label="Event city"
                 value={city}
-                onChange={(event) => {
-                  onCityChange(event.target.value as PromoterCity);
-                }}
-              >
-                <option value="all">All Cities</option>
-                <option value="Pune">Pune</option>
-                <option value="Mumbai">Mumbai</option>
-              </select>
+                onChange={onCityChange}
+                options={citySelectOptions}
+              />
             ) : null}
           </div>
 

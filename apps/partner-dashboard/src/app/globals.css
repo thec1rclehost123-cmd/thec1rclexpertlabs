@@ -2238,7 +2238,7 @@ html:not(.dark) .venue-shell .card:hover {
 /* ── Inputs & textareas ── */
 html:not(.dark) .venue-shell input:not([type='checkbox'], [type='radio']),
 html:not(.dark) .venue-shell textarea,
-html:not(.dark) .venue-shell select {
+html:not(.dark) .venue-shell :is(select, [data-themed-select]) {
   background: #fff;
   border-color: #d1d5db;
   color: #111827;
@@ -2246,7 +2246,7 @@ html:not(.dark) .venue-shell select {
 
 html:not(.dark) .venue-shell input:focus,
 html:not(.dark) .venue-shell textarea:focus,
-html:not(.dark) .venue-shell select:focus {
+html:not(.dark) .venue-shell :is(select, [data-themed-select]):focus {
   border-color: #f44a22;
   box-shadow: 0 0 0 3px rgb(244 74 34 / 12%);
 }

@@ -120,9 +120,13 @@ async function continueStep(user: ReturnType<typeof userEvent.setup>) {
 describe('PartnerEventEditor sequential workflow', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   beforeEach(() => {
+    // Fixture dates are mid-2026; pin "today" before them so they are not in the past.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-01T00:00:00+05:30'));
     push.mockReset();
     replace.mockReset();
     posterStoreMocks.save.mockReset().mockResolvedValue(undefined);
@@ -141,7 +145,13 @@ describe('PartnerEventEditor sequential workflow', () => {
     expect(screen.queryByRole('button', { name: 'Publish event' })).not.toBeInTheDocument();
     expect(replace).toHaveBeenCalledWith(expect.stringContaining('step=basics'), { scroll: false });
     await continueStep(user);
-    expect(screen.getByRole('alert')).toHaveTextContent('Add an event name.');
+    expect(screen.getByLabelText('Event name')).toHaveAccessibleDescription('Add an event name.');
+    expect(screen.getByLabelText('Event name')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Event name')).toHaveFocus();
+    expect(screen.getByLabelText('Event description')).toHaveAccessibleDescription(
+      /at least 40 characters/,
+    );
+    expect(screen.queryByText('Finish these items before continuing')).not.toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -410,10 +420,10 @@ describe('PartnerEventEditor sequential workflow', () => {
   it('lets Hosts choose an external venue while keeping the existing venue flow intact', async () => {
     const { user, onSubmit } = await setup('review', true);
     expect(screen.getByText('Choose a venue')).toBeInTheDocument();
-    const venue = screen.getByLabelText('Venue');
+    await user.click(screen.getByLabelText('Venue'));
     expect(screen.getByRole('option', { name: 'Venue not on C1RCLE' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Venue name')).not.toBeInTheDocument();
-    await user.selectOptions(venue, 'external');
+    await user.click(screen.getByRole('option', { name: 'Venue not on C1RCLE' }));
     expect(screen.getByLabelText('Venue name')).toBeInTheDocument();
     expect(screen.getByLabelText('Full venue address')).toBeInTheDocument();
     expect(screen.getByLabelText('Manager name')).toBeInTheDocument();
@@ -428,9 +438,13 @@ describe('PartnerEventEditor sequential workflow', () => {
 
   it('requires a partnered venue and time before Host details', async () => {
     const { user, onSubmit } = await setup('review', true);
-    await user.selectOptions(screen.getByLabelText('Venue'), '');
+    await user.click(screen.getByLabelText('Venue'));
+    await user.click(screen.getByRole('option', { name: 'Select a venue' }));
     await continueStep(user);
-    expect(screen.getByRole('alert')).toHaveTextContent('Choose an available');
+    const venue = screen.getByLabelText('Venue');
+    expect(venue).toHaveAccessibleDescription('Choose a partnered venue.');
+    expect(venue).toHaveAttribute('aria-invalid', 'true');
+    expect(venue).toHaveFocus();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('Event name')).not.toBeInTheDocument();
   });

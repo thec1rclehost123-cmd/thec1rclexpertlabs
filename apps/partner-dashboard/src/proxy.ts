@@ -54,6 +54,14 @@ const GATEWAY_ORIGIN = getClientEnv().NEXT_PUBLIC_API_BASE_URL.replace(/\/$/, ''
 /** Development-mode CSP needs `'unsafe-eval'` for React's dev error stacks. */
 const IS_DEV = getClientEnv().NEXT_PUBLIC_ENVIRONMENT === 'development';
 
+/*
+ * `upgrade-insecure-requests` rewrites every http:// subresource to https://.
+ * A plain-http gateway (local/LAN dev, e.g. http://192.168.1.10:8080) has no
+ * TLS listener, so the upgraded call is blocked by connect-src and would fail
+ * anyway. Only send the directive when the gateway itself is https.
+ */
+const UPGRADE_INSECURE = GATEWAY_ORIGIN.startsWith('https://');
+
 function isAuthGated(pathname: string): boolean {
   return AUTH_GATED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
@@ -73,7 +81,7 @@ function buildContentSecurityPolicy(nonce: string): string {
     form-action 'self';
     frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.net/recaptcha/;
     frame-ancestors 'none';
-    upgrade-insecure-requests;
+    ${UPGRADE_INSECURE ? 'upgrade-insecure-requests;' : ''}
   `;
   return cspHeader.replace(/\s{2,}/g, ' ').trim();
 }

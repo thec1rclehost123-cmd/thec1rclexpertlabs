@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { IPhonePreview } from '@/components/venue/screens/MarketingScreen';
 import styles from '@/components/venue/screens/VenueMarketing.module.css';
 
@@ -11,6 +12,10 @@ import { HostPage, HostStatus, HostTable, HostUnavailable } from './HostStudioUi
 import type { MarketingChannel } from '@/components/venue/venue-marketing-model';
 
 const CHANNELS: readonly MarketingChannel[] = ['WhatsApp', 'SMS', 'Email', 'Push'];
+const CHANNEL_FILTER_OPTIONS = [
+  { value: 'All channels', label: 'All channels' },
+  ...CHANNELS.map((item) => ({ value: item, label: item })),
+];
 
 export function HostMarketingScreen({ initialTab = 'compose' }: { readonly initialTab?: string }) {
   const [tab, setTab] = useState(initialTab === 'history' ? 'history' : 'compose');
@@ -69,9 +74,11 @@ function HostCompose() {
           <div className={styles['recipientsRow']}>
             <label>
               <span className={styles['srOnly']}>Event</span>
-              <select className={styles['selectField']} defaultValue="neon">
-                <option value="neon">Neon Nights: Afrobeats</option>
-              </select>
+              <ThemedSelect
+                className={styles['selectField']}
+                defaultValue="neon"
+                options={[{ value: 'neon', label: 'Neon Nights: Afrobeats' }]}
+              />
             </label>
             <label>
               <span className={styles['srOnly']}>Audience</span>
@@ -202,18 +209,14 @@ function HostCampaignHistory() {
             }}
           />
         </label>
-        <select
+        <ThemedSelect
           aria-label="Channel"
           value={channel}
-          onChange={(event) => {
-            setChannel(event.target.value);
+          onChange={(next) => {
+            setChannel(next);
           }}
-        >
-          <option>All channels</option>
-          {CHANNELS.map((item) => (
-            <option key={item}>{item}</option>
-          ))}
-        </select>
+          options={CHANNEL_FILTER_OPTIONS}
+        />
       </div>
       <HostTable
         columns={['Campaign', 'Channel', 'Sent', 'Result', 'Status']}

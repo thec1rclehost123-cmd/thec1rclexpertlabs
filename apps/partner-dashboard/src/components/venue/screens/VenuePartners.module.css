@@ -243,7 +243,7 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.filterPanel select {
+.filterPanel :is(select, [data-themed-select]) {
   min-height: 42px;
   border: 1px solid var(--partner-border);
   border-radius: var(--dashboard-radius-control);
@@ -256,7 +256,7 @@
   text-transform: none;
   color-scheme: dark;
 }
-.filterPanel select:focus {
+.filterPanel :is(select, [data-themed-select]):focus {
   border-color: rgb(244 74 34 / 70%);
 }
 .filterCheckbox {
@@ -302,7 +302,7 @@
   width: auto;
   min-width: 190px;
 }
-.cityFilter select {
+.cityFilter :is(select, [data-themed-select]) {
   width: 100%;
   border: 0;
   outline: 0;

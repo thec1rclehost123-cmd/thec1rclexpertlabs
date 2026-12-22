@@ -2,12 +2,15 @@
 
 import { useState } from 'react';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+
 import { CopyLinkButton } from './PromoterShareActions';
 
 import type { PromoterEventLinkRow } from './PromoterLinksTable';
 import type { PromoterEvent } from '@/lib/partner/contracts';
 
 const channels = ['Instagram', 'WhatsApp', 'Bio', 'Direct'] as const;
+const channelOptions = channels.map((item) => ({ value: item, label: item }));
 
 export function PromoterLinkBuilder({
   events,
@@ -32,32 +35,26 @@ export function PromoterLinkBuilder({
       <div className="promoter-link-form">
         <label>
           <span>Event</span>
-          <select
+          <ThemedSelect
             value={eventId}
-            onChange={(event) => {
-              setEventId(event.target.value);
+            onChange={(next) => {
+              setEventId(next);
               setSelected(null);
             }}
-          >
-            {events.map((event) => (
-              <option key={event.id} value={event.id}>
-                {event.name}
-              </option>
-            ))}
-          </select>
+            options={events.map((event) => ({ value: event.id, label: event.name }))}
+            className=""
+          />
         </label>
         <label>
           <span>Source</span>
-          <select
+          <ThemedSelect
             value={channel}
-            onChange={(event) => {
-              setChannel(event.target.value as (typeof channels)[number]);
+            onChange={(next) => {
+              setChannel(next);
             }}
-          >
-            {channels.map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
+            options={channelOptions}
+            className=""
+          />
         </label>
         <label>
           <span>

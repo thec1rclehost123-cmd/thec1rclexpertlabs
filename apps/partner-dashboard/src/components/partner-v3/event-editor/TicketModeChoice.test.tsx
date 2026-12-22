@@ -64,9 +64,18 @@ describe('Ticket entry mode', () => {
     await user.click(screen.getByRole('radio', { name: 'Sell tickets' }));
     expect(screen.queryByRole('button', { name: '+ Couple' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '+ Add ticket tier' }));
-    await user.selectOptions(screen.getByLabelText('Ticket template'), 'Couple');
+    await user.click(screen.getByLabelText('Ticket template'));
+    await user.click(screen.getByRole('option', { name: 'Couple' }));
     expect(screen.getByRole('dialog', { name: 'Edit ticket' })).toBeInTheDocument();
     await user.type(screen.getByLabelText('Ticket description'), 'Entry for two');
+    await user.click(screen.getByRole('button', { name: 'Save ticket' }));
+    // A paid tier cannot be saved without a price: the error shows inside the dialog.
+    expect(screen.getByRole('dialog', { name: 'Edit ticket' })).toHaveTextContent(
+      'Set a valid price for Couple.',
+    );
+    const couplePrice = screen.getByLabelText('Couple price');
+    await user.clear(couplePrice);
+    await user.type(couplePrice, '1000');
     await user.click(screen.getByRole('button', { name: 'Save ticket' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     const tiers = JSON.parse(
@@ -79,6 +88,22 @@ describe('Ticket entry mode', () => {
       admissionMode: 'bundle',
       benefits: ['Entry for two'],
     });
+  });
+  it('keeps an invalid ticket in the dialog instead of saving it to the list', async () => {
+    const user = userEvent.setup();
+    render(<Editor />);
+    await user.click(screen.getByRole('radio', { name: 'Sell tickets' }));
+    await user.click(screen.getByRole('button', { name: 'Edit General Entry' }));
+    await user.type(screen.getByLabelText('General Entry price'), '500');
+    await user.clear(screen.getByLabelText('General Entry capacity'));
+    await user.click(screen.getByRole('button', { name: 'Save ticket' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit ticket' });
+    expect(dialog).toHaveTextContent('Set a valid quantity for General Entry.');
+    expect(screen.getByText(/· 50 tickets/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText('General Entry capacity'), '40');
+    await user.click(screen.getByRole('button', { name: 'Save ticket' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText(/· 40 tickets/)).toBeInTheDocument();
   });
   it('cancels edits and preserves the saved price', async () => {
     const user = userEvent.setup();
@@ -103,7 +128,8 @@ describe('Ticket entry mode', () => {
     render(<Editor />);
     await user.click(screen.getByRole('radio', { name: 'Sell tickets' }));
     await user.click(screen.getByRole('button', { name: '+ Add ticket tier' }));
-    await user.selectOptions(screen.getByLabelText('Ticket template'), 'Free Female');
+    await user.click(screen.getByLabelText('Ticket template'));
+    await user.click(screen.getByRole('option', { name: 'Free Female' }));
     expect(screen.getByLabelText('Free Female maximum per order')).toHaveValue(1);
     expect(screen.queryByLabelText('Free Female price')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save ticket' }));

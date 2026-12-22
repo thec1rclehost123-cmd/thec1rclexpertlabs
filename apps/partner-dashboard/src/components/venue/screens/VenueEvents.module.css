@@ -152,7 +152,7 @@
 .viewToggle button:focus-visible,
 .tabs button:focus-visible,
 .pagination button:focus-visible,
-.filterPopover select:focus-visible,
+.filterPopover :is(select, [data-themed-select]):focus-visible,
 .filterActions button:focus-visible,
 .actionCell a:focus-visible,
 .eventIdentity a:focus-visible,
@@ -248,7 +248,7 @@
   font-size: 12px;
 }
 
-.filterPopover select {
+.filterPopover :is(select, [data-themed-select]) {
   width: 100%;
   min-height: 44px;
   appearance: none;

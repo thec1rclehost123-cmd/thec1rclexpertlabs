@@ -16,7 +16,7 @@ import type {
 
 export function CalendarDayDetails({
   day,
-  block,
+  blocks = [],
   accent,
   mode,
   eventHref,
@@ -29,14 +29,15 @@ export function CalendarDayDetails({
   createHref,
 }: {
   readonly day: CalendarDay;
-  readonly block?: CalendarBlock | undefined;
+  /** Every block on this day — a date can carry more than one. */
+  readonly blocks?: readonly CalendarBlock[] | undefined;
   readonly accent: 'orange' | 'lavender';
   readonly mode: 'venue' | 'host';
   readonly eventHref?: ((event: CalendarEvent) => string | undefined) | undefined;
   readonly selectedSlotId?: string | undefined;
   readonly onSlotSelect?: ((slot: AvailabilitySlot) => void) | undefined;
   readonly onRequestSlot?: (() => Promise<void>) | undefined;
-  readonly onUnblock?: (() => Promise<void>) | undefined;
+  readonly onUnblock?: ((blockId: string) => Promise<void>) | undefined;
   readonly onUnpublishAvailability?: ((availabilityId: string) => Promise<void>) | undefined;
   readonly onPublishAvailability?: (() => void) | undefined;
   readonly createHref?: string | undefined;
@@ -69,7 +70,7 @@ export function CalendarDayDetails({
       ) : !host && day.slots.length > 0 ? (
         <VenueAvailabilityDetail day={day} onUnpublishAvailability={onUnpublishAvailability} />
       ) : isBlocked ? (
-        <BlockedDetail block={block} onUnblock={onUnblock} />
+        <BlockedDetail blocks={blocks} onUnblock={onUnblock} />
       ) : host ? (
         day.state === 'available' ? (
           <AvailableDetail
@@ -185,10 +186,43 @@ function EventDetail({
 }
 
 function BlockedDetail({
+  blocks,
+  onUnblock,
+}: {
+  readonly blocks: readonly CalendarBlock[];
+  readonly onUnblock?: ((blockId: string) => Promise<void>) | undefined;
+}) {
+  return (
+    <div className={styles['dayEmpty']}>
+      <span className={styles['emptyIconBlocked']}>
+        <LockedIcon size={22} aria-hidden="true" />
+      </span>
+      <strong>Blocked</strong>
+      {blocks.length === 0 ? (
+        <>
+          <p>This date is unavailable.</p>
+          <button type="button" disabled>
+            Unblock date
+          </button>
+        </>
+      ) : (
+        blocks.map((block) => (
+          <BlockedEntry
+            block={block}
+            onUnblock={onUnblock ? async () => onUnblock(block.id) : undefined}
+            key={block.id}
+          />
+        ))
+      )}
+    </div>
+  );
+}
+
+function BlockedEntry({
   block,
   onUnblock,
 }: {
-  readonly block?: CalendarBlock | undefined;
+  readonly block: CalendarBlock;
   readonly onUnblock?: (() => Promise<void>) | undefined;
 }) {
   const [pending, setPending] = useState(false);
@@ -208,21 +242,13 @@ function BlockedDetail({
   };
 
   return (
-    <div className={styles['dayEmpty']}>
-      <span className={styles['emptyIconBlocked']}>
-        <LockedIcon size={22} aria-hidden="true" />
-      </span>
-      <strong>Blocked</strong>
-      <p>
-        {block
-          ? `${block.reason} · ${formatTime(block.from)} – ${formatTime(block.to)}`
-          : 'This date is unavailable.'}
-      </p>
+    <>
+      <p>{`${block.reason} · ${formatTime(block.from)} – ${formatTime(block.to)}`}</p>
       <button type="button" disabled={!onUnblock || pending} onClick={() => void unblock()}>
         {pending ? 'Unblocking…' : 'Unblock date'}
       </button>
       {failed ? <p role="alert">Unable to unblock this date. Please try again.</p> : null}
-    </div>
+    </>
   );
 }
 

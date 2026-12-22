@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -174,12 +174,13 @@ describe('PartnerSupportScreen', () => {
     expect(deptSelect).toBeInTheDocument();
 
     // Verify department options include all 9 departments
+    await user.click(deptSelect);
     expect(screen.getAllByRole('option').length).toBeGreaterThanOrEqual(9);
 
     // Change department to Payments & Finance
-    fireEvent.change(deptSelect, { target: { value: 'Payments & Finance' } });
+    await user.click(screen.getByRole('option', { name: 'Payments & Finance' }));
     const subSelect = screen.getByLabelText('Issue Category');
-    expect(subSelect).toHaveValue('Subscription Billing');
+    expect(subSelect).toHaveTextContent('Subscription Billing');
 
     // Close modal
     await user.click(screen.getByRole('button', { name: 'Cancel' }));

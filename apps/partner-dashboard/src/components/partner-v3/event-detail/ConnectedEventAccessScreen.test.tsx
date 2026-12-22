@@ -116,7 +116,8 @@ describe('ConnectedEventAccessScreen', () => {
         initialCodes={[]}
       />,
     );
-    fireEvent.change(screen.getByLabelText('Access type'), { target: { value: 'invitation' } });
+    fireEvent.click(screen.getByLabelText('Access type'));
+    fireEvent.click(screen.getByRole('option', { name: 'Named email invitation' }));
     fireEvent.change(screen.getByLabelText('Invitee email'), {
       target: { value: 'named-invite@yopmail.com' },
     });

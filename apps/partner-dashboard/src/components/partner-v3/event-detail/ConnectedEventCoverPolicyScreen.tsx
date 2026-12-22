@@ -11,6 +11,7 @@ import {
 } from '@c1rcle/contracts';
 
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { apiClient } from '@/lib/api/client';
 import { describeApiError } from '@/lib/api/describe-error';
 import { formatProductDateTime, productLocalInputToIsoInstant } from '@/lib/events/event-time';
@@ -253,35 +254,40 @@ export function ConnectedEventCoverPolicyScreen({
                   }}
                 />
               </label>
-              <label className="grid gap-2 text-sm">
-                Alcohol rule
-                <select
+              <div className="grid gap-2 text-sm">
+                <label htmlFor="cover-policy-alcohol-rule">Alcohol rule</label>
+                <ThemedSelect<typeof alcoholRule>
+                  id="cover-policy-alcohol-rule"
                   className={inputClass}
                   value={alcoholRule}
-                  onChange={(e) => {
-                    setAlcoholRule(e.target.value as typeof alcoholRule);
+                  onChange={(next) => {
+                    setAlcoholRule(next);
                   }}
-                >
-                  <option value="exclude_alcohol">Exclude alcohol</option>
-                  <option value="age_restricted">Age restricted</option>
-                  <option value="no_alcohol">No alcohol</option>
-                </select>
-              </label>
-              <label className="grid gap-2 text-sm">
-                Refund policy
-                <select
+                  options={[
+                    { value: 'exclude_alcohol', label: 'Exclude alcohol' },
+                    { value: 'age_restricted', label: 'Age restricted' },
+                    { value: 'no_alcohol', label: 'No alcohol' },
+                  ]}
+                />
+              </div>
+              <div className="grid gap-2 text-sm">
+                <label htmlFor="cover-policy-refund-policy">Refund policy</label>
+                <ThemedSelect<typeof refundPolicy>
+                  id="cover-policy-refund-policy"
                   className={inputClass}
                   value={refundPolicy}
-                  onChange={(e) => {
-                    setRefundPolicy(e.target.value as typeof refundPolicy);
+                  onChange={(next) => {
+                    setRefundPolicy(next);
                   }}
-                >
-                  <option value="unused_full_before_redemption">
-                    Unused cover before redemption
-                  </option>
-                  <option value="saved_policy_review">Review the saved policy</option>
-                </select>
-              </label>
+                  options={[
+                    {
+                      value: 'unused_full_before_redemption',
+                      label: 'Unused cover before redemption',
+                    },
+                    { value: 'saved_policy_review', label: 'Review the saved policy' },
+                  ]}
+                />
+              </div>
               <label className="flex items-center gap-3 text-sm">
                 <input
                   type="checkbox"

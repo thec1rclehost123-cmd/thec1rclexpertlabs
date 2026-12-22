@@ -5,6 +5,8 @@ import { useMemo, useState } from 'react';
 
 import { BackIcon, OrderIcon, RowActionsIcon, SearchIcon } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+
 import styles from '../venue/screens/VenueOrders.module.css';
 
 export interface PartnerOrdersRow {
@@ -91,16 +93,12 @@ export function PartnerOrdersScreen({
             </label>
             <label className={styles['statusFilter']}>
               <span className={styles['srOnly']}>Filter by status</span>
-              <select
+              <ThemedSelect
+                className=""
                 value={status}
-                onChange={(event) => {
-                  setStatus(event.target.value);
-                }}
-              >
-                {statusOptions.map((option) => (
-                  <option key={option}>{option}</option>
-                ))}
-              </select>
+                onChange={setStatus}
+                options={statusOptions.map((option) => ({ value: option, label: option }))}
+              />
             </label>
           </div>
         </header>

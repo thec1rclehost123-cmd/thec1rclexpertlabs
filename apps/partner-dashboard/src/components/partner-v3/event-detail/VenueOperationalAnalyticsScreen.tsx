@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
 
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 
 import styles from './venue-operational-analytics.module.css';
 
@@ -59,16 +60,16 @@ export function VenueOperationalAnalyticsScreen({
             <h1>Analytics</h1>
           </div>
           <form action="/partner/venue/analytics" method="get">
-            <label>
-              <span>Time range</span>
-              <select name="range" defaultValue={range}>
-                {ranges.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className={styles['field']}>
+              <label htmlFor="venue-analytics-range">Time range</label>
+              <ThemedSelect<PartnerAnalyticsRange>
+                id="venue-analytics-range"
+                name="range"
+                defaultValue={range}
+                options={ranges}
+                className=""
+              />
+            </div>
             <button type="submit">Apply</button>
           </form>
         </header>

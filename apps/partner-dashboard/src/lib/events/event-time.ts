@@ -73,6 +73,13 @@ function parseClockTime(value: string): ClockTime | null {
   return { hours, minutes };
 }
 
+/** A stored clock value ("9:00 PM" or "21:00") as the `HH:MM` an `<input type="time">` needs. */
+export function toTimeInputValue(value: string | undefined): string {
+  const clock = value ? parseClockTime(value) : null;
+  if (!clock) return '';
+  return `${String(clock.hours).padStart(2, '0')}:${String(clock.minutes).padStart(2, '0')}`;
+}
+
 function localIndiaInstant(dateMidnight: number, clock: ClockTime): number {
   return (
     dateMidnight +

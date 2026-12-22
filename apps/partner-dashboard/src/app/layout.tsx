@@ -44,7 +44,10 @@ export default async function RootLayout({ children }: { readonly children: Reac
       data-scroll-behavior="smooth"
       suppressHydrationWarning
     >
-      <body className={`${inter.className} antialiased bg-[#070807] text-white`}>
+      <body
+        className={`${inter.className} antialiased bg-[#070807] text-white`}
+        suppressHydrationWarning
+      >
         <SessionProvider initialUser={session}>
           <DashboardAuthProvider>
             <PasswordChangeGuard>{children}</PasswordChangeGuard>

@@ -90,9 +90,14 @@ describe('authoritative Partner lifecycle controls', () => {
     expect(screen.getByText(/new date to be announced/i)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Announce replacement date' }));
     const select = await screen.findByLabelText('Accepted replacement Venue slot');
+    await waitFor(() => {
+      expect(select).toBeEnabled();
+    });
+    fireEvent.click(select);
     await waitFor(() => expect(screen.getByRole('option', { name: /New Venue/ })).toBeVisible());
     expect(screen.queryByRole('option', { name: /Pending Venue/ })).not.toBeInTheDocument();
-    fireEvent.change(select, { target: { value: 'approved' } });
+    fireEvent.click(screen.getByRole('option', { name: /New Venue/ }));
+    expect(select).toHaveTextContent(/New Venue/);
     fireEvent.click(screen.getByRole('button', { name: 'Announce replacement date' }));
     await waitFor(() => {
       expect(mocks.change).toHaveBeenCalledWith(

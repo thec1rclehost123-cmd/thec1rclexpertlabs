@@ -26,6 +26,8 @@ const nextConfig: NextConfig = {
    */
   experimental: {
     optimizePackageImports: ['@c1rcle/ui', '@c1rcle/icons'],
+    /* Keep Next's agent-driven upgrade advisor on security-only updates. */
+    agentUpgrade: 'security',
   },
 
   /* A type error must never reach a deploy. */

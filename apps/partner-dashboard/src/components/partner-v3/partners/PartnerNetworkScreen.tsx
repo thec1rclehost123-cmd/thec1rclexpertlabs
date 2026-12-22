@@ -275,7 +275,14 @@ function StaffList({
       });
   };
   const normalized = search.trim().toLowerCase();
-  const members = filterBySearch(staff, search);
+  const members = normalized
+    ? staff.filter(
+        (member) =>
+          member.name.toLowerCase().includes(normalized) ||
+          (member.email?.toLowerCase().includes(normalized) ?? false) ||
+          member.role.toLowerCase().includes(normalized),
+      )
+    : staff;
   const pendingInvites = invites.filter(
     (invite) =>
       invite.status === 'pending' &&
@@ -416,13 +423,18 @@ function StaffList({
                   <div className={styles['staffDetails']}>
                     {member.email ? (
                       <p className={styles['staffDetailItem']}>
-                        <span className={styles['staffDetailLabel']}>Email</span> {member.email}
+                        <span className={styles['staffDetailLabel']}>Email</span>{' '}
+                        <span className={styles['staffDetailValue']} title={member.email}>
+                          {member.email}
+                        </span>
                       </p>
                     ) : null}
                     {member.joinedAt ? (
                       <p className={styles['staffDetailItem']}>
                         <span className={styles['staffDetailLabel']}>Joined</span>{' '}
-                        {formatJoinedDate(member.joinedAt)}
+                        <span className={styles['staffDetailValue']}>
+                          {formatJoinedDate(member.joinedAt)}
+                        </span>
                       </p>
                     ) : null}
                   </div>
@@ -626,6 +638,8 @@ export function PartnerNetworkScreen({
   revokeAccessError = null,
   onRevokeMemberAccess,
 }: PartnerNetworkScreenProps) {
+  // Staff search filters live as the user types; the GET form still syncs the URL on Enter.
+  const [staffQuery, setStaffQuery] = useState(search);
   const state: QueryState = { segment, subView, search, profileId };
   const partnerSet =
     segment === 'staff' ? null : segment === primarySegment ? data.primary : data.promoters;
@@ -713,7 +727,8 @@ export function PartnerNetworkScreen({
                 <SearchInput
                   className={styles['staffSearchInput']}
                   name="search"
-                  defaultValue={search}
+                  value={staffQuery}
+                  onChange={(event) => { setStaffQuery(event.target.value); }}
                   placeholder="Search staff"
                   aria-label="Search staff"
                 />
@@ -726,10 +741,11 @@ export function PartnerNetworkScreen({
                 disabled={!staffCanManage}
                 disabledTitle="You need staff-management access to invite staff"
               />
-              {search ? (
+              {staffQuery ? (
                 <Link
                   className={styles['clearSearch']}
                   href={hrefFor({ search: '', profileId: undefined })}
+                  onClick={() => { setStaffQuery(''); }}
                 >
                   Clear
                 </Link>
@@ -787,7 +803,7 @@ export function PartnerNetworkScreen({
           <StaffList
             staff={data.staff}
             invites={staffInvites}
-            search={search}
+            search={staffQuery}
             canManage={staffCanManage}
             isAdmin={isAdmin}
             staffError={staffError}

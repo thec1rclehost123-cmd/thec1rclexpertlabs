@@ -1,13 +1,33 @@
 import Image from 'next/image';
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 
 import { EVENT_GENRE_OPTIONS } from '@/lib/events/event-editor-data';
+import { PROMO_CODES_FIELD, promoField } from '@/lib/events/event-promo-codes';
+import { toTimeInputValue } from '@/lib/events/event-time';
+import { fieldErrorId, issueFor, issuesWithPrefix } from '@/lib/events/field-issues';
 import { shouldBypassEventImageOptimizer } from '@/lib/events/image-optimization';
 
-import { canSelectEventDate } from './event-date-selection';
+import { ThemedSelect } from '../ThemedSelect';
+
+import { canSelectEventDate, isPastEventDate, todayInIndia } from './event-date-selection';
 import styles from './event-editor.module.css';
+import {
+  commissionField,
+  EVENT_CALENDAR_FIELD,
+  EVENT_END_TIME_FIELD,
+  EVENT_SLOT_FIELD,
+  EVENT_TIME_FIELD,
+  GLOBAL_COMMISSION_FIELD,
+  phaseField,
+  PROMOTER_COMPENSATION_FIELD,
+  SALARY_AMOUNT_FIELD,
+  TICKET_TIERS_FIELD,
+  ticketField,
+  ticketTierIssues,
+} from './event-step-issues';
 import { EventTimeTimeline } from './EventTimeTimeline';
 
+import type { ThemedSelectOption } from '../ThemedSelect';
 import type {
   CalendarDay,
   CalendarMonth,
@@ -16,9 +36,114 @@ import type {
   EventEditorTicketTier,
   PartnerEventArtwork,
 } from '@/data/partner-data-source';
+import type { FieldIssue } from '@/lib/events/field-issues';
 import type { ChangeEvent, ReactNode } from 'react';
 
 type DraftUpdate = (values: Partial<EventEditorDraft>) => void;
+
+const NO_ISSUES: readonly FieldIssue[] = [];
+
+/** Error text rendered directly under the field it belongs to. */
+export function FieldErrorText({
+  issues,
+  field,
+  prefix = false,
+  id,
+}: {
+  readonly issues: readonly FieldIssue[];
+  readonly field: string;
+  /** Override the element id when the same field's error is shown in two places. */
+  readonly id?: string;
+  /** Show every message for fields starting with `field` (e.g. a whole ticket tier). */
+  readonly prefix?: boolean;
+}) {
+  const messages = prefix
+    ? issuesWithPrefix(issues, field)
+    : [issueFor(issues, field)].filter((message): message is string => Boolean(message));
+  if (!messages.length) return null;
+  return (
+    <span
+      id={id ?? fieldErrorId(field)}
+      className={styles['fieldErrorText']}
+      role="alert"
+      data-field-error=""
+    >
+      {messages.map((message) => (
+        <span key={message} className={styles['fieldErrorLine']}>
+          {message}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+type DraftVisibility = NonNullable<EventEditorDraft['visibilityMode']>;
+type DraftAddressDisclosure = NonNullable<EventEditorDraft['addressDisclosure']>;
+type TierAccessType = NonNullable<EventEditorTicketTier['accessType']>;
+type TierAudience = NonNullable<EventEditorTicketTier['audienceType']>;
+
+const VISIBILITY_OPTIONS: readonly ThemedSelectOption<DraftVisibility>[] = [
+  { value: 'public', label: 'Public · listed in discovery' },
+  { value: 'unlisted', label: 'Unlisted · direct link only' },
+  { value: 'code', label: 'Private · access code required' },
+  { value: 'invited', label: 'Private · named invitation required' },
+];
+
+const ADDRESS_DISCLOSURE_OPTIONS: readonly ThemedSelectOption<DraftAddressDisclosure>[] = [
+  { value: 'public', label: 'Public · visible on event detail' },
+  { value: 'after_grant', label: 'After private event access is granted' },
+  { value: 'hidden', label: 'Keep the full address hidden' },
+];
+
+const TIER_ACCESS_OPTIONS: readonly ThemedSelectOption<
+  NonNullable<EventEditorTicketTier['accessMode']>
+>[] = [
+  { value: 'public', label: 'Public' },
+  { value: 'code', label: 'Code-gated' },
+  { value: 'invited', label: 'Invitation-only' },
+];
+
+const TICKET_ACCESS_TYPES: readonly TierAccessType[] = [
+  'ENTRY',
+  'VIP',
+  'VVIP',
+  'TABLE',
+  'PACKAGE',
+  'RSVP',
+];
+
+const AUDIENCE_OPTIONS: readonly ThemedSelectOption<TierAudience>[] = [
+  { value: 'GENERAL', label: 'General' },
+  { value: 'MALE', label: 'Men' },
+  { value: 'FEMALE', label: 'Women' },
+  { value: 'COUPLE', label: 'Couple' },
+  { value: 'GROUP', label: 'Group' },
+];
+
+const ADMISSION_MODE_OPTIONS: readonly ThemedSelectOption<
+  NonNullable<EventEditorTicketTier['admissionMode']>
+>[] = [
+  { value: 'bundle', label: 'One group pass' },
+  { value: 'per_person', label: 'Separate pass for each attendee' },
+];
+
+const DISCOUNT_TYPE_OPTIONS: readonly ThemedSelectOption<'percent' | 'fixed'>[] = [
+  { value: 'percent', label: 'Percentage (%)' },
+  { value: 'fixed', label: 'Amount (₹)' },
+];
+
+const SALARY_PERIOD_OPTIONS: readonly ThemedSelectOption[] = [
+  { value: 'per_event', label: 'Per event' },
+  { value: 'per_day', label: 'Per day' },
+  { value: 'per_month', label: 'Per month' },
+];
+
+/** Accessibility props that tie a control to its error text. */
+export function invalidFieldProps(issues: readonly FieldIssue[], field: string) {
+  return issueFor(issues, field)
+    ? ({ 'aria-invalid': true, 'aria-describedby': fieldErrorId(field) } as const)
+    : {};
+}
 
 export function EventPosterUploader({
   artwork,
@@ -97,6 +222,28 @@ export function EventPosterUploader({
   );
 }
 
+export interface EventBasicsFieldErrors {
+  readonly name?: string;
+  readonly description?: string;
+}
+
+export const EVENT_DESCRIPTION_MIN_LENGTH = 40;
+
+export function getEventBasicsFieldErrors(
+  draft: Pick<EventEditorDraft, 'name' | 'description'>,
+  requireCopy: boolean,
+): EventBasicsFieldErrors {
+  const descriptionLength = draft.description.trim().length;
+  return {
+    ...(draft.name.trim() ? {} : { name: 'Add an event name.' }),
+    ...(requireCopy && descriptionLength < EVENT_DESCRIPTION_MIN_LENGTH
+      ? {
+          description: `Add at least ${String(EVENT_DESCRIPTION_MIN_LENGTH)} characters of guest-facing event details (${String(descriptionLength)}/${String(EVENT_DESCRIPTION_MIN_LENGTH)}).`,
+        }
+      : {}),
+  };
+}
+
 export function EventBasicDetails({
   draft,
   data,
@@ -108,6 +255,7 @@ export function EventBasicDetails({
   onArtistRemove,
   genrePickerOpen,
   onToggleGenres,
+  fieldErrors = {},
 }: {
   readonly draft: EventEditorDraft;
   readonly data: EventEditorData;
@@ -119,6 +267,7 @@ export function EventBasicDetails({
   readonly onArtistRemove: (name: string) => void;
   readonly genrePickerOpen: boolean;
   readonly onToggleGenres: () => void;
+  readonly fieldErrors?: EventBasicsFieldErrors;
 }) {
   const [artistInput, setArtistInput] = useState('');
   const [customGenre, setCustomGenre] = useState('');
@@ -141,7 +290,11 @@ export function EventBasicDetails({
         The basics
       </div>
       <div className={styles['fieldStack']}>
-        <div className={styles['field']}>
+        <div
+          className={[styles['field'], fieldErrors.name ? styles['fieldError'] : '']
+            .filter(Boolean)
+            .join(' ')}
+        >
           <label htmlFor="event-name">Event name</label>
           <input
             id="event-name"
@@ -149,8 +302,15 @@ export function EventBasicDetails({
             onChange={(event) => {
               update({ name: event.target.value });
             }}
+            aria-invalid={fieldErrors.name ? true : undefined}
+            aria-describedby={fieldErrors.name ? 'event-name-error' : undefined}
             placeholder="e.g. Neon Nights: Afrobeats Edition"
           />
+          {fieldErrors.name ? (
+            <span id="event-name-error" className={styles['fieldErrorText']} role="alert">
+              {fieldErrors.name}
+            </span>
+          ) : null}
         </div>
         <div className={styles['titleFontPicker']} role="group" aria-label="Event title font">
           {(
@@ -188,43 +348,34 @@ export function EventBasicDetails({
         </div>
         <div className={styles['field']}>
           <label htmlFor="event-visibility">Who can find this event?</label>
-          <select
+          <ThemedSelect
             id="event-visibility"
+            className={styles['selectTrigger']}
             value={draft.visibilityMode ?? 'public'}
-            onChange={(event) => {
-              update({
-                visibilityMode: event.target.value as 'public' | 'unlisted' | 'code' | 'invited',
-              });
+            onChange={(visibilityMode) => {
+              update({ visibilityMode });
             }}
-          >
-            <option value="public">Public · listed in discovery</option>
-            <option value="unlisted">Unlisted · direct link only</option>
-            <option value="code">Private · access code required</option>
-            <option value="invited">Private · named invitation required</option>
-          </select>
+            options={VISIBILITY_OPTIONS}
+          />
         </div>
         <div className={styles['field']}>
           <label htmlFor="event-address-disclosure">
             When should guests see the full venue address?
           </label>
-          <select
+          <ThemedSelect
             id="event-address-disclosure"
+            className={styles['selectTrigger']}
             value={
               draft.addressDisclosure ??
               (draft.visibilityMode === 'code' || draft.visibilityMode === 'invited'
                 ? 'hidden'
                 : 'public')
             }
-            onChange={(event) => {
-              update({
-                addressDisclosure: event.target.value as 'public' | 'after_grant' | 'hidden',
-              });
+            onChange={(addressDisclosure) => {
+              update({ addressDisclosure });
             }}
-          >
-            <option value="public">Public · visible on event detail</option>
-            <option value="after_grant">After private event access is granted</option>
-            <option value="hidden">Keep the full address hidden</option>
-          </select>
+            options={ADDRESS_DISCLOSURE_OPTIONS}
+          />
         </div>
         {showSchedule ? (
           <div className={styles['threeColumns']}>
@@ -240,12 +391,12 @@ export function EventBasicDetails({
               </label>
               <input
                 id="event-time"
-                value={draft.time}
+                type="time"
+                value={toTimeInputValue(draft.time)}
                 onChange={(event) => {
                   update({ time: event.target.value });
                 }}
                 disabled={editMode}
-                placeholder="e.g. 9:00 PM"
               />
             </div>
             <div className={styles['field']}>
@@ -254,12 +405,12 @@ export function EventBasicDetails({
               </label>
               <input
                 id="event-end-time"
-                value={draft.endTime ?? ''}
+                type="time"
+                value={toTimeInputValue(draft.endTime)}
                 onChange={(event) => {
                   update({ endTime: event.target.value });
                 }}
                 disabled={editMode}
-                placeholder="e.g. 3:00 AM"
               />
             </div>
           </div>
@@ -390,7 +541,11 @@ export function EventBasicDetails({
           </div>
         </div>
         {showDescription ? (
-          <div className={styles['field']}>
+          <div
+            className={[styles['field'], fieldErrors.description ? styles['fieldError'] : '']
+              .filter(Boolean)
+              .join(' ')}
+          >
             <label htmlFor="event-description">Event description</label>
             <textarea
               id="event-description"
@@ -400,9 +555,24 @@ export function EventBasicDetails({
               onChange={(event) => {
                 update({ description: event.target.value });
               }}
+              aria-invalid={fieldErrors.description ? true : undefined}
+              aria-describedby={fieldErrors.description ? 'event-description-error' : undefined}
               placeholder="Tell guests what to expect at this event."
             />
-            <small>{draft.description.length} / 2,000</small>
+            <div className={styles['fieldMeta']}>
+              {fieldErrors.description ? (
+                <span
+                  id="event-description-error"
+                  className={styles['fieldErrorText']}
+                  role="alert"
+                >
+                  {fieldErrors.description}
+                </span>
+              ) : (
+                <span />
+              )}
+              <small>{draft.description.length} / 2,000</small>
+            </div>
           </div>
         ) : null}
       </div>
@@ -421,7 +591,9 @@ export function EventDateTimeSection({
   onTime,
   onEndTime,
   onSlot,
+  issues = NO_ISSUES,
 }: {
+  readonly issues?: readonly FieldIssue[];
   readonly months: readonly CalendarMonth[];
   readonly selectedDate: string;
   readonly time?: string;
@@ -446,8 +618,17 @@ export function EventDateTimeSection({
     ...Array.from({ length: month.firstDayOffset }, () => null),
     ...month.days,
   ];
-  const monthHasOpenHostSlots = month.days.some((day) =>
-    day.slots.some((slot) => slot.status === 'available'),
+  const today = todayInIndia();
+  const isSelectable = (day: CalendarDay) =>
+    !isPastEventDate(day.date, today) &&
+    canSelectEventDate(
+      day.state,
+      editorRole,
+      day.slots.some((slot) => slot.status === 'available'),
+    );
+  const monthHasOpenHostSlots = month.days.some(
+    (day) =>
+      !isPastEventDate(day.date, today) && day.slots.some((slot) => slot.status === 'available'),
   );
   return (
     <section className={styles['card']} aria-labelledby="date-heading">
@@ -491,38 +672,27 @@ export function EventDateTimeSection({
           <span key={day}>{day}</span>
         ))}
       </div>
-      <div className={styles['calendarGrid']}>
+      <div className={styles['calendarGrid']} id={EVENT_CALENDAR_FIELD}>
         {cells.map((day, index) =>
           day ? (
             <button
               className={[
                 styles['calendarDay'],
                 day.date === selectedDate ? styles['calendarDaySelected'] : '',
-                !canSelectEventDate(
-                  day.state,
-                  editorRole,
-                  day.slots.some((slot) => slot.status === 'available'),
-                )
-                  ? styles['calendarDayBooked']
-                  : '',
+                !isSelectable(day) ? styles['calendarDayBooked'] : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
               key={day.date}
               type="button"
-              disabled={
-                !canSelectEventDate(
-                  day.state,
-                  editorRole,
-                  day.slots.some((slot) => slot.status === 'available'),
-                )
-              }
+              disabled={!isSelectable(day)}
               onClick={() => {
                 onDate(day);
               }}
             >
               {day.day}
-              {day.slots.some((slot) => slot.status === 'available') ? (
+              {!isPastEventDate(day.date, today) &&
+              day.slots.some((slot) => slot.status === 'available') ? (
                 <i className={styles['calendarDot']} />
               ) : day.state === 'confirmed' || day.state === 'pending' ? (
                 <i
@@ -555,6 +725,7 @@ export function EventDateTimeSection({
           Pending
         </span>
       </div>
+      <FieldErrorText issues={issues} field={EVENT_CALENDAR_FIELD} />
       {editorRole === 'host' && !monthHasOpenHostSlots ? (
         <div className={styles['calendarEmpty']} role="status">
           No free time remains this month. Choose another month.
@@ -566,23 +737,27 @@ export function EventDateTimeSection({
             <label htmlFor="event-time">Start time</label>
             <input
               id="event-time"
-              value={time ?? ''}
+              type="time"
+              value={toTimeInputValue(time)}
               onChange={(event) => {
                 onTime(event.target.value);
               }}
-              placeholder="e.g. 9:00 PM"
+              {...invalidFieldProps(issues, EVENT_TIME_FIELD)}
             />
+            <FieldErrorText issues={issues} field={EVENT_TIME_FIELD} />
           </div>
           <div className={styles['field']}>
             <label htmlFor="event-end-time">End time (optional)</label>
             <input
               id="event-end-time"
-              value={endTime ?? ''}
+              type="time"
+              value={toTimeInputValue(endTime)}
               onChange={(event) => {
                 onEndTime(event.target.value);
               }}
-              placeholder="e.g. 1:00 AM"
+              {...invalidFieldProps(issues, EVENT_END_TIME_FIELD)}
             />
+            <FieldErrorText issues={issues} field={EVENT_END_TIME_FIELD} />
           </div>
         </div>
       ) : null}
@@ -605,6 +780,12 @@ export function EventDateTimeSection({
           }}
         />
       ) : null}
+      {editorRole === 'host' ? (
+        <>
+          <FieldErrorText issues={issues} field={EVENT_SLOT_FIELD} />
+          <FieldErrorText issues={issues} field={EVENT_TIME_FIELD} />
+        </>
+      ) : null}
     </section>
   );
 }
@@ -612,7 +793,9 @@ export function EventDateTimeSection({
 export function TicketTierEditor({
   tiers,
   onChange,
+  issues = NO_ISSUES,
 }: {
+  readonly issues?: readonly FieldIssue[];
   readonly tiers: readonly EventEditorTicketTier[];
   readonly onChange: (tiers: readonly EventEditorTicketTier[]) => void;
 }) {
@@ -676,7 +859,26 @@ export function TicketTierEditor({
   const updateTier = (id: string, values: Partial<EventEditorTicketTier>) => {
     setEditingTier((current) => (current?.id === id ? { ...current, ...values } : current));
   };
-  if (!ticketMode) return <section className={styles['card']}>{modeChoice}</section>;
+  // Once the step has been submitted with errors, check the ticket being edited live.
+  const editingIndex = editingTier ? tiers.findIndex((tier) => tier.id === editingTier.id) : -1;
+  // Errors show in the dialog once Save ticket was pressed (or the step was submitted).
+  const [saveAttempted, setSaveAttempted] = useState(false);
+  const editingTierIssues = editingTier
+    ? ticketTierIssues(editingTier, editingIndex < 0 ? tiers.length : editingIndex)
+    : NO_ISSUES;
+  const dialogIssues = saveAttempted || issues.length ? editingTierIssues : NO_ISSUES;
+  const closeDialog = () => {
+    setEditingTier(null);
+    setBenefitInputs({});
+    setSaveAttempted(false);
+  };
+  if (!ticketMode)
+    return (
+      <section className={styles['card']}>
+        {modeChoice}
+        <FieldErrorText issues={issues} field={TICKET_TIERS_FIELD} />
+      </section>
+    );
   return (
     <section className={styles['card']} aria-labelledby="tickets-heading">
       {modeChoice}
@@ -690,50 +892,54 @@ export function TicketTierEditor({
       </div>
       <div className={styles['compactTierList']}>
         {tiers.map((tier) => (
-          <div className={styles['compactTierRow']} key={tier.id}>
-            <div>
-              <strong>{tier.name}</strong>
-              <span>
-                {tier.accessType === 'RSVP' ? 'Free RSVP' : formatMoney(tier.price)} ·{' '}
-                {tier.quantity} {tier.admissionMode === 'per_person' ? 'attendees' : 'tickets'}
-              </span>
-            </div>
-            <div className={styles['tierActions']}>
-              <button
-                type="button"
-                className={styles['tierEdit']}
-                aria-label={`Edit ${tier.name}`}
-                onClick={() => {
-                  setEditingTier({ ...tier });
-                }}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="20"
-                  height="20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  aria-hidden="true"
+          <Fragment key={tier.id}>
+            <div className={styles['compactTierRow']}>
+              <div>
+                <strong>{tier.name}</strong>
+                <span>
+                  {tier.accessType === 'RSVP' ? 'Free RSVP' : formatMoney(tier.price)} ·{' '}
+                  {tier.quantity} {tier.admissionMode === 'per_person' ? 'attendees' : 'tickets'}
+                </span>
+              </div>
+              <div className={styles['tierActions']}>
+                <button
+                  type="button"
+                  className={styles['tierEdit']}
+                  aria-label={`Edit ${tier.name}`}
+                  onClick={() => {
+                    setEditingTier({ ...tier });
+                  }}
                 >
-                  <path d="m16 3 5 5L8 21H3v-5L16 3Z" />
-                  <path d="m13 6 5 5" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                className={styles['tierEdit']}
-                aria-label={`Remove ${tier.name}`}
-                onClick={() => {
-                  onChange(tiers.filter((item) => item.id !== tier.id));
-                }}
-              >
-                ×
-              </button>
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="20"
+                    height="20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    aria-hidden="true"
+                  >
+                    <path d="m16 3 5 5L8 21H3v-5L16 3Z" />
+                    <path d="m13 6 5 5" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={styles['tierEdit']}
+                  aria-label={`Remove ${tier.name}`}
+                  onClick={() => {
+                    onChange(tiers.filter((item) => item.id !== tier.id));
+                  }}
+                >
+                  ×
+                </button>
+              </div>
             </div>
-          </div>
+            <FieldErrorText issues={issues} field={ticketField(tier.id)} prefix />
+          </Fragment>
         ))}
       </div>
+      <FieldErrorText issues={issues} field={TICKET_TIERS_FIELD} />
       {editingTier ? (
         <dialog
           className={styles['tierDialog']}
@@ -742,8 +948,7 @@ export function TicketTierEditor({
             if (node && !node.open) node.showModal();
           }}
           onCancel={() => {
-            setEditingTier(null);
-            setBenefitInputs({});
+            closeDialog();
           }}
         >
           <div className={styles['tierDialogHeader']}>
@@ -752,8 +957,7 @@ export function TicketTierEditor({
               type="button"
               aria-label="Close ticket editor"
               onClick={() => {
-                setEditingTier(null);
-                setBenefitInputs({});
+                closeDialog();
               }}
             >
               ×
@@ -762,11 +966,17 @@ export function TicketTierEditor({
           <div className={styles['ticketList']}>
             {[editingTier].map((tier) => (
               <div key={tier.id}>
+                <FieldErrorText
+                  issues={dialogIssues}
+                  field={ticketField(tier.id)}
+                  id={`${fieldErrorId(ticketField(tier.id))}-dialog`}
+                />
                 <div className={styles['ticketRow']}>
                   <label className={styles['tierFieldLabel']}>
                     <span>Ticket template</span>
-                    <select
+                    <ThemedSelect
                       aria-label="Ticket template"
+                      className={styles['selectTrigger']}
                       value={
                         [
                           'General Entry',
@@ -779,8 +989,7 @@ export function TicketTierEditor({
                           ? tier.name
                           : 'Custom'
                       }
-                      onChange={(event) => {
-                        const name = event.target.value;
+                      onChange={(name) => {
                         if (name === 'Custom') {
                           updateTier(tier.id, { name: 'Custom ticket' });
                           return;
@@ -811,16 +1020,11 @@ export function TicketTierEditor({
                             : { commissionEligible: true }),
                         });
                       }}
-                    >
-                      {(ticketMode === 'rsvp'
+                      options={(ticketMode === 'rsvp'
                         ? ['Free RSVP', 'Free Female', 'Custom']
                         : ['General Entry', 'Male Stag', 'Free Female', 'Couple', 'VIP', 'Custom']
-                      ).map((name) => (
-                        <option key={name} value={name}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
+                      ).map((name) => ({ value: name, label: name }))}
+                    />
                     {tier.name === 'Couple' ? (
                       <span className={styles['muted']}>
                         Each Couple ticket admits 2 guests. Capacity counts Couple tickets, not
@@ -833,18 +1037,21 @@ export function TicketTierEditor({
                     <span>Ticket name</span>
                     <input
                       aria-label={`${tier.name} type of ticket`}
+                      {...invalidFieldProps(dialogIssues, ticketField(tier.id, 'name'))}
                       value={tier.name}
                       onChange={(event) => {
                         updateTier(tier.id, { name: event.target.value });
                       }}
                       placeholder="Type or select name"
                     />
+                    <FieldErrorText issues={dialogIssues} field={ticketField(tier.id, 'name')} />
                   </label>
                   {tier.accessType !== 'RSVP' ? (
                     <label className={styles['tierFieldLabel']}>
                       <span>Price (₹)</span>
                       <input
                         aria-label={`${tier.name} price`}
+                        {...invalidFieldProps(dialogIssues, ticketField(tier.id, 'price'))}
                         type="number"
                         min="0.01"
                         step="0.01"
@@ -854,6 +1061,7 @@ export function TicketTierEditor({
                         }}
                         placeholder="Price"
                       />
+                      <FieldErrorText issues={dialogIssues} field={ticketField(tier.id, 'price')} />
                     </label>
                   ) : (
                     <div className={styles['tierFieldLabel']}>Free RSVP</div>
@@ -864,6 +1072,7 @@ export function TicketTierEditor({
                     </span>
                     <input
                       aria-label={`${tier.name} capacity`}
+                      {...invalidFieldProps(dialogIssues, ticketField(tier.id, 'quantity'))}
                       type="number"
                       min="1"
                       step="1"
@@ -873,11 +1082,16 @@ export function TicketTierEditor({
                       }}
                       placeholder="Capacity"
                     />
+                    <FieldErrorText
+                      issues={dialogIssues}
+                      field={ticketField(tier.id, 'quantity')}
+                    />
                   </label>
                   <label className={styles['tierFieldLabel']}>
                     <span>Maximum per order</span>
                     <input
                       aria-label={`${tier.name} maximum per order`}
+                      {...invalidFieldProps(dialogIssues, ticketField(tier.id, 'max'))}
                       type="number"
                       min="1"
                       max={tier.accessType === 'RSVP' ? '1' : '10'}
@@ -888,6 +1102,7 @@ export function TicketTierEditor({
                         updateTier(tier.id, { maxPerOrder: numberValue(event.target.value) });
                       }}
                     />
+                    <FieldErrorText issues={dialogIssues} field={ticketField(tier.id, 'max')} />
                     <span className={styles['muted']}>
                       {tier.accessType === 'RSVP'
                         ? 'Free RSVPs are limited to one per order.'
@@ -914,7 +1129,16 @@ export function TicketTierEditor({
                     }}
                   />
                 </label>
-                <details className={styles['tierExtraSettings']}>
+                <details
+                  className={styles['tierExtraSettings']}
+                  open={
+                    dialogIssues.some(
+                      (issue) =>
+                        issue.field.startsWith(`${ticketField(tier.id)}-phase-`) ||
+                        issue.field === ticketField(tier.id, 'access'),
+                    ) || undefined
+                  }
+                >
                   <summary>Entry & pricing options</summary>
                   <div>
                     <div className={styles['ticketOptions']}>
@@ -942,32 +1166,26 @@ export function TicketTierEditor({
                       {tier.accessType !== 'RSVP' ? (
                         <label>
                           Tier access
-                          <select
+                          <ThemedSelect
                             aria-label="Tier access"
+                            className={styles['selectTrigger']}
                             value={tier.accessMode ?? 'public'}
-                            onChange={(event) => {
-                              updateTier(tier.id, {
-                                accessMode: event.target.value as NonNullable<
-                                  EventEditorTicketTier['accessMode']
-                                >,
-                              });
+                            onChange={(accessMode) => {
+                              updateTier(tier.id, { accessMode });
                             }}
-                          >
-                            <option value="public">Public</option>
-                            <option value="code">Code-gated</option>
-                            <option value="invited">Invitation-only</option>
-                          </select>
+                            options={TIER_ACCESS_OPTIONS}
+                          />
                         </label>
                       ) : null}
                       <label>
                         Ticket type / access
-                        <select
+                        <ThemedSelect
                           aria-label="Ticket type / access"
+                          className={styles['selectTrigger']}
+                          {...invalidFieldProps(dialogIssues, ticketField(tier.id, 'access'))}
                           disabled={ticketMode === 'rsvp'}
                           value={tier.accessType ?? 'ENTRY'}
-                          onChange={(event) => {
-                            const accessType = event.target
-                              .value as EventEditorTicketTier['accessType'];
+                          onChange={(accessType) => {
                             updateTier(
                               tier.id,
                               accessType === 'RSVP'
@@ -989,44 +1207,32 @@ export function TicketTierEditor({
                                   },
                             );
                           }}
-                        >
-                          {(ticketMode === 'rsvp'
-                            ? ['RSVP']
-                            : ['ENTRY', 'VIP', 'VVIP', 'TABLE', 'PACKAGE', 'RSVP']
-                          ).map((value) => (
-                            <option key={value} value={value}>
-                              {value}
-                            </option>
-                          ))}
-                        </select>
+                          options={(ticketMode === 'rsvp'
+                            ? TICKET_ACCESS_TYPES.filter((value) => value === 'RSVP')
+                            : TICKET_ACCESS_TYPES
+                          ).map((value) => ({ value, label: value }))}
+                        />
+                        <FieldErrorText
+                          issues={dialogIssues}
+                          field={ticketField(tier.id, 'access')}
+                        />
                       </label>
                       <label>
                         Audience
-                        <select
+                        <ThemedSelect
                           aria-label="Audience"
+                          className={styles['selectTrigger']}
                           value={tier.audienceType ?? 'GENERAL'}
-                          onChange={(event) => {
+                          onChange={(audienceType) => {
                             updateTier(tier.id, {
-                              audienceType: event.target
-                                .value as EventEditorTicketTier['audienceType'],
-                              ...(event.target.value === 'COUPLE'
+                              audienceType,
+                              ...(audienceType === 'COUPLE'
                                 ? { guestCount: 2, admissionMode: 'bundle' as const }
                                 : {}),
                             });
                           }}
-                        >
-                          {[
-                            ['GENERAL', 'General'],
-                            ['MALE', 'Men'],
-                            ['FEMALE', 'Women'],
-                            ['COUPLE', 'Couple'],
-                            ['GROUP', 'Group'],
-                          ].map(([value, label]) => (
-                            <option key={value} value={value}>
-                              {label}
-                            </option>
-                          ))}
-                        </select>
+                          options={AUDIENCE_OPTIONS}
+                        />
                         <span className="text-xs text-white/50">
                           Guests confirm eligibility at checkout; the Venue may verify it at entry.
                         </span>
@@ -1053,19 +1259,15 @@ export function TicketTierEditor({
                       (tier.guestCount ?? 1) > 1 ? (
                         <label>
                           Admission issuance
-                          <select
+                          <ThemedSelect
                             aria-label="Admission issuance"
+                            className={styles['selectTrigger']}
                             value={tier.admissionMode ?? 'bundle'}
-                            onChange={(event) => {
-                              updateTier(tier.id, {
-                                admissionMode: event.target
-                                  .value as EventEditorTicketTier['admissionMode'],
-                              });
+                            onChange={(admissionMode) => {
+                              updateTier(tier.id, { admissionMode });
                             }}
-                          >
-                            <option value="bundle">One group pass</option>
-                            <option value="per_person">Separate pass for each attendee</option>
-                          </select>
+                            options={ADMISSION_MODE_OPTIONS}
+                          />
                         </label>
                       ) : null}
                       {tier.accessType !== 'RSVP' ? (
@@ -1190,6 +1392,10 @@ export function TicketTierEditor({
                                   <input
                                     id={`phase-name-${phase.id}`}
                                     aria-label={`${phase.name} phase name`}
+                                    {...invalidFieldProps(
+                                      dialogIssues,
+                                      phaseField(tier.id, phase.id, 'name'),
+                                    )}
                                     value={phase.name}
                                     onChange={(event) => {
                                       updateTier(tier.id, {
@@ -1200,6 +1406,10 @@ export function TicketTierEditor({
                                         ),
                                       });
                                     }}
+                                  />
+                                  <FieldErrorText
+                                    issues={dialogIssues}
+                                    field={phaseField(tier.id, phase.id, 'name')}
                                   />
                                 </div>
                                 <div className={styles['phaseField']}>
@@ -1239,6 +1449,10 @@ export function TicketTierEditor({
                                   <input
                                     id={`phase-start-${phase.id}`}
                                     aria-label={`${phase.name} phase start date`}
+                                    {...invalidFieldProps(
+                                      dialogIssues,
+                                      phaseField(tier.id, phase.id, 'dates'),
+                                    )}
                                     placeholder="DD-MM"
                                     inputMode="numeric"
                                     maxLength={5}
@@ -1264,6 +1478,10 @@ export function TicketTierEditor({
                                   <input
                                     id={`phase-end-${phase.id}`}
                                     aria-label={`${phase.name} phase end date`}
+                                    {...invalidFieldProps(
+                                      dialogIssues,
+                                      phaseField(tier.id, phase.id, 'dates'),
+                                    )}
                                     placeholder="DD-MM"
                                     inputMode="numeric"
                                     maxLength={5}
@@ -1277,6 +1495,10 @@ export function TicketTierEditor({
                                         ),
                                       });
                                     }}
+                                  />
+                                  <FieldErrorText
+                                    issues={dialogIssues}
+                                    field={phaseField(tier.id, phase.id, 'dates')}
                                   />
                                 </div>
                                 <button
@@ -1348,8 +1570,7 @@ export function TicketTierEditor({
                 className={styles['tierDelete']}
                 onClick={() => {
                   onChange(tiers.filter((tier) => tier.id !== editingTier.id));
-                  setEditingTier(null);
-                  setBenefitInputs({});
+                  closeDialog();
                 }}
               >
                 Remove ticket
@@ -1359,8 +1580,7 @@ export function TicketTierEditor({
               type="button"
               className={styles['outlineButton']}
               onClick={() => {
-                setEditingTier(null);
-                setBenefitInputs({});
+                closeDialog();
               }}
             >
               Cancel
@@ -1369,13 +1589,16 @@ export function TicketTierEditor({
               type="button"
               className={styles['primaryButton']}
               onClick={() => {
+                if (editingTierIssues.length) {
+                  setSaveAttempted(true);
+                  return;
+                }
                 onChange(
                   tiers.some((tier) => tier.id === editingTier.id)
                     ? tiers.map((tier) => (tier.id === editingTier.id ? editingTier : tier))
                     : [...tiers, editingTier],
                 );
-                setEditingTier(null);
-                setBenefitInputs({});
+                closeDialog();
               }}
             >
               Save ticket
@@ -1400,10 +1623,12 @@ export function EventAdvancedSettings({
   draft,
   update,
   role = 'venue',
+  issues = NO_ISSUES,
 }: {
   readonly draft: EventEditorDraft;
   readonly update: DraftUpdate;
   readonly role?: 'venue' | 'host' | 'promoter';
+  readonly issues?: readonly FieldIssue[];
 }) {
   const promos =
     draft.promoCodeSettings ??
@@ -1454,6 +1679,7 @@ export function EventAdvancedSettings({
           + Add promo code
         </button>
       </div>
+      <FieldErrorText issues={issues} field={PROMO_CODES_FIELD} />
       {promos.map((promo, index) => {
         const change = (values: Partial<typeof promo>) => {
           setPromos(promos.map((item) => (item.id === promo.id ? { ...item, ...values } : item)));
@@ -1478,6 +1704,7 @@ export function EventAdvancedSettings({
                 Code
                 <input
                   aria-label={`Promo code ${String(index + 1)}`}
+                  {...invalidFieldProps(issues, promoField(promo.id, 'code'))}
                   maxLength={40}
                   value={promo.code}
                   onChange={(event) => {
@@ -1485,19 +1712,19 @@ export function EventAdvancedSettings({
                   }}
                   placeholder="e.g. EARLY10"
                 />
+                <FieldErrorText issues={issues} field={promoField(promo.id, 'code')} />
               </label>
               <label>
                 Discount type
-                <select
+                <ThemedSelect
                   value={promo.discountType}
                   aria-label={`Promo ${String(index + 1)} discount type`}
-                  onChange={(event) => {
-                    change({ discountType: event.target.value as 'percent' | 'fixed' });
+                  className={styles['selectTrigger']}
+                  onChange={(discountType) => {
+                    change({ discountType });
                   }}
-                >
-                  <option value="percent">Percentage (%)</option>
-                  <option value="fixed">Amount (₹)</option>
-                </select>
+                  options={DISCOUNT_TYPE_OPTIONS}
+                />
               </label>
               <label>
                 Discount {promo.discountType === 'percent' ? '(%)' : '(₹)'}
@@ -1507,11 +1734,13 @@ export function EventAdvancedSettings({
                   max={promo.discountType === 'percent' ? 100 : undefined}
                   step={promo.discountType === 'percent' ? 1 : '0.01'}
                   aria-label={`Promo ${String(index + 1)} discount`}
+                  {...invalidFieldProps(issues, promoField(promo.id, 'discount'))}
                   value={promo.discountValue || ''}
                   onChange={(event) => {
                     change({ discountValue: Number(event.target.value) });
                   }}
                 />
+                <FieldErrorText issues={issues} field={promoField(promo.id, 'discount')} />
               </label>
               <label>
                 Quantity
@@ -1520,6 +1749,7 @@ export function EventAdvancedSettings({
                   min="1"
                   step="1"
                   aria-label={`Promo ${String(index + 1)} quantity`}
+                  {...invalidFieldProps(issues, promoField(promo.id, 'quantity'))}
                   placeholder="Unlimited"
                   value={promo.quantity ?? ''}
                   onChange={(event) => {
@@ -1528,6 +1758,7 @@ export function EventAdvancedSettings({
                     });
                   }}
                 />
+                <FieldErrorText issues={issues} field={promoField(promo.id, 'quantity')} />
               </label>
               <label>
                 Promo ends (IST)
@@ -1535,6 +1766,7 @@ export function EventAdvancedSettings({
                   <input
                     type="datetime-local"
                     aria-label={`Promo ${String(index + 1)} ends`}
+                    {...invalidFieldProps(issues, promoField(promo.id, 'ends'))}
                     value={promo.endsAt}
                     onChange={(event) => {
                       change({ endsAt: event.target.value });
@@ -1559,6 +1791,7 @@ export function EventAdvancedSettings({
                     </svg>
                   </button>
                 </span>
+                <FieldErrorText issues={issues} field={promoField(promo.id, 'ends')} />
               </label>
             </div>
           </div>
@@ -1572,10 +1805,12 @@ export function EventPromoterSelector({
   data,
   draft,
   update,
+  issues = NO_ISSUES,
 }: {
   readonly data: EventEditorData;
   readonly draft: EventEditorDraft;
   readonly update: DraftUpdate;
+  readonly issues?: readonly FieldIssue[];
 }) {
   const [customPicker, setCustomPicker] = useState(false);
   const [pickerIds, setPickerIds] = useState<string[] | null>(null);
@@ -1665,6 +1900,7 @@ export function EventPromoterSelector({
     <div className={styles['formColumn']}>
       <section className={styles['card']}>
         <div className={styles['cardTitle']}>Promoters on this event</div>
+        <FieldErrorText issues={issues} field={PROMOTER_COMPENSATION_FIELD} />
         <button
           type="button"
           className={styles['outlineButton']}
@@ -1826,6 +2062,7 @@ export function EventPromoterSelector({
                 <div className={styles['rateField']}>
                   <input
                     id="global-commission"
+                    {...invalidFieldProps(issues, GLOBAL_COMMISSION_FIELD)}
                     type="number"
                     min="0"
                     max="100"
@@ -1837,6 +2074,7 @@ export function EventPromoterSelector({
                   />
                   <span>%</span>
                 </div>
+                <FieldErrorText issues={issues} field={GLOBAL_COMMISSION_FIELD} />
               </div>
             ) : null}
             {draft.compensation === 'custom' ? (
@@ -1848,6 +2086,7 @@ export function EventPromoterSelector({
                       <div className={styles['customRateField']}>
                         <input
                           id={`commission-${tier.id}`}
+                          {...invalidFieldProps(issues, commissionField(tier.id))}
                           type="number"
                           min="0"
                           max="100"
@@ -1867,6 +2106,7 @@ export function EventPromoterSelector({
                         />
                         <span>%</span>
                       </div>
+                      <FieldErrorText issues={issues} field={commissionField(tier.id)} />
                     </div>
                   ))}
                 </div>
@@ -1877,6 +2117,7 @@ export function EventPromoterSelector({
                 <label htmlFor="salary-amount">Salary amount (₹)</label>
                 <input
                   id="salary-amount"
+                  {...invalidFieldProps(issues, SALARY_AMOUNT_FIELD)}
                   type="number"
                   min="0.01"
                   step="0.01"
@@ -1885,20 +2126,17 @@ export function EventPromoterSelector({
                     update({ salaryAmount: numberValue(event.target.value) });
                   }}
                 />
+                <FieldErrorText issues={issues} field={SALARY_AMOUNT_FIELD} />
                 <label htmlFor="salary-period">Salary basis</label>
-                <select
+                <ThemedSelect
                   id="salary-period"
+                  className={styles['selectTrigger']}
                   value={draft.salaryPeriod}
-                  onChange={(event) => {
-                    update({
-                      salaryPeriod: event.target.value,
-                    });
+                  onChange={(salaryPeriod) => {
+                    update({ salaryPeriod });
                   }}
-                >
-                  <option value="per_event">Per event</option>
-                  <option value="per_day">Per day</option>
-                  <option value="per_month">Per month</option>
-                </select>
+                  options={SALARY_PERIOD_OPTIONS}
+                />
                 <label htmlFor="salary-notes">Salary notes</label>
                 <textarea
                   id="salary-notes"
@@ -2216,7 +2454,7 @@ export function EventReview({
         <div className={styles['validation']} role="alert">
           <strong>Finish these items before continuing</strong>
           <ul>
-            {errors.map((error) => (
+            {[...new Set(errors)].map((error) => (
               <li key={error}>{error}</li>
             ))}
           </ul>

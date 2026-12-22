@@ -96,7 +96,8 @@ describe('ConnectedPartnerAnalyticsScreen', () => {
     expect(screen.getByRole('img', { name: /tickets All trend/i })).toBeInTheDocument();
     expect(screen.getByText('Connected event')).toBeInTheDocument();
     expect(screen.getByText('Recent activity')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Time' })).toHaveValue('all');
+    expect(screen.getByRole('combobox', { name: 'Time' })).toHaveTextContent('Recorded history');
+    expect(document.querySelector('input[type="hidden"][name="range"]')).toHaveValue('all');
     expect(screen.queryByText('₹145')).not.toBeInTheDocument();
   });
 });

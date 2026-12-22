@@ -8,6 +8,7 @@ import { BackIcon, CalendarIcon, CheckIcon, InviteIcon, SearchIcon, TimeIcon } f
 import { EventPoster } from '@/components/partner-v3/events/EventPoster';
 import { EventStatusBadge } from '@/components/partner-v3/events/EventStatusBadge';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 
 import styles from './door.module.css';
 
@@ -156,20 +157,18 @@ function DoorHeader({
         {data.events.length > 1 ? (
           <label className={styles['eventSelect']}>
             <span>Active event</span>
-            <select
+            <ThemedSelect
               aria-label="Active event"
+              className=""
               value={event?.event.id ?? ''}
-              onChange={(input) => {
-                onEventChange(input.target.value);
+              onChange={(next) => {
+                onEventChange(next);
               }}
-            >
-              <option value="">Choose event</option>
-              {data.events.map((item) => (
-                <option key={item.event.id} value={item.event.id}>
-                  {item.event.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: 'Choose event' },
+                ...data.events.map((item) => ({ value: item.event.id, label: item.event.name })),
+              ]}
+            />
           </label>
         ) : null}
       </div>

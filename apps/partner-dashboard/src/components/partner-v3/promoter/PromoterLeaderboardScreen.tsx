@@ -7,6 +7,7 @@ import { RatingIcon } from '@c1rcle/icons';
 
 import { FixtureBadge } from '@/components/partner-v3/FixtureBadge';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 
 import styles from './promoter-leaderboard.module.css';
 
@@ -45,34 +46,28 @@ export function PromoterLeaderboardScreen({
           <FixtureBadge dataStatus={data.dataStatus} />
         </header>
         <div className={styles['filters']}>
-          <select
+          <ThemedSelect
             aria-label="Leaderboard period"
+            className=""
+            wrapperClassName={styles['filterSelect']}
             value={period}
-            onChange={(event) => {
-              setPeriod(event.target.value);
-              updateUrl({ period: event.target.value });
+            onChange={(next) => {
+              setPeriod(next);
+              updateUrl({ period: next });
             }}
-          >
-            {data.periods.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <select
+            options={data.periods}
+          />
+          <ThemedSelect
             aria-label="Leaderboard city"
+            className=""
+            wrapperClassName={styles['filterSelect']}
             value={city}
-            onChange={(event) => {
-              setCity(event.target.value);
-              updateUrl({ city: event.target.value });
+            onChange={(next) => {
+              setCity(next);
+              updateUrl({ city: next });
             }}
-          >
-            {data.cities.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            options={data.cities}
+          />
         </div>
 
         <section className={styles['podium']} aria-label="Top promoters">

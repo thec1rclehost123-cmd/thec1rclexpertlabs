@@ -18,6 +18,7 @@ import {
   TicketIcon,
 } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
 
 import {
@@ -362,15 +363,15 @@ function DetailsStep({
           />
         </Field>
         <Field label="Venue">
-          <select
+          <ThemedSelect
+            className=""
             value={draft.venueId}
             disabled={!canEdit || mode === 'edit'}
-            onChange={(event) => {
-              updateDraft('venueId', event.target.value);
+            onChange={(next) => {
+              updateDraft('venueId', next);
             }}
-          >
-            <option value="skyline-rooftop">Skyline Rooftop</option>
-          </select>
+            options={[{ value: 'skyline-rooftop', label: 'Skyline Rooftop' }]}
+          />
         </Field>
         <div className={styles['threeColumns']}>
           <Field label="Date">
@@ -449,17 +450,19 @@ function DetailsStep({
           <small>{draft.description.length} / 200</small>
         </Field>
         <Field label="Age limit">
-          <select
+          <ThemedSelect
+            className=""
             value={draft.ageLimit}
             disabled={!canEdit}
-            onChange={(event) => {
-              updateDraft('ageLimit', event.target.value);
+            onChange={(next) => {
+              updateDraft('ageLimit', next);
             }}
-          >
-            <option>18+</option>
-            <option>21+</option>
-            <option>All ages</option>
-          </select>
+            options={[
+              { value: '18+', label: '18+' },
+              { value: '21+', label: '21+' },
+              { value: 'All ages', label: 'All ages' },
+            ]}
+          />
         </Field>
         {mode === 'edit' ? (
           <Field label="Dress code">
@@ -690,37 +693,43 @@ function TicketsStep({
         {mode === 'edit' ? (
           <div className={styles['editPolicies']}>
             <Field label="Booking limit per guest">
-              <select
+              <ThemedSelect
+                className=""
                 value={draft.bookingLimit ?? '4 tickets'}
-                onChange={(event) => {
-                  updateDraft('bookingLimit', event.target.value);
+                onChange={(next) => {
+                  updateDraft('bookingLimit', next);
                 }}
-              >
-                <option>4 tickets</option>
-                <option>6 tickets</option>
-              </select>
+                options={[
+                  { value: '4 tickets', label: '4 tickets' },
+                  { value: '6 tickets', label: '6 tickets' },
+                ]}
+              />
             </Field>
             <Field label="Sales close time">
-              <select
+              <ThemedSelect
+                className=""
                 value={draft.salesCloseTime ?? '1 hour before event'}
-                onChange={(event) => {
-                  updateDraft('salesCloseTime', event.target.value);
+                onChange={(next) => {
+                  updateDraft('salesCloseTime', next);
                 }}
-              >
-                <option>1 hour before event</option>
-                <option>At event start</option>
-              </select>
+                options={[
+                  { value: '1 hour before event', label: '1 hour before event' },
+                  { value: 'At event start', label: 'At event start' },
+                ]}
+              />
             </Field>
             <Field label="Refund policy">
-              <select
+              <ThemedSelect
+                className=""
                 value={draft.refundPolicy ?? 'No refunds'}
-                onChange={(event) => {
-                  updateDraft('refundPolicy', event.target.value);
+                onChange={(next) => {
+                  updateDraft('refundPolicy', next);
                 }}
-              >
-                <option>No refunds</option>
-                <option>Refundable</option>
-              </select>
+                options={[
+                  { value: 'No refunds', label: 'No refunds' },
+                  { value: 'Refundable', label: 'Refundable' },
+                ]}
+              />
             </Field>
           </div>
         ) : null}

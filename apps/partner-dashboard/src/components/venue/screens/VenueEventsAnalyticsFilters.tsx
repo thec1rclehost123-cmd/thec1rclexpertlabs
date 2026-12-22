@@ -2,7 +2,9 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
-import { CalendarIcon, ChevronDownIcon, ExportIcon } from '@c1rcle/icons';
+import { CalendarIcon, ExportIcon } from '@c1rcle/icons';
+
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 
 import { EVENTS } from '../venue-events-model';
 
@@ -48,42 +50,38 @@ export function VenueEventsAnalyticsFilters({
 
   return (
     <div className={styles['analyticsFilters']}>
-      <label>
+      <label htmlFor="venue-analytics-event-filter">
         <span className={styles['srOnly']}>Event filter</span>
-        <select
+        <ThemedSelect
+          id="venue-analytics-event-filter"
+          className=""
           aria-label="Event filter"
           value={searchParams.get('event') ?? 'all'}
-          onChange={(event) => {
-            updateEvent(event.target.value);
+          onChange={(next) => {
+            updateEvent(next);
           }}
-        >
-          <option value="all">All events</option>
-          {EVENTS.map((event) => (
-            <option key={event.id} value={event.id}>
-              {event.name}
-            </option>
-          ))}
-        </select>
-        <ChevronDownIcon size={16} aria-hidden="true" />
+          options={[
+            { value: 'all', label: 'All events' },
+            ...EVENTS.map((event) => ({ value: event.id, label: event.name })),
+          ]}
+        />
       </label>
-      <label>
+      <label htmlFor="venue-analytics-date-range">
         <CalendarIcon size={19} aria-hidden="true" />
         <span className={styles['srOnly']}>Date range</span>
-        <select
+        <ThemedSelect
+          id="venue-analytics-date-range"
+          className=""
           value={searchParams.get('range') ?? '7d'}
-          onChange={(event) => {
-            updateRange(event.target.value);
+          onChange={(next) => {
+            updateRange(next);
           }}
-        >
-          <option value="7d">Last 7 days</option>
-          <option value="30d" disabled>
-            Last 30 days — unavailable
-          </option>
-          <option value="90d" disabled>
-            Last 90 days — unavailable
-          </option>
-        </select>
-        <ChevronDownIcon size={16} aria-hidden="true" />
+          options={[
+            { value: '7d', label: 'Last 7 days' },
+            { value: '30d', label: 'Last 30 days — unavailable', disabled: true },
+            { value: '90d', label: 'Last 90 days — unavailable', disabled: true },
+          ]}
+        />
       </label>
       <button type="button" onClick={exportSummary}>
         <ExportIcon size={19} aria-hidden="true" />

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
 
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { describeApiError } from '@/lib/api/describe-error';
 import {
   isoInstantToProductLocalInput,
@@ -383,6 +384,7 @@ export function ConnectedEventEditScreen({
                   Manager name
                   <input
                     className="rounded-lg border border-white/20 bg-black px-3 py-2"
+                    placeholder="e.g. Rahul Sharma"
                     value={externalContact.managerName}
                     onChange={(e) => {
                       setExternalContact((v) => ({ ...v, managerName: e.target.value }));
@@ -393,6 +395,8 @@ export function ConnectedEventEditScreen({
                   Manager phone
                   <input
                     className="rounded-lg border border-white/20 bg-black px-3 py-2"
+                    type="tel"
+                    placeholder="e.g. +91 98765 43210"
                     value={externalContact.phone}
                     onChange={(e) => {
                       setExternalContact((v) => ({ ...v, phone: e.target.value }));
@@ -404,6 +408,7 @@ export function ConnectedEventEditScreen({
                   <input
                     type="email"
                     className="rounded-lg border border-white/20 bg-black px-3 py-2"
+                    placeholder="e.g. manager@venue.com"
                     value={externalContact.email}
                     onChange={(e) => {
                       setExternalContact((v) => ({ ...v, email: e.target.value }));
@@ -437,30 +442,30 @@ export function ConnectedEventEditScreen({
               >
                 Request another Venue slot
               </Link>
-              <label className="mt-4 grid min-w-0 grid-cols-1 gap-2 text-sm">
-                Accepted Venue slot request
-                <select
-                  className="min-w-0 w-full rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
+              <div className="mt-4 grid min-w-0 grid-cols-1 gap-2 text-sm">
+                <label htmlFor="event-edit-slot-request">Accepted Venue slot request</label>
+                <ThemedSelect
+                  id="event-edit-slot-request"
                   value={slotRequestId}
-                  onChange={(change) => {
-                    const request = slotRequests.find((item) => item.id === change.target.value);
-                    setSlotRequestId(change.target.value);
+                  onChange={(nextId) => {
+                    const request = slotRequests.find((item) => item.id === nextId);
+                    setSlotRequestId(nextId);
                     if (request?.slotStartTime)
                       setScheduleStartAt(isoInstantToProductLocalInput(request.slotStartTime));
                     if (request?.slotEndTime)
                       setScheduleEndAt(isoInstantToProductLocalInput(request.slotEndTime));
                   }}
-                >
-                  <option value="">No schedule change</option>
-                  {slotRequests
-                    .filter((request) => request.status === 'approved')
-                    .map((request) => (
-                      <option key={request.id} value={request.id}>
-                        {request.partnerName.trim() || 'Venue'} · {formatAcceptedSlot(request)}
-                      </option>
-                    ))}
-                </select>
-              </label>
+                  options={[
+                    { value: '', label: 'No schedule change' },
+                    ...slotRequests
+                      .filter((request) => request.status === 'approved')
+                      .map((request) => ({
+                        value: request.id,
+                        label: `${request.partnerName.trim() || 'Venue'} · ${formatAcceptedSlot(request)}`,
+                      })),
+                  ]}
+                />
+              </div>
               {slotRequestId ? (
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <label className="grid gap-2 text-sm">
@@ -628,11 +633,10 @@ export function ConnectedEventEditScreen({
               <label htmlFor="event-refund-policy" className="text-sm font-medium">
                 Refund request policy
               </label>
-              <select
+              <ThemedSelect
                 id="event-refund-policy"
                 value={draft.refundPolicy.kind}
-                onChange={(change) => {
-                  const kind = change.target.value;
+                onChange={(kind) => {
                   update({
                     refundPolicy:
                       kind === 'until_cutoff'
@@ -640,12 +644,12 @@ export function ConnectedEventEditScreen({
                         : { kind: kind === 'no_refunds' ? 'no_refunds' : 'organizer_reviewed' },
                   });
                 }}
-                className="rounded-lg border border-white/20 bg-black px-3 py-2"
-              >
-                <option value="organizer_reviewed">Organizer-reviewed requests</option>
-                <option value="until_cutoff">Requests until a deadline</option>
-                <option value="no_refunds">No refund requests</option>
-              </select>
+                options={[
+                  { value: 'organizer_reviewed', label: 'Organizer-reviewed requests' },
+                  { value: 'until_cutoff', label: 'Requests until a deadline' },
+                  { value: 'no_refunds', label: 'No refund requests' },
+                ]}
+              />
               {draft.refundPolicy.kind === 'until_cutoff' ? (
                 <label className="grid gap-2 text-sm">
                   Refund request deadline (IST)
@@ -677,6 +681,7 @@ export function ConnectedEventEditScreen({
               </label>
               <input
                 id="event-edit-title-input"
+                placeholder="e.g. Saturday Night Live: Techno Edition"
                 value={draft.title}
                 maxLength={200}
                 required
@@ -731,16 +736,16 @@ export function ConnectedEventEditScreen({
                     }}
                   />
                 </label>
-                <label className="grid gap-2 text-sm">
-                  Re-entry
-                  <select
+                <div className="grid gap-2 text-sm">
+                  <label htmlFor="event-edit-reentry">Re-entry</label>
+                  <ThemedSelect
+                    id="event-edit-reentry"
                     disabled
                     value="false"
-                    className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
-                  >
-                    <option value="false">Not allowed</option>
-                  </select>
-                </label>
+                    onChange={() => undefined}
+                    options={[{ value: 'false', label: 'Not allowed' }]}
+                  />
+                </div>
                 <label className="grid gap-2 text-sm">
                   Minimum age
                   <input
@@ -748,6 +753,7 @@ export function ConnectedEventEditScreen({
                     min={0}
                     max={100}
                     className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
+                    placeholder="e.g. 21"
                     value={draft.entryRules.minimumAge ?? ''}
                     onChange={(change) => {
                       update({
@@ -760,35 +766,36 @@ export function ConnectedEventEditScreen({
                     }}
                   />
                 </label>
-                <label className="grid gap-2 text-sm">
-                  Photo ID requirement
-                  <select
-                    className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
+                <div className="grid gap-2 text-sm">
+                  <label htmlFor="event-edit-id-required">Photo ID requirement</label>
+                  <ThemedSelect
+                    id="event-edit-id-required"
                     value={
                       draft.entryRules.idRequired === null
                         ? ''
                         : String(draft.entryRules.idRequired)
                     }
-                    onChange={(change) => {
+                    onChange={(next) => {
                       update({
                         entryRules: {
                           ...draft.entryRules,
-                          idRequired:
-                            change.target.value === '' ? null : change.target.value === 'true',
+                          idRequired: next === '' ? null : next === 'true',
                         },
                       });
                     }}
-                  >
-                    <option value="">Unspecified</option>
-                    <option value="true">Required</option>
-                    <option value="false">Not required</option>
-                  </select>
-                </label>
+                    options={[
+                      { value: '', label: 'Unspecified' },
+                      { value: 'true', label: 'Required' },
+                      { value: 'false', label: 'Not required' },
+                    ]}
+                  />
+                </div>
                 <label className="grid gap-2 text-sm">
                   Dress code
                   <input
                     className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
                     maxLength={500}
+                    placeholder="e.g. Smart casual, no shorts or flip-flops"
                     value={draft.entryRules.dressCode ?? ''}
                     onChange={(change) => {
                       update({
@@ -804,6 +811,7 @@ export function ConnectedEventEditScreen({
                   className="resize-y rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
                   maxLength={2000}
                   rows={2}
+                  placeholder="e.g. Wheelchair-accessible entrance and restrooms on the ground floor"
                   value={draft.entryRules.accessibilityNotes ?? ''}
                   onChange={(change) => {
                     update({
@@ -821,6 +829,7 @@ export function ConnectedEventEditScreen({
                   className="resize-y rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
                   maxLength={1000}
                   rows={2}
+                  placeholder="e.g. Alcohol served to guests 25+ only, valid ID required at the bar"
                   value={draft.entryRules.alcoholPolicy ?? ''}
                   onChange={(change) => {
                     update({
@@ -838,6 +847,7 @@ export function ConnectedEventEditScreen({
                   className="resize-y rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
                   maxLength={5000}
                   rows={3}
+                  placeholder={'e.g.\nOutside food and drinks\nProfessional cameras\nSharp objects'}
                   value={draft.entryRules.prohibitedItems.join('\n')}
                   onChange={(change) => {
                     update({
@@ -858,6 +868,7 @@ export function ConnectedEventEditScreen({
                 <input
                   className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
                   maxLength={500}
+                  placeholder="e.g. Call +91 98765 43210 or email help@venue.com"
                   value={draft.entryRules.supportDetails ?? ''}
                   onChange={(change) => {
                     update({
@@ -874,22 +885,19 @@ export function ConnectedEventEditScreen({
               <label htmlFor="event-edit-visibility" className="text-sm font-medium">
                 Who can find this event?
               </label>
-              <select
+              <ThemedSelect
                 id="event-edit-visibility"
                 value={draft.visibilityMode}
-                onChange={(change) => {
-                  update({
-                    visibilityMode: change.target.value as
-                      'public' | 'unlisted' | 'code' | 'invited',
-                  });
+                onChange={(visibilityMode) => {
+                  update({ visibilityMode });
                 }}
-                className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
-              >
-                <option value="public">Public · listed in discovery</option>
-                <option value="unlisted">Unlisted · direct link only</option>
-                <option value="code">Private · access code required</option>
-                <option value="invited">Private · named invitation required</option>
-              </select>
+                options={[
+                  { value: 'public', label: 'Public · listed in discovery' },
+                  { value: 'unlisted', label: 'Unlisted · direct link only' },
+                  { value: 'code', label: 'Private · access code required' },
+                  { value: 'invited', label: 'Private · named invitation required' },
+                ]}
+              />
               <p className="m-0 text-sm leading-5 text-stone-400">
                 {draft.visibilityMode === 'unlisted'
                   ? 'Unlisted events do not appear in discovery. Anyone with the link can view and share event details.'
@@ -902,20 +910,18 @@ export function ConnectedEventEditScreen({
               <label htmlFor="event-edit-address-disclosure" className="text-sm font-medium">
                 Full venue address
               </label>
-              <select
+              <ThemedSelect
                 id="event-edit-address-disclosure"
                 value={draft.addressDisclosure}
-                onChange={(change) => {
-                  update({
-                    addressDisclosure: change.target.value as 'public' | 'after_grant' | 'hidden',
-                  });
+                onChange={(addressDisclosure) => {
+                  update({ addressDisclosure });
                 }}
-                className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
-              >
-                <option value="public">Visible on event detail</option>
-                <option value="after_grant">After private event access is granted</option>
-                <option value="hidden">Hidden</option>
-              </select>
+                options={[
+                  { value: 'public', label: 'Visible on event detail' },
+                  { value: 'after_grant', label: 'After private event access is granted' },
+                  { value: 'hidden', label: 'Hidden' },
+                ]}
+              />
               <p className="m-0 text-sm leading-5 text-stone-400">
                 Private events default to hidden. An after-grant address is shown only after the
                 authenticated guest receives an event-scoped grant.
@@ -927,6 +933,7 @@ export function ConnectedEventEditScreen({
               </label>
               <textarea
                 id="event-edit-summary"
+                placeholder="A short one or two line pitch guests see first"
                 value={draft.summary}
                 maxLength={1000}
                 rows={3}
@@ -942,6 +949,7 @@ export function ConnectedEventEditScreen({
               </label>
               <textarea
                 id="event-edit-description"
+                placeholder="Describe the lineup, music, vibe and anything guests should know"
                 value={draft.description}
                 maxLength={20_000}
                 rows={7}

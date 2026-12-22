@@ -4,6 +4,7 @@ import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
 
 import { OverviewTrendCard } from '@/components/partner-v3/overview/OverviewTrendCard';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 
 import styles from './partner-analytics.module.css';
 
@@ -79,23 +80,31 @@ export function ConnectedPartnerAnalyticsScreen({
             <span>{studio === 'venue' ? 'Venue' : 'Host'} performance</span>
           </div>
           <form className={styles['filters']} action={`/partner/${studio}/analytics`} method="get">
-            <label>
-              <span>Time</span>
-              <select name="range" defaultValue={range}>
-                {ranges.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Breakdown</span>
-              <select name="breakdown" defaultValue={breakdown}>
-                <option value="day">Daily</option>
-                <option value="month">Monthly</option>
-              </select>
-            </label>
+            <div className={styles['field']}>
+              <label htmlFor="partner-analytics-range">Time</label>
+              <ThemedSelect<PartnerAnalyticsRange>
+                id="partner-analytics-range"
+                name="range"
+                defaultValue={range}
+                options={ranges}
+                className=""
+                wrapperClassName={styles['fieldControl']}
+              />
+            </div>
+            <div className={styles['field']}>
+              <label htmlFor="partner-analytics-breakdown">Breakdown</label>
+              <ThemedSelect<PartnerAnalyticsBreakdown>
+                id="partner-analytics-breakdown"
+                name="breakdown"
+                defaultValue={breakdown}
+                options={[
+                  { value: 'day', label: 'Daily' },
+                  { value: 'month', label: 'Monthly' },
+                ]}
+                className=""
+                wrapperClassName={styles['fieldControl']}
+              />
+            </div>
             <button type="submit">Apply</button>
           </form>
         </header>

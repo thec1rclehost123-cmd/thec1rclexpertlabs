@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+
 import styles from './audience.module.css';
 import { BlastComposer } from './BlastComposer';
 
@@ -113,30 +115,34 @@ export function AudienceWorkspace({
           <div className={styles['filterOptions']} id="marketing-audience-filters">
             <label>
               <span>Event</span>
-              <select name="eventId" defaultValue={eventId}>
-                <option value="">All events</option>
-                {data.events.map((event) => (
-                  <option key={event.id} value={event.id}>
-                    {event.name}
-                  </option>
-                ))}
-              </select>
+              <ThemedSelect
+                name="eventId"
+                className=""
+                defaultValue={eventId}
+                options={[
+                  { value: '', label: 'All events' },
+                  ...data.events.map((event) => ({ value: event.id, label: event.name })),
+                ]}
+              />
             </label>
             <label>
               <span>Ticket type</span>
-              <select name="tierId" defaultValue={tierId}>
-                <option value="">All ticket types</option>
-                {data.tiers
-                  .filter((tier) => !eventId || tier.eventId === eventId)
-                  .map((tier) => (
-                    <option key={tier.id} value={tier.id}>
-                      {tier.name}
-                      {!eventId
-                        ? ` · ${data.events.find((e) => e.id === tier.eventId)?.name ?? ''}`
-                        : ''}
-                    </option>
-                  ))}
-              </select>
+              <ThemedSelect
+                name="tierId"
+                className=""
+                defaultValue={tierId}
+                options={[
+                  { value: '', label: 'All ticket types' },
+                  ...data.tiers
+                    .filter((tier) => !eventId || tier.eventId === eventId)
+                    .map((tier) => ({
+                      value: tier.id,
+                      label: eventId
+                        ? tier.name
+                        : `${tier.name} · ${data.events.find((e) => e.id === tier.eventId)?.name ?? ''}`,
+                    })),
+                ]}
+              />
             </label>
             <button type="submit">Apply filters</button>
           </div>

@@ -7,10 +7,10 @@ import {
   DashboardIcon,
   GuestIcon,
   GuestPortalIcon,
-  ForwardIcon,
   PendingIcon,
   PartnerIcon,
   SettingsIcon,
+  SidebarCollapseIcon,
   SupportIcon,
   TrendUpIcon,
 } from '@c1rcle/icons';
@@ -61,7 +61,7 @@ export function PartnerSidebar({
           aria-pressed="false"
           onClick={onLayoutToggle}
         >
-          <ForwardIcon size={20} aria-hidden="true" />
+          <SidebarCollapseIcon size={18} strokeWidth={1.7} aria-hidden="true" />
         </IconButton>
       </div>
       <nav className={styles['sidebarNav']}>

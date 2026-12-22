@@ -369,7 +369,8 @@ export function mapVenueCalendar({
 
   for (const slot of slots) {
     if (slot.status === 'cancelled') continue;
-    const date = isoDatePart(slot.startTime);
+    // Slots are UTC instants; group them by the venue's IST calendar day.
+    const date = eventDatePartInIndia(slot.startTime);
     if (!date) continue;
     slotsByDate.set(date, [...(slotsByDate.get(date) ?? []), slot]);
   }
@@ -377,15 +378,15 @@ export function mapVenueCalendar({
   const blocks: CalendarBlock[] = slots
     .filter((slot) => slot.status === 'blocked')
     .flatMap((slot) => {
-      const date = isoDatePart(slot.startTime);
+      const date = eventDatePartInIndia(slot.startTime);
       return date
         ? [
             {
               id: slot.id,
               date,
               reason: slot.label,
-              from: isoTimePart(slot.startTime),
-              to: isoTimePart(slot.endTime),
+              from: indiaTimePart(slot.startTime),
+              to: indiaTimePart(slot.endTime),
             },
           ]
         : [];
@@ -503,14 +504,19 @@ export function parseMonthKey(
   return Number.isInteger(year) && month >= 1 && month <= 12 ? { year, month } : null;
 }
 
-export function isoDatePart(value: string): string | null {
-  const date = value.slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
-}
-
-function isoTimePart(value: string): string {
-  const match = /T(\d{2}):(\d{2})/.exec(value);
-  return match ? `${match[1] ?? '00'}:${match[2] ?? '00'}` : '00:00';
+/** Wall-clock HH:MM (24-hour) of a UTC instant in the product's IST venue timezone. */
+function indiaTimePart(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '00:00';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: PRODUCT_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((entry) => entry.type === type)?.value ?? '00';
+  return `${part('hour')}:${part('minute')}`;
 }
 
 export function formatTimeRange(start: string, end: string | null): string {

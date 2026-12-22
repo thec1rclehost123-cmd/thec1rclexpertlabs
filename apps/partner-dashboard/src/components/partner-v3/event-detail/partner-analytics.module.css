@@ -39,7 +39,7 @@
   border-radius: 0;
   background: transparent;
 }
-.filters label {
+.filters .field {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -49,11 +49,14 @@
   border-radius: 13px;
   background: #1a1a1a;
 }
-.filters label > span {
+.filters .field > label {
   color: var(--partner-v3-ink-muted);
   font-size: 13px;
 }
-.filters select {
+.filters .fieldControl {
+  flex: 1 1 auto;
+}
+.filters :is(select, [data-themed-select]) {
   min-width: 106px;
   border: 0;
   background: transparent;
@@ -63,10 +66,7 @@
   font-weight: 650;
   cursor: pointer;
 }
-.filters option {
-  background: #171717;
-}
-.filters button {
+.filters button:not([data-themed-select]) {
   min-height: 44px;
   padding-inline: 18px;
   border: 0;
@@ -77,7 +77,7 @@
   font-weight: 700;
   cursor: pointer;
 }
-.filters button:hover {
+.filters button:not([data-themed-select]):hover {
   filter: brightness(1.08);
 }
 .stats {
@@ -381,13 +381,13 @@
     width: 100%;
     flex-wrap: wrap;
   }
-  .filters label {
+  .filters .field {
     flex: 1 1 130px;
   }
-  .filters button {
+  .filters button:not([data-themed-select]) {
     flex: 1 1 100%;
   }
-  .filters select {
+  .filters :is(select, [data-themed-select]) {
     min-width: 0;
     width: 100%;
   }

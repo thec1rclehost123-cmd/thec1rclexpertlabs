@@ -9,6 +9,7 @@ import {
 } from '@c1rcle/contracts';
 
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { apiClient } from '@/lib/api/client';
 import { describeApiError } from '@/lib/api/describe-error';
 
@@ -112,27 +113,23 @@ export function ConnectedEventWaitlistScreen({
           ) : (
             <>
               <div className="mt-4 flex flex-wrap items-end gap-3">
-                <label className="flex min-w-56 flex-col gap-2 text-sm">
-                  Ticket tier
-                  <select
+                <div className="flex min-w-56 flex-col gap-2 text-sm">
+                  <label htmlFor="event-waitlist-tier">Ticket tier</label>
+                  <ThemedSelect
+                    id="event-waitlist-tier"
                     value={tierId}
-                    onChange={(event) => {
+                    onChange={(next) => {
                       setLoading(true);
                       setError(null);
-                      setTierId(event.currentTarget.value);
+                      setTierId(next);
                       setCursor(null);
                       setCursorHistory([]);
                       setMessage(null);
                     }}
+                    options={tiers.map((tier) => ({ value: tier.id, label: tier.name }))}
                     className="rounded-lg border border-white/20 bg-neutral-900 px-3 py-2 text-stone-100"
-                  >
-                    {tiers.map((tier) => (
-                      <option key={tier.id} value={tier.id}>
-                        {tier.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => void offerNext()}

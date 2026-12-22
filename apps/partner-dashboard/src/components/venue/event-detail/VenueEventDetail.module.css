@@ -437,7 +437,7 @@
 
 .ordersHeading input,
 .guestSearch input,
-.ticketFilter select {
+.ticketFilter :is(select, [data-themed-select]) {
   width: 100%;
   min-width: 0;
   border: 0;
@@ -626,7 +626,7 @@
   min-height: 50px;
 }
 
-.ticketFilter select {
+.ticketFilter :is(select, [data-themed-select]) {
   appearance: none;
   cursor: pointer;
 }

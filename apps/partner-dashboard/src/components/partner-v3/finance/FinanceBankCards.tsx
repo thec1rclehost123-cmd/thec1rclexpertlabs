@@ -21,6 +21,81 @@ import styles from './finance.module.css';
 import type { PartnerFinanceData } from '@/data/partner-data-source';
 import type { BankAccountResponse } from '@c1rcle/contracts';
 
+type BankFormField =
+  | 'bankName'
+  | 'accountHolder'
+  | 'accountNumber'
+  | 'confirmAccountNumber'
+  | 'ifscCode';
+type BankForm = Record<BankFormField, string>;
+type BankFormErrors = Partial<Record<BankFormField, string>>;
+
+const BANK_FORM_FIELDS: readonly BankFormField[] = [
+  'bankName',
+  'accountHolder',
+  'accountNumber',
+  'confirmAccountNumber',
+  'ifscCode',
+];
+
+const EMPTY_BANK_FORM: BankForm = {
+  bankName: '',
+  accountHolder: '',
+  accountNumber: '',
+  confirmAccountNumber: '',
+  ifscCode: '',
+};
+
+const BANK_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9 .&'()-]*$/;
+const HOLDER_NAME_PATTERN = /^[A-Za-z][A-Za-z .'-]*$/;
+const ACCOUNT_NUMBER_PATTERN = /^\d{9,18}$/;
+const IFSC_PATTERN = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+
+/** Validates one field of the Indian bank account form. Returns an error message or null. */
+export function validateBankField(field: BankFormField, form: BankForm): string | null {
+  const value = form[field].trim();
+  switch (field) {
+    case 'bankName':
+      if (!value) return 'Enter the bank name.';
+      if (value.length < 2) return 'Bank name must be at least 2 characters.';
+      if (value.length > 120) return 'Bank name must be 120 characters or fewer.';
+      if (!BANK_NAME_PATTERN.test(value)) return 'Bank name contains invalid characters.';
+      return null;
+    case 'accountHolder':
+      if (!value) return 'Enter the account holder name.';
+      if (value.length < 2) return 'Account holder name must be at least 2 characters.';
+      if (value.length > 120) return 'Account holder name must be 120 characters or fewer.';
+      if (!HOLDER_NAME_PATTERN.test(value))
+        return 'Use letters, spaces, dots, apostrophes or hyphens only.';
+      return null;
+    case 'accountNumber':
+      if (!value) return 'Enter the account number.';
+      if (!/^\d+$/.test(value)) return 'Account number can contain digits only.';
+      if (!ACCOUNT_NUMBER_PATTERN.test(value)) return 'Account number must be 9 to 18 digits.';
+      if (/^0+$/.test(value)) return 'Enter a valid account number.';
+      return null;
+    case 'confirmAccountNumber':
+      if (!value) return 'Re-enter the account number.';
+      if (value !== form.accountNumber.trim()) return 'Account numbers do not match.';
+      return null;
+    case 'ifscCode':
+      if (!value) return 'Enter the IFSC code.';
+      if (value.length !== 11) return 'IFSC code must be exactly 11 characters.';
+      if (!IFSC_PATTERN.test(value.toUpperCase()))
+        return 'Enter a valid IFSC code (e.g. HDFC0001234): 4 letters, 0, then 6 letters or digits.';
+      return null;
+  }
+}
+
+export function validateBankForm(form: BankForm): BankFormErrors {
+  const errors: BankFormErrors = {};
+  for (const field of BANK_FORM_FIELDS) {
+    const message = validateBankField(field, form);
+    if (message) errors[field] = message;
+  }
+  return errors;
+}
+
 export function FinanceBankCards({ data }: { readonly data: PartnerFinanceData }) {
   const router = useRouter();
   const organizationId = data.payoutRequest?.organizationId ?? null;
@@ -30,13 +105,70 @@ export function FinanceBankCards({ data }: { readonly data: PartnerFinanceData }
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    bankName: '',
-    accountHolder: '',
-    accountNumber: '',
-    confirmAccountNumber: '',
-    ifscCode: '',
-  });
+  const [form, setForm] = useState<BankForm>(EMPTY_BANK_FORM);
+  const [fieldErrors, setFieldErrors] = useState<BankFormErrors>({});
+  const [touched, setTouched] = useState<Partial<Record<BankFormField, boolean>>>({});
+
+  function resetBankForm() {
+    setForm(EMPTY_BANK_FORM);
+    setFieldErrors({});
+    setTouched({});
+  }
+
+  function updateField(field: BankFormField, value: string) {
+    const next = { ...form, [field]: value };
+    setForm(next);
+    // Re-validate live once the user has left the field (or after a submit attempt).
+    setFieldErrors((current) => {
+      const updated = { ...current };
+      const fieldsToCheck: BankFormField[] = [field];
+      if (field === 'accountNumber' && touched.confirmAccountNumber) {
+        fieldsToCheck.push('confirmAccountNumber');
+      }
+      for (const key of fieldsToCheck) {
+        if (!touched[key] && !current[key]) continue;
+        const message = validateBankField(key, next);
+        if (message) updated[key] = message;
+        else delete updated[key];
+      }
+      return updated;
+    });
+  }
+
+  function blurField(field: BankFormField) {
+    setTouched((current) => ({ ...current, [field]: true }));
+    const message = validateBankField(field, form);
+    setFieldErrors((current) => {
+      const updated = { ...current };
+      if (message) updated[field] = message;
+      else delete updated[field];
+      return updated;
+    });
+  }
+
+  function fieldProps(field: BankFormField) {
+    const message = fieldErrors[field];
+    return {
+      id: `bank-${field}`,
+      name: field,
+      value: form[field],
+      'aria-invalid': message ? true : undefined,
+      'aria-describedby': message ? `bank-${field}-error` : undefined,
+      className: message ? styles['bankInputInvalid'] : undefined,
+      onBlur: () => {
+        blurField(field);
+      },
+    } as const;
+  }
+
+  function renderFieldError(field: BankFormField) {
+    const message = fieldErrors[field];
+    return message ? (
+      <span id={`bank-${field}-error`} className={styles['bankFieldError']} role="alert">
+        {message}
+      </span>
+    ) : null;
+  }
 
   async function refreshAccounts() {
     if (!organizationId) {
@@ -76,15 +208,24 @@ export function FinanceBankCards({ data }: { readonly data: PartnerFinanceData }
     event.preventDefault();
     setError(null);
     setNotice(null);
-    const accountNumber = form.accountNumber.trim();
-    if (accountNumber !== form.confirmAccountNumber.trim()) {
-      setError('Account numbers do not match.');
+    const errors = validateBankForm(form);
+    setFieldErrors(errors);
+    setTouched({
+      bankName: true,
+      accountHolder: true,
+      accountNumber: true,
+      confirmAccountNumber: true,
+      ifscCode: true,
+    });
+    const firstInvalid = BANK_FORM_FIELDS.find((field) => errors[field]);
+    if (firstInvalid) {
+      document.getElementById(`bank-${firstInvalid}`)?.focus();
       return;
     }
     const parsed = bankAccountRequestSchema.safeParse({
       bankName: form.bankName.trim(),
       accountHolder: form.accountHolder.trim(),
-      accountNumber,
+      accountNumber: form.accountNumber.trim(),
       ifscCode: form.ifscCode.trim().toUpperCase(),
     });
     if (!parsed.success) {
@@ -96,13 +237,7 @@ export function FinanceBankCards({ data }: { readonly data: PartnerFinanceData }
     try {
       const created = await addBankAccount(apiClient, organizationId, parsed.data);
       setNotice(`${created.bankName} account added. Verification is pending.`);
-      setForm({
-        bankName: '',
-        accountHolder: '',
-        accountNumber: '',
-        confirmAccountNumber: '',
-        ifscCode: '',
-      });
+      resetBankForm();
       setAdding(false);
       await refreshAccounts();
       router.refresh();
@@ -160,6 +295,7 @@ export function FinanceBankCards({ data }: { readonly data: PartnerFinanceData }
               variant="primary"
               onClick={() => {
                 setAdding((value) => !value);
+                resetBankForm();
                 setError(null);
               }}
             >
@@ -248,70 +384,87 @@ export function FinanceBankCards({ data }: { readonly data: PartnerFinanceData }
         {adding ? (
           <form
             className={styles['bankAccountForm']}
+            noValidate
             onSubmit={(event) => void saveBankAccount(event)}
           >
-            <label>
+            <label htmlFor="bank-bankName">
               Bank name
               <input
+                {...fieldProps('bankName')}
                 autoComplete="organization"
                 required
                 maxLength={120}
-                value={form.bankName}
+                placeholder="e.g. HDFC Bank"
                 onChange={(event) => {
-                  setForm({ ...form, bankName: event.target.value });
+                  updateField('bankName', event.target.value);
                 }}
               />
+              {renderFieldError('bankName')}
             </label>
-            <label>
+            <label htmlFor="bank-accountHolder">
               Account holder name
               <input
+                {...fieldProps('accountHolder')}
                 autoComplete="name"
                 required
                 maxLength={120}
-                value={form.accountHolder}
+                placeholder="As printed on the passbook"
                 onChange={(event) => {
-                  setForm({ ...form, accountHolder: event.target.value });
+                  updateField('accountHolder', event.target.value);
                 }}
               />
+              {renderFieldError('accountHolder')}
             </label>
-            <label>
+            <label htmlFor="bank-accountNumber">
               Account number
               <input
+                {...fieldProps('accountNumber')}
                 autoComplete="off"
                 inputMode="numeric"
                 required
-                minLength={4}
-                maxLength={34}
-                value={form.accountNumber}
+                maxLength={18}
+                placeholder="9 to 18 digits"
                 onChange={(event) => {
-                  setForm({ ...form, accountNumber: event.target.value.replace(/\s/g, '') });
+                  updateField('accountNumber', event.target.value.replace(/\D/g, ''));
                 }}
               />
+              {renderFieldError('accountNumber')}
             </label>
-            <label>
+            <label htmlFor="bank-confirmAccountNumber">
               Confirm account number
               <input
+                {...fieldProps('confirmAccountNumber')}
                 autoComplete="off"
                 inputMode="numeric"
                 required
-                value={form.confirmAccountNumber}
+                maxLength={18}
+                placeholder="Re-enter account number"
+                onPaste={(event) => {
+                  event.preventDefault();
+                }}
                 onChange={(event) => {
-                  setForm({ ...form, confirmAccountNumber: event.target.value.replace(/\s/g, '') });
+                  updateField('confirmAccountNumber', event.target.value.replace(/\D/g, ''));
                 }}
               />
+              {renderFieldError('confirmAccountNumber')}
             </label>
-            <label>
+            <label htmlFor="bank-ifscCode">
               IFSC code
               <input
+                {...fieldProps('ifscCode')}
                 autoComplete="off"
+                autoCapitalize="characters"
                 required
-                minLength={11}
                 maxLength={11}
-                value={form.ifscCode}
+                placeholder="e.g. HDFC0001234"
                 onChange={(event) => {
-                  setForm({ ...form, ifscCode: event.target.value.toUpperCase() });
+                  updateField(
+                    'ifscCode',
+                    event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
+                  );
                 }}
               />
+              {renderFieldError('ifscCode')}
             </label>
             <p className={styles['accountNote']}>
               Details are encrypted for payout processing. Only the masked account number is shown
@@ -324,6 +477,8 @@ export function FinanceBankCards({ data }: { readonly data: PartnerFinanceData }
                 disabled={busyId !== null}
                 onClick={() => {
                   setAdding(false);
+                  resetBankForm();
+                  setError(null);
                 }}
               >
                 Cancel

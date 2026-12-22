@@ -50,7 +50,7 @@ export function VenueCalendarScreen({
   if (!month) return null;
   const selectedDay = month.days.find((day) => day.date === selectedDate) ?? month.days[0];
   if (!selectedDay) return null;
-  const block = data.blocks.find((item) => item.date === selectedDay.date);
+  const blocks = data.blocks.filter((item) => item.date === selectedDay.date);
   const update = (values: {
     readonly month?: string;
     readonly date?: string;
@@ -122,11 +122,11 @@ export function VenueCalendarScreen({
         </section>
         <CalendarDayDetails
           day={selectedDay}
-          block={block}
+          blocks={blocks}
           accent="orange"
           mode="venue"
           eventHref={(event) => event.href}
-          onUnblock={block && onUnblockDate ? async () => onUnblockDate(block.id) : undefined}
+          onUnblock={onUnblockDate}
           onUnpublishAvailability={onUnpublishAvailability}
           onPublishAvailability={() => {
             update({ availabilityDialog: true });

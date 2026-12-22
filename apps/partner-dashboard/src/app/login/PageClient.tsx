@@ -276,6 +276,7 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [workspaceError, setWorkspaceError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -466,6 +467,7 @@ function LoginForm() {
                         type="button"
                         onClick={() => {
                           setUserType(type);
+                          setWorkspaceError('');
                           const params = new URLSearchParams(searchParams.toString());
                           params.set('type', type);
                           router.replace(`/login?${params.toString()}`);
@@ -494,13 +496,38 @@ function LoginForm() {
                   })}
                 </div>
 
+                <AnimatePresence initial={false}>
+                  {workspaceError && (
+                    <motion.div
+                      key="workspace-error"
+                      role="alert"
+                      id="workspace-error"
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.2, ease: 'easeOut' }}
+                      className="-mt-4 p-4 bg-[var(--state-error-bg)] border border-red-500/20 rounded-2xl flex items-start gap-3"
+                    >
+                      <AlertCircle className="h-5 w-5 text-[var(--state-error)] flex-shrink-0 mt-0.5" />
+                      <p className="text-[14px] text-[var(--state-error)] font-medium">
+                        {workspaceError}
+                      </p>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
                 <button
                   type="button"
-                  disabled={!userType}
+                  aria-describedby={workspaceError ? 'workspace-error' : undefined}
                   onClick={() => {
-                    if (userType) setStep('credentials');
+                    if (!userType) {
+                      setWorkspaceError('Please select a workspace to continue.');
+                      return;
+                    }
+                    setWorkspaceError('');
+                    setStep('credentials');
                   }}
-                  className="btn btn-primary btn-xl w-full group disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="btn btn-primary btn-xl w-full group"
                 >
                   <span className="flex items-center gap-2">
                     Continue

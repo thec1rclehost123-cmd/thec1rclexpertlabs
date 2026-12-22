@@ -1621,11 +1621,44 @@
   letter-spacing: -0.025em;
 }
 .partnerCardBody > .profileLink {
+  width: 100%;
+  min-height: 40px;
+  gap: 6px;
+  padding: 0 16px;
+  justify-content: center;
+  border: 1px solid rgb(255 104 66 / 45%);
+  border-radius: 10px;
+  background: rgb(255 104 66 / 10%);
   color: #ff9b6b;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  justify-content: start;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.partnerCardBody > .profileLink:hover {
+  border-color: var(--partner-v3-accent);
+  background: var(--partner-v3-accent);
+  color: var(--partner-v3-accent-ink);
+}
+.partnerCardBody > .profileLink:focus-visible {
+  outline: 2px solid var(--partner-v3-accent);
+  outline-offset: 2px;
+}
+.hostPartners .partnerCardBody > .profileLink {
+  border-color: rgb(167 139 250 / 45%);
+  background: rgb(167 139 250 / 10%);
+  color: #c4b5fd;
+}
+.hostPartners .partnerCardBody > .profileLink:hover {
+  border-color: #a78bfa;
+  background: #a78bfa;
+  color: #0a0a0a;
+}
+.hostPartners .partnerCardBody > .profileLink:focus-visible {
+  outline-color: #a78bfa;
 }
 .promoterPartnerCover,
 .promoterPartnerCover[class] {
@@ -1686,6 +1719,57 @@
   white-space: nowrap;
 }
 
+/* Staff card details: aligned label/value rows, long emails truncate. */
+.staffCard .staffDetails {
+  gap: 10px;
+  padding-top: 16px;
+}
+.staffCard .staffDetailItem {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  margin: 0;
+  color: var(--partner-v3-ink);
+  font-size: 13px;
+  line-height: 1.4;
+  word-break: normal;
+}
+.staffCard .staffDetailLabel {
+  color: var(--partner-v3-ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.staffDetailValue {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.staffCard .staffCardActions {
+  margin-top: 0;
+}
+
 .staffSummary {
   cursor: default;
+}
+
+.fieldGroup {
+  display: grid;
+  gap: 6px;
+}
+.fieldLabel input[aria-invalid='true'] {
+  border-color: #ff6b6b;
+}
+.fieldLabel input[aria-invalid='true']:focus-visible {
+  border-color: #ff6b6b;
+  outline-color: rgb(255 107 107 / 25%);
+}
+.fieldError {
+  margin: 0;
+  color: #ff8a8a;
+  font-size: 12px;
+  line-height: 1.4;
 }

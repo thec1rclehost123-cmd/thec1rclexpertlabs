@@ -1062,6 +1062,26 @@
   color: #f5f5f3;
   font: inherit;
 }
+.bankAccountForm input::placeholder {
+  color: #6f6f6c;
+}
+.bankAccountForm input:focus-visible {
+  outline: none;
+  border-color: #ff6b3d;
+  box-shadow: 0 0 0 2px rgb(255 107 61 / 25%);
+}
+.bankAccountForm input.bankInputInvalid {
+  border-color: #ff8880;
+}
+.bankAccountForm input.bankInputInvalid:focus-visible {
+  box-shadow: 0 0 0 2px rgb(255 136 128 / 25%);
+}
+.bankFieldError {
+  color: #ff8880;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
 .financeFormError,
 .financeFormNotice {
   margin: 0 0 14px;

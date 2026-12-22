@@ -130,7 +130,7 @@
 }
 
 .search input,
-.statusFilter select {
+.statusFilter :is(select, [data-themed-select]) {
   min-height: 44px;
   border: 1px solid var(--partner-border);
   border-radius: var(--dashboard-radius-control);
@@ -146,13 +146,13 @@
   padding: 0 14px 0 42px;
 }
 
-.statusFilter select {
+.statusFilter :is(select, [data-themed-select]) {
   min-width: 150px;
   padding: 0 36px 0 14px;
 }
 
 .search input:focus,
-.statusFilter select:focus {
+.statusFilter :is(select, [data-themed-select]):focus {
   border-color: rgb(255 71 36 / 65%);
   box-shadow: 0 0 0 3px rgb(255 71 36 / 10%);
 }
@@ -449,7 +449,7 @@
   }
 
   .search input,
-  .statusFilter select {
+  .statusFilter :is(select, [data-themed-select]) {
     width: 100%;
   }
 }

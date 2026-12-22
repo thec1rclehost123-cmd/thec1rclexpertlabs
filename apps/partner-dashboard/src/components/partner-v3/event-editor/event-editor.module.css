@@ -215,7 +215,7 @@
 }
 .field input,
 .field textarea,
-.field select {
+.field :is(select, [data-themed-select]) {
   width: 100%;
   box-sizing: border-box;
   border: 1px solid rgb(255 255 255 / 10%);
@@ -233,7 +233,7 @@
 }
 .field input:focus,
 .field textarea:focus,
-.field select:focus {
+.field :is(select, [data-themed-select]):focus {
   border-color: var(--editor-accent);
   box-shadow: 0 0 0 3px var(--editor-accent-soft);
 }
@@ -241,13 +241,52 @@
   color: #6a6a66;
   cursor: not-allowed;
 }
-.fieldError input {
+.fieldError input,
+.fieldError textarea,
+.fieldError :is(select, [data-themed-select]),
+.fieldError input:focus,
+.fieldError textarea:focus,
+.fieldError :is(select, [data-themed-select]):focus {
   border-color: #f0857a;
 }
+.fieldError input:focus,
+.fieldError textarea:focus,
+.fieldError :is(select, [data-themed-select]):focus {
+  box-shadow: 0 0 0 3px rgb(240 133 122 / 18%);
+}
+/* Any control flagged by field-level validation inside the editor form. */
+.formColumn :is(input, textarea, select, [data-themed-select])[aria-invalid='true'],
+.formColumn :is(input, textarea, select, [data-themed-select])[aria-invalid='true']:focus {
+  border-color: #f0857a;
+}
+.formColumn :is(input, textarea, select, [data-themed-select])[aria-invalid='true']:focus {
+  box-shadow: 0 0 0 3px rgb(240 133 122 / 18%);
+}
+.fieldErrorLine {
+  display: block;
+}
+.fieldErrorLine + .fieldErrorLine {
+  margin-top: 2px;
+}
+.compactTierRow + .fieldErrorText {
+  margin: -8px 0 10px;
+}
 .fieldErrorText {
+  display: block;
   margin-top: 6px;
   color: #f0857a;
   font-size: 11.5px;
+  line-height: 1.4;
+}
+.fieldMeta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.fieldMeta small {
+  flex: none;
+  margin-top: 6px;
 }
 .twoColumns {
   display: grid;
@@ -739,7 +778,7 @@
   letter-spacing: normal;
 }
 .ticketOptions input,
-.ticketOptions select {
+.ticketOptions :is(select, [data-themed-select]) {
   width: 100%;
   box-sizing: border-box;
   min-width: 0;
@@ -762,7 +801,7 @@
   cursor: pointer;
 }
 .ticketOptions input:focus,
-.ticketOptions select:focus {
+.ticketOptions :is(select, [data-themed-select]):focus {
   border-color: var(--editor-accent);
 }
 .ticketOptions input::placeholder {
@@ -2576,7 +2615,7 @@
   min-width: 0;
 }
 .tierDialog input,
-.tierDialog select,
+.tierDialog :is(select, [data-themed-select]),
 .tierDialog textarea {
   width: 100%;
   box-sizing: border-box;
@@ -2660,7 +2699,7 @@
   font-weight: 500;
 }
 .tierDialog .ticketOptions input,
-.tierDialog .ticketOptions select {
+.tierDialog .ticketOptions :is(select, [data-themed-select]) {
   height: 42px;
   min-height: 42px;
   font-size: 14px;
@@ -2710,7 +2749,7 @@
   overflow-y: auto;
   padding-right: 8px;
 }
-.tierDialog .ticketRow select {
+.tierDialog .ticketRow :is(select, [data-themed-select]) {
   height: 42px;
   min-height: 42px;
   padding: 8px 12px;
@@ -2818,7 +2857,7 @@
   color: #bbb;
 }
 .promoFields input,
-.promoFields select {
+.promoFields :is(select, [data-themed-select]) {
   min-width: 0;
   width: 100%;
   box-sizing: border-box;
@@ -3137,4 +3176,29 @@
   position: absolute;
   right: 16px;
   bottom: 16px;
+}
+
+/* Field-level validation inside row layouts. */
+.customTierRow:has(> .fieldErrorText) {
+  flex-wrap: wrap;
+  border-color: rgb(240 133 122 / 45%);
+}
+.customTierRow > .fieldErrorText {
+  flex-basis: 100%;
+  margin-top: 0;
+}
+.promoFields .fieldErrorText {
+  margin-top: -2px;
+}
+
+/* Themed dropdown trigger: field look comes from the `:is(select, [data-themed-select])` rules above. */
+.selectTrigger {
+  min-height: 0;
+  text-align: left;
+}
+.selectTrigger[aria-expanded='true'] {
+  border-color: var(--editor-accent);
+}
+.selectTrigger:disabled {
+  color: #6a6a66;
 }

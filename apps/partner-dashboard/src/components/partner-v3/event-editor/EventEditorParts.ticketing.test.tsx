@@ -39,10 +39,12 @@ describe('TicketTierEditor ticket dimensions', () => {
     renderEditor();
     await openTicketOptions(user);
 
-    await user.selectOptions(screen.getByLabelText('Ticket type / access'), 'VIP');
+    await user.click(screen.getByLabelText('Ticket type / access'));
+    await user.click(screen.getByRole('option', { name: 'VIP' }));
+    await user.click(screen.getByLabelText('Audience'));
     expect(screen.queryByRole('option', { name: 'Student' })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Member' })).not.toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Audience'), 'COUPLE');
+    await user.click(screen.getByRole('option', { name: 'Couple' }));
     expect(screen.getByLabelText('Guests')).toHaveValue(2);
     expect(screen.getByLabelText('Guests')).toBeDisabled();
     expect(screen.queryByLabelText('Admission issuance')).not.toBeInTheDocument();
@@ -50,8 +52,8 @@ describe('TicketTierEditor ticket dimensions', () => {
     await user.type(screen.getByLabelText('Ticket description'), 'Entry, Drinks');
     await user.type(screen.getByLabelText('Max per user'), '2');
 
-    expect(screen.getByLabelText('Ticket type / access')).toHaveValue('VIP');
-    expect(screen.getByLabelText('Audience')).toHaveValue('COUPLE');
+    expect(screen.getByLabelText('Ticket type / access')).toHaveTextContent('VIP');
+    expect(screen.getByLabelText('Audience')).toHaveTextContent('Couple');
     expect(screen.getByLabelText('Guests')).toHaveValue(2);
     expect(screen.getByLabelText('Door price (₹)')).toHaveValue(2500);
     expect(screen.getByLabelText('Ticket description')).toHaveValue('Entry, Drinks');
@@ -64,7 +66,8 @@ describe('TicketTierEditor ticket dimensions', () => {
     await openTicketOptions(user);
 
     expect(screen.queryByLabelText('Table capacity')).not.toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Ticket type / access'), 'TABLE');
+    await user.click(screen.getByLabelText('Ticket type / access'));
+    await user.click(screen.getByRole('option', { name: 'TABLE' }));
     expect(screen.getByLabelText('Table capacity')).toBeInTheDocument();
     expect(screen.getByLabelText('Minimum spend (₹)')).toBeInTheDocument();
     expect(screen.getByLabelText('Redeemable (₹)')).toBeInTheDocument();
@@ -86,7 +89,8 @@ describe('TicketTierEditor ticket dimensions', () => {
     const user = userEvent.setup();
     renderEditor();
     await user.click(screen.getByRole('button', { name: 'Edit General' }));
-    await user.selectOptions(screen.getByLabelText('Ticket template'), 'Couple');
+    await user.click(screen.getByLabelText('Ticket template'));
+    await user.click(screen.getByRole('option', { name: 'Couple' }));
 
     expect(
       screen.getByText(

@@ -7,3 +7,5 @@ export default async function HostSlotRequestPage({
 }) {
   return <HostSlotRequestScreen id={(await params).requestId} />;
 }
+
+

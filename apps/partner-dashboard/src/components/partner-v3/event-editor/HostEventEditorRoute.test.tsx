@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fixturePartnerDataSource } from '@/data/fixture-partner-data-source';
 import { createEmptyEventEditorData } from '@/lib/events/event-editor-data';
@@ -41,7 +41,14 @@ vi.mock('@/lib/slot-requests/slot-request-repository', () => ({
     Promise.resolve({ dataStatus: 'live', accent: 'lavender', requests: mocks.requests }),
 }));
 describe('HostEventEditorRoute', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(async () => {
+    // Fixture dates are mid-2026; pin "today" before them so they are not in the past.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-01T00:00:00+05:30'));
     const availability = await fixturePartnerDataSource.getHostAvailability();
     mocks.availability = availability;
     mocks.routerPush.mockReset();

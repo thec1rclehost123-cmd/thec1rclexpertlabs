@@ -243,9 +243,8 @@ describe('ConnectedEventEditScreen', () => {
       ),
     );
     render(<ConnectedEventEditScreen event={event} organizationId="org_m3" studio="host" />);
-    fireEvent.change(screen.getByLabelText('Refund request policy'), {
-      target: { value: 'until_cutoff' },
-    });
+    fireEvent.click(screen.getByLabelText('Refund request policy'));
+    fireEvent.click(screen.getByRole('option', { name: 'Requests until a deadline' }));
     fireEvent.change(screen.getByLabelText('Refund request deadline (IST)'), {
       target: { value: '2026-12-29T12:30' },
     });
@@ -295,9 +294,8 @@ describe('ConnectedEventEditScreen', () => {
     updateEvent.mockResolvedValueOnce({ ...event, visibilityMode: 'unlisted', version: 5 });
     render(<ConnectedEventEditScreen event={event} organizationId="org_m3" studio="venue" />);
 
-    fireEvent.change(screen.getByLabelText('Who can find this event?'), {
-      target: { value: 'unlisted' },
-    });
+    fireEvent.click(screen.getByLabelText('Who can find this event?'));
+    fireEvent.click(screen.getByRole('option', { name: 'Unlisted · direct link only' }));
     expect(screen.getByText(/Anyone with the link can view and share event details/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
 
@@ -312,7 +310,9 @@ describe('ConnectedEventEditScreen', () => {
       addressDisclosure: 'public',
       entryRules: { ...event.entryRules, reentryAllowed: false },
     });
-    expect(await screen.findByLabelText('Who can find this event?')).toHaveValue('unlisted');
+    expect(await screen.findByLabelText('Who can find this event?')).toHaveTextContent(
+      'Unlisted · direct link only',
+    );
   });
 
   it('saves an explicit private-event address disclosure policy', async () => {
@@ -328,9 +328,8 @@ describe('ConnectedEventEditScreen', () => {
     });
     render(<ConnectedEventEditScreen event={privateEvent} organizationId="org_m3" studio="host" />);
 
-    fireEvent.change(screen.getByLabelText('Full venue address'), {
-      target: { value: 'after_grant' },
-    });
+    fireEvent.click(screen.getByLabelText('Full venue address'));
+    fireEvent.click(screen.getByRole('option', { name: 'After private event access is granted' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
 
     await waitFor(() => {
@@ -344,7 +343,9 @@ describe('ConnectedEventEditScreen', () => {
       addressDisclosure: 'after_grant',
       entryRules: { ...event.entryRules, reentryAllowed: false },
     });
-    expect(screen.getByLabelText('Full venue address')).toHaveValue('after_grant');
+    expect(screen.getByLabelText('Full venue address')).toHaveTextContent(
+      'After private event access is granted',
+    );
   });
 
   it('saves structured entry facts to the authoritative event', async () => {
@@ -410,14 +411,12 @@ describe('ConnectedEventEditScreen', () => {
     });
     render(<ConnectedEventEditScreen event={event} organizationId="org_m3" studio="host" />);
 
-    fireEvent.change(await screen.findByLabelText('Accepted Venue slot request'), {
-      target: { value: 'slot-request-new' },
+    fireEvent.click(await screen.findByLabelText('Accepted Venue slot request'));
+    const slotOption = screen.getByRole('option', {
+      name: /New Venue · 15 Jan 2027 · 7:00 pm IST – 11:00 pm IST/,
     });
-    expect(
-      screen.getByRole('option', {
-        name: /New Venue · 15 Jan 2027 · 7:00 pm IST – 11:00 pm IST/,
-      }),
-    ).toBeVisible();
+    expect(slotOption).toBeVisible();
+    fireEvent.click(slotOption);
     expect(screen.getByLabelText('Event start (IST)')).toHaveValue('2027-01-15T19:00');
     expect(screen.getByRole('link', { name: 'Request another Venue slot' })).toHaveAttribute(
       'href',

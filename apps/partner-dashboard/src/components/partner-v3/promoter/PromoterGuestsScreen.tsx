@@ -8,12 +8,19 @@ import { CloseIcon, RefreshIcon, SearchIcon, TicketIcon } from '@c1rcle/icons';
 import { Button } from '@/components/partner-v3/Button';
 import { FixtureBadge } from '@/components/partner-v3/FixtureBadge';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 
 import styles from './promoter-guests.module.css';
 
+import type { ThemedSelectOption } from '@/components/partner-v3/ThemedSelect';
 import type { PromoterGuestsData } from '@/data/partner-data-source';
 
 type GuestStatus = 'all' | 'ticket';
+
+const guestStatusOptions: readonly ThemedSelectOption<GuestStatus>[] = [
+  { value: 'all', label: 'All Status' },
+  { value: 'ticket', label: 'Ticket' },
+];
 
 export function PromoterGuestsScreen({
   data,
@@ -128,33 +135,29 @@ export function PromoterGuestsScreen({
               type="search"
             />
           </label>
-          <select
+          <ThemedSelect
             aria-label="Guest event"
+            className=""
             value={eventId}
-            onChange={(event) => {
-              setEventId(event.target.value);
-              updateUrl({ event: event.target.value });
+            onChange={(next) => {
+              setEventId(next);
+              updateUrl({ event: next });
             }}
-          >
-            <option value="all">All Events</option>
-            {data.events.map((event) => (
-              <option key={event.id} value={event.name}>
-                {event.name}
-              </option>
-            ))}
-          </select>
-          <select
+            options={[
+              { value: 'all', label: 'All Events' },
+              ...data.events.map((event) => ({ value: event.name, label: event.name })),
+            ]}
+          />
+          <ThemedSelect<GuestStatus>
             aria-label="Guest status"
+            className=""
             value={status}
-            onChange={(event) => {
-              const next = event.target.value as GuestStatus;
+            onChange={(next) => {
               setStatus(next);
               updateUrl({ status: next });
             }}
-          >
-            <option value="all">All Status</option>
-            <option value="ticket">Ticket</option>
-          </select>
+            options={guestStatusOptions}
+          />
         </div>
 
         <section className={styles['tableCard']} aria-label="Attributed guests">
@@ -273,19 +276,15 @@ function AddGuestDialog({
         <p>Look up a confirmed order to attribute it to you</p>
         <label>
           Event
-          <select
+          <ThemedSelect
             value={selectedEvent}
-            onChange={(event) => {
-              onEventChange(event.target.value);
-            }}
-          >
-            <option value="">Select an event...</option>
-            {data.events.map((event) => (
-              <option key={event.id} value={event.id}>
-                {event.name}
-              </option>
-            ))}
-          </select>
+            className=""
+            onChange={onEventChange}
+            options={[
+              { value: '', label: 'Select an event...' },
+              ...data.events.map((event) => ({ value: event.id, label: event.name })),
+            ]}
+          />
         </label>
         <label>
           Ticket / Order ID
