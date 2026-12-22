@@ -478,11 +478,12 @@ const validatedEnvSchema = envSchema.superRefine((value, ctx) => {
         message: 'M4 synthetic Firestore fixtures require an explicit loopback host and valid port',
       });
     }
-    if (!localEmulator && value.FIRESTORE_PROJECT_ID !== 'c1rcle-v2') {
+    const allowedFirestoreProjects = ['c1rcle-v2', 'xpertlab-circle'];
+    if (!localEmulator && !allowedFirestoreProjects.includes(value.FIRESTORE_PROJECT_ID)) {
       ctx.addIssue({
         code: 'custom',
         path: ['FIRESTORE_PROJECT_ID'],
-        message: 'M4 real Firestore configuration must target c1rcle-v2',
+        message: `M4 real Firestore configuration must target one of: ${allowedFirestoreProjects.join(', ')}`,
       });
     }
     if (!value.FIREBASE_CLIENT_EMAIL) {

@@ -7,9 +7,9 @@
     "dev": "tsx watch --env-file-if-exists=.env.development src/server.ts",
     "dev:staging": "tsx watch --env-file-if-exists=.env.staging src/server.ts",
     "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/server.js",
-    "start:staging": "node --env-file-if-exists=.env.staging dist/server.js",
-    "start:production": "node --env-file-if-exists=.env.production dist/server.js",
+    "start": "node --import tsx src/server.ts",
+    "start:staging": "node --env-file-if-exists=.env.staging --import tsx src/server.ts",
+    "start:production": "node --env-file-if-exists=.env.production --import tsx src/server.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
@@ -23,7 +23,8 @@
     "pass6:email-dry-run": "tsx --env-file-if-exists=.env.development src/scripts/pass6-email-previews.ts --dry-run",
     "pass6:email-send-acceptance": "tsx --env-file-if-exists=.env.development src/scripts/pass6-email-previews.ts --send-acceptance",
     "pass6:email-dry-run-v2": "tsx --env-file-if-exists=.env.development src/scripts/pass6-email-previews.ts --dry-run-v2",
-    "pass6:email-send-v2-acceptance": "tsx --env-file-if-exists=.env.development src/scripts/pass6-email-previews.ts --send-v2-acceptance"
+    "pass6:email-send-v2-acceptance": "tsx --env-file-if-exists=.env.development src/scripts/pass6-email-previews.ts --send-v2-acceptance",
+    "seed:dev-panels": "tsx --env-file-if-exists=.env.development src/scripts/seed-dev-panels.ts"
   },
   "dependencies": {
     "@c1rcle/contracts": "workspace:^",

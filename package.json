@@ -9,7 +9,11 @@
   },
   "scripts": {
     "build": "turbo run build",
-    "dev:api": "turbo run dev",
+    "dev": "pnpm --filter @c1rcle/contracts build && pnpm --filter api-gateway dev",
+    "dev:staging": "pnpm --filter @c1rcle/contracts build && pnpm --filter api-gateway dev:staging",
+    "start": "pnpm --filter @c1rcle/contracts build && pnpm --filter api-gateway start",
+    "start:staging": "pnpm --filter @c1rcle/contracts build && pnpm --filter api-gateway start:staging",
+    "seed:dev-panels": "pnpm --filter api-gateway seed:dev-panels",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",

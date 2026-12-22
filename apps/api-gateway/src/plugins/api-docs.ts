@@ -2,7 +2,12 @@ import { buildV2ErrorResponse } from '@c1rcle/contracts';
 import fp from 'fastify-plugin';
 
 import { API_DOCS_CATEGORIES, OTHER_CATEGORY, categorize } from '../lib/api-docs/categories.js';
-import { buildOpenApiDocument, countRoutes, type CollectedRoute } from '../lib/api-docs/openapi.js';
+import {
+  buildOpenApiDocument,
+  countRoutes,
+  openApiServers,
+  type CollectedRoute,
+} from '../lib/api-docs/openapi.js';
 import { renderLandingPage, renderSwaggerPage } from '../lib/api-docs/pages.js';
 
 import { getV2ValidationSchemas, type V2ValidationSchemas } from './validate-v2.js';
@@ -100,7 +105,12 @@ export default fp<ApiDocsOptions>(async (fastify: FastifyInstance, options) => {
         document = buildOpenApiDocument(category, routes, options);
         documents.set(category.slug, document);
       }
-      return reply.header('cache-control', 'no-store').send(document);
+      // Absolute origin of this request (proxy-aware via trustProxy), so
+      // Swagger's base path reads e.g. http://localhost:8080/ rather than "/".
+      const baseUrl = `${request.protocol}://${request.host}/`;
+      return reply
+        .header('cache-control', 'no-store')
+        .send({ ...(document as object), servers: openApiServers(baseUrl) });
     },
   );
 });

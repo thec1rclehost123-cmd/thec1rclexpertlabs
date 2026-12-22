@@ -162,6 +162,8 @@ const errorResponse = (description: string) => ({
 export interface OpenApiInfo {
   version: string;
   buildSha: string;
+  /** Full origin for the Servers default, e.g. `http://localhost:8080/`. */
+  baseUrl?: string;
 }
 
 /** Build the OpenAPI 3.1 document for one category from the collected routes. */
@@ -230,13 +232,7 @@ export function buildOpenApiDocument(
       description: category.description,
       'x-build-sha': info.buildSha,
     },
-    servers: [
-      {
-        url: '{baseUrl}',
-        description: 'Gateway origin; type another to call a different deployment.',
-        variables: { baseUrl: { default: '/' } },
-      },
-    ],
+    servers: openApiServers(info.baseUrl ?? '/'),
     tags: [...tags].sort().map((name) => ({ name })),
     paths,
     components: {
@@ -263,6 +259,21 @@ export function buildOpenApiDocument(
     },
     security: [{ bearerAuth: [] }, { cookieAuth: [] }],
   };
+}
+
+/**
+ * The "Servers" box in Swagger UI. `baseUrl` is the full origin the docs were
+ * served from (e.g. `http://localhost:8080/`), so "Try it out" shows and calls
+ * an absolute URL; it stays editable to call a different deployment.
+ */
+export function openApiServers(baseUrl: string) {
+  return [
+    {
+      url: '{baseUrl}',
+      description: 'Gateway origin; type another to call a different deployment.',
+      variables: { baseUrl: { default: baseUrl } },
+    },
+  ];
 }
 
 export function countRoutes(category: ApiDocsCategory, routes: readonly CollectedRoute[]): number {
