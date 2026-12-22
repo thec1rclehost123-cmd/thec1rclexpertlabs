@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { getEventAccentClasses, getGuestToneClass } from '../eventDetailPalette';
 
@@ -18,16 +18,28 @@ export function GuestlistPreviewClient({
 }) {
   const [open, setOpen] = useState(false);
   const accent = getEventAccentClasses(accentTone);
+  const othersCount = Math.max(interestedCount - 1, 0);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
 
   return (
     <>
       <section
-        aria-label="Guest list preview"
+        aria-label="Guest list"
         className={`rounded-[1.75rem] border bg-black/65 p-5 backdrop-blur-xl sm:p-6 ${accent.border} ${accent.eventGlow}`}
       >
         <div className="flex items-center justify-between gap-4">
           <h2 className="text-lg font-bold tracking-tight text-white sm:text-xl">
-            {guests[0]?.name ?? 'Guests'} and {interestedCount - 1} others going
+            {guests[0]?.name ?? 'Guests'} and {othersCount} others going
           </h2>
           <button
             type="button"
@@ -57,7 +69,7 @@ export function GuestlistPreviewClient({
           >
             <button
               type="button"
-              aria-label="Close guest list preview"
+              aria-label="Close guest list"
               onClick={() => {
                 setOpen(false);
               }}
@@ -67,20 +79,38 @@ export function GuestlistPreviewClient({
             </button>
 
             <p className={`text-[10px] font-black uppercase tracking-[0.28em] ${accent.text}`}>
-              THE C1RCLE APP
+              Guest list
             </p>
             <h2
               id="guestlist-dialog-heading"
-              className="mt-6 max-w-md text-3xl font-black leading-tight tracking-[-0.04em] text-white sm:text-4xl"
+              className="mt-4 max-w-md text-3xl font-black leading-tight tracking-[-0.04em] text-white sm:text-4xl"
             >
-              Get the app to view the guestlist and more
+              {interestedCount} going
             </h2>
 
-            <div className="mt-8 flex -space-x-3">
-              {guests.slice(0, 5).map((guest) => (
-                <GuestAvatar guest={guest} key={guest.id} size="modal" />
+            <ul className="mt-6 grid max-h-[40vh] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
+              {guests.map((guest) => (
+                <li key={guest.id}>
+                  <Link
+                    href={`/profile/${encodeURIComponent(guest.id)}`}
+                    className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 transition-colors hover:bg-white/[0.08]"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`flex size-10 shrink-0 items-center justify-center rounded-full text-[10px] font-black text-black ${getGuestToneClass(guest.tone)}`}
+                    >
+                      {guest.initials}
+                    </span>
+                    <span className="truncate text-sm font-bold text-white">{guest.name}</span>
+                  </Link>
+                </li>
               ))}
-            </div>
+            </ul>
+            {interestedCount > guests.length && (
+              <p className="mt-4 text-xs text-white/45">
+                Plus {interestedCount - guests.length} more. Open the app to see everyone.
+              </p>
+            )}
 
             <Link
               href="/app"

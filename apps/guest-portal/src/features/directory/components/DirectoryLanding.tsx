@@ -6,18 +6,6 @@ import React, { useState } from 'react';
 
 import type { HostDirectoryProfile, VenueDirectoryProfile } from '../types/directory.types';
 
-const quickFilters = [
-  'TABLES AVAILABLE',
-  'KOREGAON PARK',
-  'BANER',
-  'VIMAN NAGAR',
-  'KALYANI NAGAR',
-  'FC ROAD',
-  'HINJEWADI',
-  'WAKAD',
-  'SHIVAJINAGAR',
-];
-
 export function DirectoryLanding({
   hosts,
   venues,
@@ -27,29 +15,34 @@ export function DirectoryLanding({
 }) {
   const [activeTab, setActiveTab] = useState<'venues' | 'hosts'>('venues');
   const [search, setSearch] = useState('');
-  const [selectedFilter, setSelectedFilter] = useState<string | null>('TABLES AVAILABLE');
+  const [selectedCity, setSelectedCity] = useState<string | null>(null);
 
-  const filteredVenues = venues.filter((venue) => {
-    const matchesSearch =
-      venue.name.toLowerCase().includes(search.toLowerCase()) ||
-      venue.address.toLowerCase().includes(search.toLowerCase()) ||
-      venue.summary.toLowerCase().includes(search.toLowerCase());
+  // City chips come from the data itself, so every chip can match something.
+  const cityFilters = [...new Set([...venues, ...hosts].map((entry) => entry.city))].sort();
+  const query = search.trim().toLowerCase();
+  const matchesCity = (city: string) => selectedCity === null || city === selectedCity;
 
-    if (!selectedFilter || selectedFilter === 'TABLES AVAILABLE') return matchesSearch;
-    return (
-      matchesSearch &&
-      (venue.address.toLowerCase().includes(selectedFilter.toLowerCase()) ||
-        venue.city.toLowerCase().includes(selectedFilter.toLowerCase()))
-    );
-  });
+  const filteredVenues = venues.filter(
+    (venue) =>
+      matchesCity(venue.city) &&
+      [venue.name, venue.address, venue.city, venue.summary].some((field) =>
+        field.toLowerCase().includes(query),
+      ),
+  );
 
-  const filteredHosts = hosts.filter((host) => {
-    return (
-      host.name.toLowerCase().includes(search.toLowerCase()) ||
-      host.role.toLowerCase().includes(search.toLowerCase()) ||
-      host.city.toLowerCase().includes(search.toLowerCase())
-    );
-  });
+  const filteredHosts = hosts.filter(
+    (host) =>
+      matchesCity(host.city) &&
+      [host.name, host.role, host.city, host.neighborhood].some((field) =>
+        field.toLowerCase().includes(query),
+      ),
+  );
+
+  const visibleCount = activeTab === 'venues' ? filteredVenues.length : filteredHosts.length;
+  const clearFilters = () => {
+    setSearch('');
+    setSelectedCity(null);
+  };
 
   return (
     <div className="relative z-10 min-h-screen overflow-x-clip px-4 pb-24 pt-24 text-white sm:px-6 lg:px-8">
@@ -79,7 +72,7 @@ export function DirectoryLanding({
           </h1>
           <p className="mt-4 max-w-2xl text-xs font-bold uppercase tracking-[0.22em] text-white/60 sm:text-sm">
             {activeTab === 'venues'
-              ? "THE SPACES THAT SET THE PULSE. EXPLORE PUNE, IN'S FINEST CIRCUITS."
+              ? "THE SPACES THAT SET THE PULSE. EXPLORE THE CITY'S FINEST ROOMS."
               : 'THE CREATORS, CURATORS, AND ORGANIZERS DRIVING THE CITY AFTER DARK.'}
           </p>
 
@@ -87,6 +80,7 @@ export function DirectoryLanding({
           <div className="mt-8 inline-flex rounded-full border border-white/10 bg-white/[0.04] p-1.5 backdrop-blur-2xl shadow-inner">
             <button
               type="button"
+              aria-pressed={activeTab === 'venues'}
               onClick={() => {
                 setActiveTab('venues');
               }}
@@ -100,6 +94,7 @@ export function DirectoryLanding({
             </button>
             <button
               type="button"
+              aria-pressed={activeTab === 'hosts'}
               onClick={() => {
                 setActiveTab('hosts');
               }}
@@ -145,38 +140,20 @@ export function DirectoryLanding({
           </div>
         </div>
 
-        {/* Quick Filter Pills Bar */}
-        <div className="mt-6 flex items-center gap-3 overflow-x-auto pb-3 max-w-5xl mx-auto no-scrollbar">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedFilter(null);
-            }}
-            className="flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-black uppercase tracking-widest text-white shrink-0 hover:bg-white hover:text-black transition-colors"
-          >
-            <svg
-              aria-hidden="true"
-              className="size-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <line x1="4" x2="20" y1="6" y2="6" />
-              <line x1="8" x2="16" y1="12" y2="12" />
-              <line x1="10" x2="14" y1="18" y2="18" />
-            </svg>
-            FILTER
-          </button>
-
-          {quickFilters.map((filter) => {
-            const isActive = selectedFilter === filter;
+        {/* City Filter Pills */}
+        <div
+          className="mt-6 flex items-center gap-3 overflow-x-auto pb-3 max-w-5xl mx-auto no-scrollbar"
+          aria-label="Filter by city"
+        >
+          {[null, ...cityFilters].map((city) => {
+            const isActive = selectedCity === city;
             return (
               <button
-                key={filter}
+                key={city ?? 'all'}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => {
-                  setSelectedFilter(isActive ? null : filter);
+                  setSelectedCity(city);
                 }}
                 className={`rounded-full px-5 py-2.5 text-xs font-black uppercase tracking-widest shrink-0 transition-all ${
                   isActive
@@ -184,7 +161,7 @@ export function DirectoryLanding({
                     : 'border border-white/10 bg-white/[0.04] text-white/60 hover:border-white/25 hover:text-white'
                 }`}
               >
-                {filter}
+                {city ?? 'All cities'}
               </button>
             );
           })}
@@ -192,10 +169,34 @@ export function DirectoryLanding({
 
         {/* Cards Grid */}
         <div className="mt-10">
-          <h2 className="mb-6 text-2xl font-black uppercase tracking-tight text-white sm:text-3xl">
-            {activeTab === 'venues' ? 'Venues' : 'Hosts'}
-          </h2>
-          {activeTab === 'venues' ? (
+          <div className="mb-6 flex items-end justify-between gap-4">
+            <h2 className="text-2xl font-black uppercase tracking-tight text-white sm:text-3xl">
+              {activeTab === 'venues' ? 'Venues' : 'Hosts'}
+            </h2>
+            <p
+              aria-live="polite"
+              className="text-[10px] font-black uppercase tracking-[0.2em] text-white/50"
+            >
+              {visibleCount} {visibleCount === 1 ? 'result' : 'results'}
+            </p>
+          </div>
+          {visibleCount === 0 ? (
+            <div className="rounded-[2rem] border border-white/10 bg-white/[0.04] px-6 py-20 text-center">
+              <p className="text-xs font-black uppercase tracking-[0.3em] text-[#FF6B4A]">
+                No results
+              </p>
+              <h3 className="mt-4 text-3xl font-black uppercase">
+                No {activeTab} match your search
+              </h3>
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="mt-7 min-h-11 rounded-full border border-white/20 px-6 py-3 text-xs font-black uppercase tracking-[0.2em] transition-colors hover:bg-white hover:text-black"
+              >
+                Clear filters
+              </button>
+            </div>
+          ) : activeTab === 'venues' ? (
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {filteredVenues.map((venue) => (
                 <Link

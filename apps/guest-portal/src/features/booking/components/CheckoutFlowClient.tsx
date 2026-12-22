@@ -37,8 +37,16 @@ export function CheckoutFlowClient({
     ? requestedTier
     : event.ticketTiers[0]?.id;
   const [step, setStep] = useState<CheckoutStep>(1);
+  const initialTierMaximum =
+    event.ticketTiers.find((tier) => tier.id === initialTier)?.maximumQuantity ?? 1;
+  // The quantity travels with the tier in the URL (`?tier=…&qty=…`) from the event page.
+  const requestedQuantity =
+    initialTierId === undefined ? Number.parseInt(searchParams.get('qty') ?? '1', 10) : 1;
+  const initialQuantity = Number.isFinite(requestedQuantity)
+    ? Math.min(Math.max(requestedQuantity, 1), initialTierMaximum)
+    : 1;
   const [quantities, setQuantities] = useState<Record<string, number>>(
-    initialTier ? { [initialTier]: 1 } : {},
+    initialTier ? { [initialTier]: initialQuantity } : {},
   );
   const [attendee, setAttendee] = useState({ name: '', email: '', phone: '' });
   const [paymentPreview, setPaymentPreview] = useState<PaymentPreview | null>(null);
@@ -117,7 +125,9 @@ export function CheckoutFlowClient({
                       {tier.description}
                     </p>
                     <p className="mt-3 text-sm font-black text-white">
-                      {moneyFormatter.format(tier.price.amountPaise / 100)}
+                      {tier.price.amountPaise > 0
+                        ? moneyFormatter.format(tier.price.amountPaise / 100)
+                        : 'Free'}
                     </p>
                   </div>
 

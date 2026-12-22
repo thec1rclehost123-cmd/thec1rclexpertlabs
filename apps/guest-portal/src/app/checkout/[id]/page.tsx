@@ -1,8 +1,9 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 
 import { PrivateDataUnavailable } from '@/components/private/PrivateDataUnavailable';
 import { CheckoutView } from '@/features/booking/components/CheckoutView';
 import { findBookingEventFixture } from '@/features/booking/fixtures/booking.fixture';
+import { hasEventEnded } from '@/features/events/event-catalog.fixture';
 import { requireGuestSession } from '@/lib/auth/require-session';
 import { buildPrivateMetadata } from '@/lib/seo/metadata';
 import { isProductionSeo } from '@/lib/seo/site';
@@ -37,6 +38,8 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
   if (isProductionSeo()) return <PrivateDataUnavailable title="Checkout unavailable" />;
   const event = findBookingEventFixture(decodeURIComponent(id));
   if (!event) notFound();
+  // Past events are not bookable; the event page explains that it has ended.
+  if (hasEventEnded(event)) redirect(`/event/${encodeURIComponent(event.id)}`);
 
   return <CheckoutView event={event} />;
 }

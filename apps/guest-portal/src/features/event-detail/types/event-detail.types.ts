@@ -12,7 +12,7 @@ export interface EventDetailTicketTier {
   name: string;
   description: string;
   price: EventDetailMoney | null;
-  availabilityLabel: string;
+  maximumQuantity: number;
 }
 
 export interface EventDetailGuest {

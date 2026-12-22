@@ -1,3 +1,4 @@
+import { InfoPage } from '@/components/content/InfoPage';
 import { buildPublicMetadata } from '@/lib/seo/metadata';
 
 import type { Metadata } from 'next';
@@ -13,13 +14,35 @@ export function generateMetadata(): Metadata {
 
 export default function AboutPage() {
   return (
-    <div className="relative z-10 mx-auto max-w-6xl px-6 pt-32 pb-20 text-center">
-      <h1 className="text-4xl sm:text-6xl font-black uppercase tracking-tighter text-white mb-4">
-        ABOUT THE C1RCLE
-      </h1>
-      <p className="text-sm font-medium text-white/50 uppercase tracking-widest">
-        Discover Life Offline
-      </p>
-    </div>
+    <InfoPage
+      tagline="Discover Life Offline"
+      title="ABOUT THE C1RCLE"
+      intro="THE C1RCLE helps you discover life offline: the right nights, the right rooms and the people who make a city move after dark."
+      sections={[
+        {
+          heading: 'What we do',
+          body: [
+            'We bring events, venues and hosts into one place. Browse what is happening in your city, book entry in a few taps and keep every ticket on your phone.',
+            'For hosts and venues, THE C1RCLE runs guestlists, ticketing and door check-in, so moving people from online hype to real doors takes less effort.',
+          ],
+        },
+        {
+          heading: 'For guests',
+          body: [
+            'Find nightlife, live music, art and community events in Mumbai, Pune, Bengaluru and more. Follow the hosts you love, see who is going and get your passes without the queue.',
+          ],
+        },
+        {
+          heading: 'For hosts and venues',
+          body: [
+            'Publish events, sell tickets, manage guestlists and track promoters from one dashboard. At the door, staff scan tickets with the C1RCLE scanner app.',
+          ],
+        },
+        {
+          heading: 'Get in touch',
+          body: ['Questions, partnerships or feedback? Reach us through the Help page.'],
+        },
+      ]}
+    />
   );
 }

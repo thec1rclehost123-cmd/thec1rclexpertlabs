@@ -1,5 +1,6 @@
 import Link from 'next/link';
 
+import { hasEventEnded } from '@/features/events/event-catalog.fixture';
 import { exploreFixture } from '@/features/explore/fixtures/explore.fixture';
 import { HomeFeaturedDropsClient } from '@/features/home/components/HomeFeaturedDropsClient';
 import { HomeFeaturedEvents } from '@/features/home/components/HomeFeaturedEvents';
@@ -81,7 +82,10 @@ export default async function HomePage() {
       ) : (
         <>
           <HomeFeaturedDropsClient content={homeFixture.drops} />
-          <HomeFeaturedEvents content={homeFixture.featured} events={exploreFixture.events} />
+          <HomeFeaturedEvents
+            content={homeFixture.featured}
+            events={exploreFixture.events.filter((event) => !hasEventEnded(event))}
+          />
         </>
       )}
       <PhotoStringGallery />

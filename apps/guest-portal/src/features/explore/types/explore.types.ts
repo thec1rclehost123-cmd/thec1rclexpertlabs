@@ -10,6 +10,7 @@ export interface ExploreEvent {
   category: string;
   image: string;
   startsAt: string;
+  endsAt: string;
   venue: string;
   city: string;
   cityKey: string;

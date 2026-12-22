@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 import { Breadcrumbs } from '@/components/seo/Breadcrumbs';
+import { hasEventEnded } from '@/features/events/event-catalog.fixture';
 
 import { getEventAccentClasses, getGuestToneClass } from '../eventDetailPalette';
 
@@ -33,7 +34,7 @@ const lifecycleCopy: Partial<Record<EventLifecycle, { title: string; detail: str
   },
   cancelled: {
     title: 'Event cancelled',
-    detail: 'The organizer has cancelled this event. No fixture action is available.',
+    detail: 'The organizer has cancelled this event. Explore current experiences instead.',
   },
   completed: {
     title: 'Event completed',
@@ -42,11 +43,16 @@ const lifecycleCopy: Partial<Record<EventLifecycle, { title: string; detail: str
 };
 
 export function EventDetailView({ event }: { event: EventDetailFixture }) {
-  const lifecycle = lifecycleCopy[event.lifecycle];
+  // A past event must never show buy options, whatever its stored lifecycle says.
+  const lifecycle = lifecycleCopy[hasEventEnded(event) ? 'completed' : event.lifecycle];
   const accent = getEventAccentClasses(event.accentTone);
   const startingPricePaise = Math.min(
     ...event.ticketTiers.map((tier) => tier.price?.amountPaise ?? 0),
   );
+  const buyLabel =
+    startingPricePaise > 0
+      ? `Buy tickets from ${moneyFormatter.format(startingPricePaise / 100)}`
+      : 'Get free passes';
   const mapHref = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
     `${event.venue}, ${event.address}`,
   )}`;
@@ -75,7 +81,7 @@ export function EventDetailView({ event }: { event: EventDetailFixture }) {
   }
 
   return (
-    <div className="relative z-10 min-h-screen overflow-x-clip pb-36 pt-24 text-white sm:pt-28">
+    <div className="relative z-10 min-h-screen overflow-x-clip pb-36 pt-24 text-white sm:pt-28 lg:pb-16">
       <EventBackdrop accentTone={event.accentTone} />
 
       <div className="relative mx-auto max-w-[1380px] px-4 sm:px-6 lg:px-8">
@@ -152,9 +158,7 @@ export function EventDetailView({ event }: { event: EventDetailFixture }) {
                 </div>
                 <div>
                   <p className="text-sm font-bold text-white">{event.interestedCount} interested</p>
-                  <p className="text-[9px] uppercase tracking-[0.18em] text-white/35">
-                    Guestlist preview
-                  </p>
+                  <p className="text-[9px] uppercase tracking-[0.18em] text-white/35">Guestlist</p>
                 </div>
               </div>
               <Link
@@ -213,12 +217,14 @@ export function EventDetailView({ event }: { event: EventDetailFixture }) {
         </div>
       </div>
 
-      <div className="fixed inset-x-0 bottom-4 z-40 px-4">
+      {/* Phones only: on desktop the ticket panel stays in view, and a fixed bar
+          there covered the ticket section heading. */}
+      <div className="fixed inset-x-0 bottom-4 z-40 px-4 lg:hidden">
         <Link
           href={`/checkout/${event.slug}`}
           className={`mx-auto flex min-h-14 max-w-xl items-center justify-center rounded-full px-7 py-3 text-center text-sm font-black text-white transition-transform hover:scale-[1.015] active:scale-[0.985] motion-reduce:transition-none ${accent.solid} ${accent.stickyShadow}`}
         >
-          Buy tickets from {moneyFormatter.format(startingPricePaise / 100)}
+          {buyLabel}
         </Link>
       </div>
     </div>

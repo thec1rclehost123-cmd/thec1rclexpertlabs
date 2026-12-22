@@ -1,5 +1,6 @@
 import Link from 'next/link';
 
+import { hasEventEnded } from '@/features/events/event-catalog.fixture';
 import { ExploreDiscoveryClient } from '@/features/explore/components/ExploreDiscoveryClient';
 import { ExploreHeroCarouselClient } from '@/features/explore/components/ExploreHeroCarouselClient';
 import { exploreFixture } from '@/features/explore/fixtures/explore.fixture';
@@ -79,10 +80,15 @@ export default async function ExplorePage() {
       ) : (
         <>
           <section aria-label="Featured events">
-            <ExploreHeroCarouselClient events={exploreFixture.featuredEvents} />
+            <ExploreHeroCarouselClient
+              events={exploreFixture.featuredEvents.filter((event) => !hasEventEnded(event))}
+            />
           </section>
 
-          <ExploreDiscoveryClient events={exploreFixture.events} cities={exploreFixture.cities} />
+          <ExploreDiscoveryClient
+            events={exploreFixture.events.filter((event) => !hasEventEnded(event))}
+            cities={exploreFixture.cities}
+          />
         </>
       )}
     </div>

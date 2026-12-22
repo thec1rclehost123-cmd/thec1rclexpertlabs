@@ -27,10 +27,10 @@ describe('CheckoutView', () => {
     expect(event).toBeDefined();
     if (!event) return;
 
-    render(<CheckoutView event={event} initialTierId="gallery-pass" />);
+    render(<CheckoutView event={event} initialTierId={event.ticketTiers[0]?.id} />);
     expect(screen.getByRole('heading', { name: 'Select tickets' })).toBeInTheDocument();
 
-    const increaseBtn = screen.getByRole('button', { name: 'Increase Gallery Pass count' });
+    const increaseBtn = screen.getByRole('button', { name: 'Increase General Admission count' });
     expect(increaseBtn).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue to details →' }));
@@ -54,7 +54,16 @@ describe('CheckoutView', () => {
     expect(event).toBeDefined();
     if (!event) return;
 
-    render(<CheckoutView event={event} initialTierId="gallery-pass" />);
+    render(<CheckoutView event={event} initialTierId={event.ticketTiers[0]?.id} />);
     expect(screen.getByText('Fees')).toBeInTheDocument();
+  });
+
+  it('labels free tiers as free instead of ₹0', () => {
+    const event = bookingEventFixtures.find((candidate) => candidate.id === 'art-collective');
+    expect(event).toBeDefined();
+    if (!event) return;
+
+    render(<CheckoutView event={event} initialTierId="free-entry" />);
+    expect(screen.getByText('Free')).toBeInTheDocument();
   });
 });

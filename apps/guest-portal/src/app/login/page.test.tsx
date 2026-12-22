@@ -1,80 +1,196 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ApiClientError } from '@c1rcle/api-client';
 
 import { loginFixture } from '../../features/auth/fixtures/login.fixture';
 
-import { isValidFixtureOtp, LoginPageClient } from './login-page-client';
+import { LoginPageClient } from './login-page-client';
+
+import type * as GuestAuth from '../../lib/auth/guest-auth';
+
+const { auth, search } = vi.hoisted(() => ({
+  auth: {
+    loginWithEmail: vi.fn(),
+    signupWithEmail: vi.fn(),
+    sendEmailCode: vi.fn(),
+    verifyEmailCode: vi.fn(),
+    startGoogleSignIn: vi.fn(),
+    navigateTo: vi.fn(),
+  },
+  search: { value: '' },
+}));
+
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(search.value),
+}));
+
+vi.mock('../../lib/auth/guest-auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof GuestAuth>();
+  return { ...actual, ...auth };
+});
+
+const assign = auth.navigateTo;
+
+beforeEach(() => {
+  Object.values(auth).forEach((mock) => mock.mockReset());
+  search.value = '';
+});
+
+function openEmailLogin() {
+  fireEvent.click(screen.getByRole('button', { name: /continue with email/i }));
+}
+
+function fill(label: RegExp, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
 
 describe('LoginPage', () => {
-  it('renders the mobile-aligned provider choices without email and password fields', () => {
+  it('offers Google, email and guest access — no Apple or phone buttons', () => {
     render(<LoginPageClient />);
 
-    expect(screen.getByText(/GET IN/i)).toBeInTheDocument();
     expect(screen.getByText(loginFixture.hero.tagline)).toBeInTheDocument();
-    expect(
-      screen.queryByText(/fixture data|ui preview|no authentication/i),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /continue with apple/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continue with google/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /continue with phone number/i })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/email address/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /continue with email/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /explore as guest/i })).toHaveAttribute(
+      'href',
+      '/explore',
+    );
+    expect(screen.queryByRole('button', { name: /apple/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /phone/i })).not.toBeInTheDocument();
   });
 
-  it('moves Apple and Google choices into onboarding without success claims', () => {
+  it('signs in with email and password, then returns to the safe next path', async () => {
+    search.value = 'next=%2Fcheckout%2Fneon-nights';
+    auth.loginWithEmail.mockResolvedValue(undefined);
     render(<LoginPageClient />);
 
-    fireEvent.click(screen.getByRole('button', { name: /continue with apple/i }));
-    expect(screen.getByRole('heading', { name: /what should we call you/i })).toBeInTheDocument();
-    expect(
-      screen.queryByText(/signed in|account created|ui preview|fixture/i),
-    ).not.toBeInTheDocument();
+    openEmailLogin();
+    fill(/email address/i, ' guest@example.com ');
+    fill(/^password$/i, 'secret-pass');
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
 
-    fireEvent.click(screen.getByRole('button', { name: /go back/i }));
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith('/checkout/neon-nights');
+    });
+    expect(auth.loginWithEmail).toHaveBeenCalledWith('guest@example.com', 'secret-pass');
+  });
+
+  it('ignores an unsafe next path', async () => {
+    search.value = 'next=https%3A%2F%2Fevil.example';
+    auth.loginWithEmail.mockResolvedValue(undefined);
+    render(<LoginPageClient />);
+
+    openEmailLogin();
+    fill(/email address/i, 'guest@example.com');
+    fill(/^password$/i, 'secret-pass');
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith('/explore');
+    });
+  });
+
+  it('shows one generic message for wrong credentials', async () => {
+    auth.loginWithEmail.mockRejectedValue(
+      new ApiClientError({
+        code: 'unauthorized',
+        status: 401,
+        message: 'x',
+        requestId: undefined,
+        fieldErrors: undefined,
+      }),
+    );
+    render(<LoginPageClient />);
+
+    openEmailLogin();
+    fill(/email address/i, 'guest@example.com');
+    fill(/^password$/i, 'wrong');
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/incorrect email or password/i);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('validates the email form before calling the server', () => {
+    render(<LoginPageClient />);
+
+    openEmailLogin();
+    fill(/email address/i, 'not-an-email');
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/valid email/i);
+    expect(auth.loginWithEmail).not.toHaveBeenCalled();
+  });
+
+  it('creates an account, emails a code and verifies it', async () => {
+    auth.signupWithEmail.mockResolvedValue(undefined);
+    auth.sendEmailCode.mockResolvedValue(undefined);
+    auth.verifyEmailCode.mockResolvedValue(undefined);
+    render(<LoginPageClient />);
+
+    fireEvent.click(screen.getByRole('button', { name: /create an account/i }));
+    fill(/^name$/i, 'Aayush');
+    fill(/email address/i, 'new@example.com');
+    fill(/^password$/i, 'long-enough');
+    fill(/confirm password/i, 'long-enough');
+    fireEvent.click(screen.getByRole('button', { name: /^create account$/i }));
+
+    expect(await screen.findByLabelText(/verification code/i)).toBeInTheDocument();
+    expect(auth.signupWithEmail).toHaveBeenCalledWith({
+      displayName: 'Aayush',
+      email: 'new@example.com',
+      password: 'long-enough',
+    });
+    expect(auth.sendEmailCode).toHaveBeenCalledWith('new@example.com');
+
+    fill(/verification code/i, '123456');
+    fireEvent.click(screen.getByRole('button', { name: /verify email/i }));
+
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith('/explore');
+    });
+    expect(auth.verifyEmailCode).toHaveBeenCalledWith('new@example.com', '123456');
+  });
+
+  it('rejects mismatched passwords at sign-up', () => {
+    render(<LoginPageClient />);
+
+    fireEvent.click(screen.getByRole('button', { name: /create an account/i }));
+    fill(/^name$/i, 'Aayush');
+    fill(/email address/i, 'new@example.com');
+    fill(/^password$/i, 'long-enough');
+    fill(/confirm password/i, 'different');
+    fireEvent.click(screen.getByRole('button', { name: /^create account$/i }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/do not match/i);
+    expect(auth.signupWithEmail).not.toHaveBeenCalled();
+  });
+
+  it('opens sign-up directly for ?mode=register', () => {
+    search.value = 'mode=register';
+    render(<LoginPageClient />);
+    expect(screen.getByLabelText(/confirm password/i)).toBeInTheDocument();
+  });
+
+  it('redirects to Google with the safe next path', async () => {
+    auth.startGoogleSignIn.mockResolvedValueOnce('https://accounts.google.com/o/oauth2/auth?x=1');
+    render(<LoginPageClient />);
+
     fireEvent.click(screen.getByRole('button', { name: /continue with google/i }));
-    expect(screen.getByRole('heading', { name: /what should we call you/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/auth?x=1');
+    });
+    expect(auth.startGoogleSignIn).toHaveBeenCalledWith('/explore');
   });
 
-  it('previews phone verification with an exact fixture OTP and no SMS claim', () => {
-    render(<LoginPageClient />);
-
-    fireEvent.click(screen.getByRole('button', { name: /continue with phone number/i }));
-    fireEvent.change(screen.getByLabelText(/mobile number/i), { target: { value: '9876543210' } });
-    fireEvent.click(screen.getByRole('button', { name: /send demo code/i }));
-
-    expect(screen.getByRole('heading', { name: /enter your code/i })).toBeInTheDocument();
-
-    const otpInput = screen.getByLabelText(/enter verification code/i);
-    fireEvent.change(otpInput, { target: { value: '654321' } });
-    fireEvent.click(screen.getByRole('button', { name: /verify preview/i }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/invalid verification code/i);
-
-    fireEvent.change(otpInput, { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: /verify preview/i }));
-    expect(screen.getByRole('heading', { name: /what should we call you/i })).toBeInTheDocument();
-    expect(screen.queryByText(/session|fixture|ui preview/i)).not.toBeInTheDocument();
-  });
-
-  it('continues through the mobile-style identity and city onboarding', () => {
+  it('reports when Google sign-in is unavailable', async () => {
+    auth.startGoogleSignIn.mockRejectedValue(new Error('unavailable'));
     render(<LoginPageClient />);
 
     fireEvent.click(screen.getByRole('button', { name: /continue with google/i }));
-    fireEvent.change(screen.getByLabelText(/preferred name/i), { target: { value: 'Aayush' } });
-    fireEvent.change(screen.getByLabelText(/date of birth/i), { target: { value: '2000-01-01' } });
-    fireEvent.click(screen.getByRole('button', { name: /^continue$/i }));
-
-    expect(screen.getByRole('heading', { name: /where are you going out/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Mumbai' }));
-    fireEvent.click(screen.getByRole('button', { name: /^continue$/i }));
-    expect(screen.getByRole('heading', { name: /what kind of nights/i })).toBeInTheDocument();
-  });
-
-  it('keeps fixture OTP validation exact and isolated from backend code', () => {
-    expect(loginFixture.defaultOtp).toBe('123456');
-    expect(isValidFixtureOtp('123456')).toBe(true);
-    expect(isValidFixtureOtp('654321')).toBe(false);
-    expect(isValidFixtureOtp('12345')).toBe(false);
-    expect(isValidFixtureOtp('1234567')).toBe(false);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/google sign-in is not available/i);
+    expect(assign).not.toHaveBeenCalled();
   });
 });

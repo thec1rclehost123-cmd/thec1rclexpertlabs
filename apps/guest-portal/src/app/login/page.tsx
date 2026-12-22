@@ -1,5 +1,4 @@
-// FIXTURE_ONLY: Temporary UI development page.
-// Must not be used as a production API fallback.
+import { Suspense } from 'react';
 
 import { buildPrivateMetadata } from '@/lib/seo/metadata';
 
@@ -13,5 +12,9 @@ export const metadata: Metadata = buildPrivateMetadata(
 );
 
 export default function LoginPage() {
-  return <LoginPageClient />;
+  return (
+    <Suspense fallback={null}>
+      <LoginPageClient />
+    </Suspense>
+  );
 }

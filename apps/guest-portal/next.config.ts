@@ -6,8 +6,34 @@ import type { NextConfig } from 'next';
  * This application builds, runs and deploys independently of the other two.
  * Anything shared belongs in a package, not in a config copied between apps.
  */
+/**
+ * Hosts other than localhost that may load dev-server assets. Next.js blocks
+ * cross-origin dev assets by default, so opening the dev build via a LAN
+ * address (e.g. http://192.168.1.10:3000 to test on another device) served the
+ * HTML but no JavaScript: every button, filter and menu silently did nothing.
+ * Taken from the app's own URL settings plus `DEV_ALLOWED_ORIGINS`
+ * (comma-separated hostnames). Has no effect on production builds.
+ */
+function devAllowedOrigins(): string[] {
+  const hosts = new Set<string>();
+  for (const url of [process.env['NEXT_PUBLIC_GUEST_PORTAL_URL'], process.env['SITE_URL']]) {
+    if (!url) continue;
+    try {
+      hosts.add(new URL(url).hostname);
+    } catch {
+      // Ignore malformed values; config validation reports them elsewhere.
+    }
+  }
+  for (const host of (process.env['DEV_ALLOWED_ORIGINS'] ?? '').split(',')) {
+    if (host.trim()) hosts.add(host.trim());
+  }
+  hosts.delete('localhost');
+  return [...hosts];
+}
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  allowedDevOrigins: devAllowedOrigins(),
   poweredByHeader: false,
 
   // Resolve metadata before streaming so missing public entities return a real

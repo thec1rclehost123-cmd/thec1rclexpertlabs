@@ -3,30 +3,21 @@
 import Link from 'next/link';
 import React from 'react';
 
-import { CitySelectorStep } from './CitySelectorStep';
-import { OtpVerifyStep } from './OtpVerifyStep';
-import { PhoneStep } from './PhoneStep';
-
-import type {
-  AuthProviderPreview,
-  AuthStep,
-  LoginFixtureData,
-  LoginFormState,
-  LoginStatusState,
-} from '../types/login.types';
+import type { AuthStep, LoginFormState, LoginStatusState } from '../types/login.types';
 
 interface LoginFormCardProps {
   step: AuthStep;
   form: LoginFormState;
   status: LoginStatusState;
-  fixture: LoginFixtureData;
-  onProvider: (provider: Exclude<AuthProviderPreview, null>) => void;
-  onFormChange: (field: keyof LoginFormState, value: string | string[]) => void;
+  pending: boolean;
+  /** True while an email code is being (re)sent, so the button does not claim to verify. */
+  sendingCode: boolean;
+  googlePending: boolean;
+  onGoogle: () => void;
+  onStep: (step: AuthStep) => void;
+  onFormChange: (field: keyof LoginFormState, value: string) => void;
   onSubmit: (event: React.SyntheticEvent<HTMLFormElement>) => void;
-  onToggleChoice: (field: 'tastes' | 'intents', value: string) => void;
-  onEditPhone: () => void;
-  onResendOtp: () => void;
-  onRestart: () => void;
+  onResendCode: () => void;
 }
 
 const headings: Record<
@@ -39,57 +30,37 @@ const headings: Record<
     accent: 'THE C1RCLE.',
     subtitle: 'Choose how you want to continue.',
   },
-  phone: {
-    eyebrow: 'PHONE · STEP 01',
-    title: "WHAT'S YOUR",
-    accent: 'NUMBER?',
-    subtitle: 'Enter your number to continue.',
+  email_login: {
+    eyebrow: 'SIGN IN',
+    title: 'WELCOME',
+    accent: 'BACK.',
+    subtitle: 'Sign in with your email and password.',
   },
-  verify_otp: {
-    eyebrow: 'PHONE · STEP 02',
+  signup: {
+    eyebrow: 'CREATE ACCOUNT',
+    title: 'JOIN',
+    accent: 'THE C1RCLE.',
+    subtitle: 'Create your member account.',
+  },
+  verify_email: {
+    eyebrow: 'VERIFY EMAIL',
     title: 'ENTER YOUR',
     accent: 'CODE.',
-    subtitle: 'Enter the six-digit verification code.',
-  },
-  identity: {
-    eyebrow: 'ONBOARDING · 01 OF 04',
-    title: 'WHAT SHOULD WE',
-    accent: 'CALL YOU?',
-    subtitle: 'Your name and age help shape your guest profile.',
-  },
-  city: {
-    eyebrow: 'ONBOARDING · 02 OF 04',
-    title: 'WHERE ARE YOU',
-    accent: 'GOING OUT?',
-    subtitle: 'Choose the city you want to discover first.',
-  },
-  tastes: {
-    eyebrow: 'ONBOARDING · 03 OF 04',
-    title: 'WHAT KIND OF',
-    accent: 'NIGHTS?',
-    subtitle: 'Pick at least three.',
-  },
-  intent: {
-    eyebrow: 'ONBOARDING · 04 OF 04',
-    title: 'WHAT BRINGS YOU',
-    accent: 'HERE?',
-    subtitle: 'Choose one or more.',
-  },
-  complete: {
-    eyebrow: 'WELCOME IN',
-    title: "YOU'RE READY TO",
-    accent: 'EXPLORE.',
-    subtitle: 'Your preferences are set.',
+    subtitle: 'We sent a six-digit code to your email.',
   },
 };
 
-function AppleMark() {
-  return (
-    <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M17.05 12.54c-.02-2.38 1.95-3.54 2.04-3.6a4.39 4.39 0 0 0-3.45-1.87c-1.45-.15-2.86.87-3.6.87-.75 0-1.88-.85-3.1-.83a4.58 4.58 0 0 0-3.86 2.35c-1.67 2.89-.43 7.14 1.17 9.48.8 1.14 1.73 2.42 2.95 2.37 1.2-.05 1.65-.76 3.1-.76 1.43 0 1.86.76 3.12.73 1.29-.02 2.1-1.15 2.87-2.3a9.4 9.4 0 0 0 1.31-2.68 4.13 4.13 0 0 1-2.55-3.76ZM14.7 5.53a4.2 4.2 0 0 0 .96-3.03 4.27 4.27 0 0 0-2.78 1.44 4.02 4.02 0 0 0-.99 2.92 3.53 3.53 0 0 0 2.81-1.33Z" />
-    </svg>
-  );
-}
+const submitLabels: Record<Exclude<AuthStep, 'methods'>, [idle: string, busy: string]> = {
+  email_login: ['SIGN IN', 'SIGNING IN…'],
+  signup: ['CREATE ACCOUNT', 'CREATING ACCOUNT…'],
+  verify_email: ['VERIFY EMAIL', 'VERIFYING…'],
+};
+
+const labelClass = 'block text-[10px] font-black uppercase tracking-[0.25em] text-white/65';
+const inputClass =
+  'w-full rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-4 text-sm font-bold tracking-wide text-white placeholder:text-white/25 focus:border-[#FF4400]/60 focus:outline-none';
+const linkButtonClass =
+  'text-[10px] font-black uppercase tracking-[0.2em] text-white/55 underline-offset-4 transition-colors hover:text-[#FF4400] hover:underline disabled:opacity-40';
 
 function GoogleMark() {
   return (
@@ -114,37 +85,77 @@ function GoogleMark() {
   );
 }
 
-function ChoiceGrid({
-  options,
-  selected,
-  onToggle,
-}: {
-  options: string[];
-  selected: string[];
-  onToggle: (value: string) => void;
-}) {
+function MailMark() {
   return (
-    <div className="grid grid-cols-2 gap-3">
-      {options.map((option) => {
-        const isSelected = selected.includes(option);
-        return (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={isSelected}
-            onClick={() => {
-              onToggle(option);
-            }}
-            className={`min-h-16 rounded-2xl border px-4 py-3 text-left text-[11px] font-black uppercase tracking-[0.12em] transition-colors ${
-              isSelected
-                ? 'border-[#FF4400] bg-[#FF4400] text-white shadow-[0_10px_30px_rgba(255,68,0,0.2)]'
-                : 'border-white/10 bg-white/[0.04] text-white/70 hover:border-[#FF4400]/50 hover:text-white'
-            }`}
-          >
-            {option}
-          </button>
-        );
-      })}
+    <svg
+      className="h-5 w-5"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      aria-hidden="true"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+        d="M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm0 1 8 6 8-6"
+      />
+    </svg>
+  );
+}
+
+function StatusMessage({ status }: { status: LoginStatusState }) {
+  if (!status.message) return null;
+  return (
+    <p
+      role={status.type === 'error' ? 'alert' : 'status'}
+      className={`rounded-xl border px-4 py-3 text-[10px] font-bold uppercase leading-5 tracking-[0.14em] ${
+        status.type === 'error'
+          ? 'border-red-500/30 bg-red-500/10 text-red-300'
+          : 'border-[#FF4400]/25 bg-[#FF4400]/[0.08] text-[#FF8A5C]'
+      }`}
+    >
+      {status.message}
+    </p>
+  );
+}
+
+function Field({
+  id,
+  label,
+  type = 'text',
+  value,
+  autoComplete,
+  placeholder,
+  onChange,
+  ...rest
+}: {
+  id: string;
+  label: string;
+  type?: string;
+  value: string;
+  autoComplete: string;
+  placeholder?: string;
+  onChange: (value: string) => void;
+} & Pick<React.InputHTMLAttributes<HTMLInputElement>, 'inputMode' | 'maxLength' | 'minLength'>) {
+  return (
+    <div className="space-y-2">
+      <label htmlFor={id} className={labelClass}>
+        {label}
+      </label>
+      <input
+        id={id}
+        type={type}
+        required
+        autoComplete={autoComplete}
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+        className={inputClass}
+        {...rest}
+      />
     </div>
   );
 }
@@ -153,28 +164,16 @@ export function LoginFormCard({
   step,
   form,
   status,
-  fixture,
-  onProvider,
+  pending,
+  sendingCode,
+  googlePending,
+  onGoogle,
+  onStep,
   onFormChange,
   onSubmit,
-  onToggleChoice,
-  onEditPhone,
-  onResendOtp,
-  onRestart,
+  onResendCode,
 }: LoginFormCardProps) {
   const heading = headings[step];
-  const selectedCountry = fixture.supportedCountries.find(
-    (country) => country.code === form.country,
-  );
-  const fullPhone = `${selectedCountry?.dialCode ?? ''} ${form.phone}`.trim();
-  const submitLabel: Partial<Record<AuthStep, string>> = {
-    phone: 'SEND DEMO CODE',
-    verify_otp: 'VERIFY PREVIEW',
-    identity: 'CONTINUE',
-    city: 'CONTINUE',
-    tastes: 'CONTINUE',
-    intent: 'FINISH PREVIEW',
-  };
 
   return (
     <div className="w-full max-w-[460px] space-y-6">
@@ -200,47 +199,36 @@ export function LoginFormCard({
           <div className="space-y-4">
             <button
               type="button"
-              onClick={() => {
-                onProvider('apple');
-              }}
-              className="flex h-14 w-full items-center justify-center gap-3 rounded-2xl bg-white text-xs font-black uppercase tracking-[0.18em] text-black transition-transform hover:-translate-y-0.5"
-            >
-              <AppleMark />
-              Continue with Apple
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onProvider('google');
-              }}
-              className="flex h-14 w-full items-center justify-center gap-3 rounded-2xl bg-white text-xs font-black uppercase tracking-[0.18em] text-black transition-transform hover:-translate-y-0.5"
+              onClick={onGoogle}
+              disabled={googlePending}
+              className="flex h-14 w-full items-center justify-center gap-3 rounded-2xl bg-white text-xs font-black uppercase tracking-[0.18em] text-black transition-transform hover:-translate-y-0.5 disabled:opacity-60"
             >
               <GoogleMark />
-              Continue with Google
+              {googlePending ? 'Connecting…' : 'Continue with Google'}
             </button>
             <button
               type="button"
               onClick={() => {
-                onProvider('phone');
+                onStep('email_login');
               }}
               className="flex h-14 w-full items-center justify-center gap-3 rounded-2xl border border-white/15 bg-white/[0.04] text-xs font-black uppercase tracking-[0.18em] text-white transition-colors hover:border-[#FF4400]/60 hover:bg-[#FF4400]/10"
             >
-              <svg
-                className="h-5 w-5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="1.8"
-                  d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm3 17h4"
-                />
-              </svg>
-              Continue with phone number
+              <MailMark />
+              Continue with email
             </button>
+            <StatusMessage status={status} />
+            <p className="pt-1 text-center text-[10px] font-bold uppercase tracking-[0.18em] text-white/45">
+              New here?{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  onStep('signup');
+                }}
+                className="font-black text-white underline-offset-4 hover:text-[#FF4400] hover:underline"
+              >
+                Create an account
+              </button>
+            </p>
             <div className="flex items-center gap-3 py-3">
               <div className="h-px flex-1 bg-white/10" />
               <span className="text-[9px] font-black uppercase tracking-[0.25em] text-white/30">
@@ -255,162 +243,137 @@ export function LoginFormCard({
               Explore as guest →
             </Link>
           </div>
-        ) : step === 'complete' ? (
-          <div className="space-y-4 text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-[#FF4400]/40 bg-[#FF4400]/10 text-[#FF4400]">
-              <svg
-                className="h-7 w-7"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2.5"
-                  d="m5 12 4 4L19 6"
-                />
-              </svg>
-            </div>
-            <p className="text-sm leading-6 text-white/60">
-              Your profile is ready for the nights you want to discover.
-            </p>
-            <Link
-              href="/explore"
-              className="flex h-14 w-full items-center justify-center rounded-2xl bg-[#FF4400] text-xs font-black uppercase tracking-[0.22em] text-white transition-colors hover:bg-[#ff5b1f]"
-            >
-              Explore events
-            </Link>
-            <button
-              type="button"
-              onClick={onRestart}
-              className="h-11 text-[10px] font-black uppercase tracking-[0.2em] text-white/45 transition-colors hover:text-white"
-            >
-              Start over
-            </button>
-          </div>
         ) : (
-          <form onSubmit={onSubmit} className="space-y-6">
-            {step === 'phone' && (
-              <PhoneStep
-                countries={fixture.supportedCountries}
-                selectedCountry={form.country}
-                phone={form.phone}
-                onCountryChange={(value) => {
-                  onFormChange('country', value);
-                }}
-                onPhoneChange={(value) => {
-                  onFormChange('phone', value);
+          <form onSubmit={onSubmit} className="space-y-5" noValidate>
+            {step === 'signup' && (
+              <Field
+                id="signup-name"
+                label="Name"
+                autoComplete="name"
+                value={form.name}
+                maxLength={200}
+                placeholder="What should we call you?"
+                onChange={(value) => {
+                  onFormChange('name', value);
                 }}
               />
             )}
 
-            {step === 'verify_otp' && (
-              <OtpVerifyStep
-                phone={fullPhone}
-                otp={form.otp}
-                onOtpChange={(value) => {
-                  onFormChange('otp', value);
-                }}
-                onResend={onResendOtp}
-                onEditPhone={onEditPhone}
-              />
+            {(step === 'email_login' || step === 'signup') && (
+              <>
+                <Field
+                  id="auth-email"
+                  label="Email address"
+                  type="email"
+                  autoComplete="email"
+                  value={form.email}
+                  placeholder="you@example.com"
+                  onChange={(value) => {
+                    onFormChange('email', value);
+                  }}
+                />
+                <Field
+                  id="auth-password"
+                  label="Password"
+                  type="password"
+                  autoComplete={step === 'signup' ? 'new-password' : 'current-password'}
+                  value={form.password}
+                  maxLength={128}
+                  {...(step === 'signup' ? { minLength: 8 } : {})}
+                  onChange={(value) => {
+                    onFormChange('password', value);
+                  }}
+                />
+              </>
             )}
 
-            {step === 'identity' && (
-              <div className="space-y-5">
-                <div className="space-y-2">
-                  <label
-                    htmlFor="preferred-name"
-                    className="block text-[10px] font-black uppercase tracking-[0.25em] text-white/65"
-                  >
-                    Preferred name
-                  </label>
-                  <input
-                    id="preferred-name"
-                    type="text"
-                    autoComplete="name"
-                    value={form.name}
-                    onChange={(event) => {
-                      onFormChange('name', event.target.value);
-                    }}
-                    placeholder="WHAT SHOULD WE CALL YOU?"
-                    className="w-full rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-4 text-xs font-bold tracking-widest text-white placeholder:text-white/25 focus:border-[#FF4400]/60 focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label
-                    htmlFor="date-of-birth"
-                    className="block text-[10px] font-black uppercase tracking-[0.25em] text-white/65"
-                  >
-                    Date of birth
-                  </label>
-                  <input
-                    id="date-of-birth"
-                    type="date"
-                    value={form.dateOfBirth}
-                    onChange={(event) => {
-                      onFormChange('dateOfBirth', event.target.value);
-                    }}
-                    className="w-full rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-4 text-xs font-bold uppercase tracking-widest text-white [color-scheme:dark] focus:border-[#FF4400]/60 focus:outline-none"
-                  />
-                  <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-white/35">
-                    You must be 18 or older.
-                  </p>
-                </div>
+            {step === 'signup' && (
+              <>
+                <Field
+                  id="auth-confirm-password"
+                  label="Confirm password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={form.confirmPassword}
+                  maxLength={128}
+                  onChange={(value) => {
+                    onFormChange('confirmPassword', value);
+                  }}
+                />
+                <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-white/35">
+                  At least 8 characters.
+                </p>
+              </>
+            )}
+
+            {step === 'verify_email' && (
+              <div className="space-y-3">
+                <label htmlFor="email-code" className={labelClass}>
+                  Verification code
+                </label>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-white/40">
+                  Sent to <span className="normal-case text-white">{form.email}</span>
+                </p>
+                <input
+                  id="email-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={form.code}
+                  onChange={(event) => {
+                    onFormChange('code', event.target.value.replace(/\D/g, ''));
+                  }}
+                  placeholder="••••••"
+                  className="w-full rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-4 text-center font-mono text-xl font-black tracking-[0.5em] text-white placeholder:text-white/20 focus:border-[#FF4400]/50 focus:outline-none"
+                />
               </div>
             )}
 
-            {step === 'city' && (
-              <CitySelectorStep
-                cities={fixture.availableCities}
-                selectedCity={form.city}
-                onSelectCity={(value) => {
-                  onFormChange('city', value);
-                }}
-              />
-            )}
-
-            {step === 'tastes' && (
-              <ChoiceGrid
-                options={fixture.tasteOptions}
-                selected={form.tastes}
-                onToggle={(value) => {
-                  onToggleChoice('tastes', value);
-                }}
-              />
-            )}
-
-            {step === 'intent' && (
-              <ChoiceGrid
-                options={fixture.intentOptions}
-                selected={form.intents}
-                onToggle={(value) => {
-                  onToggleChoice('intents', value);
-                }}
-              />
-            )}
-
-            {status.message && (
-              <p
-                role={status.type === 'error' ? 'alert' : 'status'}
-                className={`rounded-xl border px-4 py-3 text-[10px] font-bold uppercase leading-5 tracking-[0.14em] ${
-                  status.type === 'error'
-                    ? 'border-red-500/30 bg-red-500/10 text-red-300'
-                    : 'border-[#FF4400]/25 bg-[#FF4400]/[0.08] text-[#FF8A5C]'
-                }`}
-              >
-                {status.message}
-              </p>
-            )}
+            <StatusMessage status={status} />
 
             <button
               type="submit"
-              className="flex h-14 w-full items-center justify-center rounded-2xl bg-[#FF4400] text-xs font-black uppercase tracking-[0.22em] text-white transition-colors hover:bg-[#ff5b1f]"
+              disabled={pending}
+              className="flex h-14 w-full items-center justify-center rounded-2xl bg-[#FF4400] text-xs font-black uppercase tracking-[0.22em] text-white transition-colors hover:bg-[#ff5b1f] disabled:opacity-60"
             >
-              {submitLabel[step] ?? 'Continue'}
+              {sendingCode ? 'SENDING CODE…' : submitLabels[step][pending ? 1 : 0]}
             </button>
+
+            <div className="flex flex-col items-center gap-3 pt-1">
+              {step === 'email_login' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onStep('signup');
+                  }}
+                  className={linkButtonClass}
+                >
+                  New here? Create an account
+                </button>
+              )}
+              {step === 'signup' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onStep('email_login');
+                  }}
+                  className={linkButtonClass}
+                >
+                  Already have an account? Sign in
+                </button>
+              )}
+              {step === 'verify_email' && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={onResendCode}
+                  className={linkButtonClass}
+                >
+                  Resend code
+                </button>
+              )}
+            </div>
           </form>
         )}
       </div>

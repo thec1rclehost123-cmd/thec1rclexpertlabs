@@ -8,7 +8,7 @@ export default function ConfirmationNotFound() {
           Confirmation unavailable
         </p>
         <h1 className="mt-4 text-4xl font-black uppercase tracking-tight">
-          That fixture order could not be found.
+          That order could not be found.
         </h1>
         <Link
           href="/tickets"

@@ -20,6 +20,7 @@ export interface BookingEventFixture {
   image: string;
   accentTone: EventAccentTone;
   startsAt: string;
+  endsAt: string;
   venue: string;
   address: string;
   city: string;

@@ -1,5 +1,20 @@
 @import '@c1rcle/tailwind-config/base.css';
 
+/*
+ * Decorative layers (3D drop ring, photo string, rotated cards) can extend past
+ * the viewport and produced a horizontal scrollbar. `clip` (not `hidden`)
+ * avoids creating a scroll container, so `position: sticky` keeps working.
+ */
+html,
+body {
+  overflow-x: clip;
+}
+
+/* Anchored headings land below the fixed navbar instead of under it. */
+html {
+  scroll-padding-top: 6rem;
+}
+
 @keyframes checkout-number-roll-up {
   from {
     opacity: 0;

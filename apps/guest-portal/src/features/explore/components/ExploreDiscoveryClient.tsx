@@ -11,9 +11,14 @@ import type {
   ExploreSort,
 } from '../types/explore.types';
 
-function isThisWeekend(startsAt: string) {
-  const day = new Date(startsAt).getDay();
-  return day === 0 || day === 6;
+/** True when the event starts on the coming Saturday or Sunday (today included). */
+function isThisWeekend(startsAt: string, now = new Date()) {
+  const day = now.getDay();
+  const daysToSaturday = day === 0 ? -1 : 6 - day;
+  const saturday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysToSaturday);
+  const monday = new Date(saturday.getFullYear(), saturday.getMonth(), saturday.getDate() + 2);
+  const start = Date.parse(startsAt);
+  return start >= saturday.getTime() && start < monday.getTime();
 }
 
 export function ExploreDiscoveryClient({
