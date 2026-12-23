@@ -90,6 +90,47 @@ describe('API reference (/docs)', () => {
     await app.close();
   });
 
+  it('documents guest phone verification and email-code sign-in', async () => {
+    const app = await buildApp({ config: testConfig() });
+    const doc = (await app.inject('/docs/auth/openapi.json')).json<{
+      paths: Record<
+        string,
+        Record<
+          string,
+          OpenApiOperation & {
+            summary?: string;
+            description?: string;
+            responses: Record<string, unknown>;
+          }
+        >
+      >;
+    }>();
+
+    for (const path of ['/api/v2/auth/phone/otp/send', '/api/v2/auth/phone/otp/verify']) {
+      const op = doc.paths[path]?.post;
+      expect(op?.summary).toContain('guest');
+      expect(op?.description).toContain('Guest panel only');
+      // Needs a session even though the Auth category is public.
+      expect(op?.security).toBeUndefined();
+      expect(Object.keys(op?.responses ?? {})).toEqual(
+        expect.arrayContaining(['401', '403', '409', '422', '503']),
+      );
+      expect(op?.requestBody).toMatchObject({
+        content: {
+          'application/json': { schema: { properties: { phoneNumber: { type: 'string' } } } },
+        },
+      });
+    }
+
+    for (const path of ['/api/v2/auth/email-otp/send', '/api/v2/auth/email-otp/sign-in']) {
+      const op = doc.paths[path]?.post;
+      expect(op?.description).toContain('Guest panel only');
+      expect(op?.security).toEqual([]);
+      expect(op?.responses).not.toHaveProperty('401');
+    }
+    await app.close();
+  });
+
   it('rejects unknown categories and is off in production unless enabled', async () => {
     const app = await buildApp({ config: testConfig() });
     expect((await app.inject('/docs/nope')).statusCode).toBe(404);

@@ -101,7 +101,7 @@ export const API_DOCS_CATEGORIES: readonly ApiDocsCategory[] = [
     slug: 'auth',
     title: 'Auth',
     description:
-      'Sign up, log in and out, sessions and refresh, password reset and change, OTP, and invitations addressed to the signed-in user.',
+      'Sign up, log in and out, sessions and refresh, password reset and change, OTP, guest email-code sign-in and one-time guest phone verification, and invitations addressed to the signed-in user.',
     icon: 'K',
     accent: '#e11d48',
     authenticated: false,
@@ -144,7 +144,73 @@ const PUBLIC_PATHS = startsWithAny(
   '/auth/reset-password',
   '/auth/refresh',
   '/auth/otp',
+  '/auth/email-otp',
+  '/auth/guest/signup',
 );
+
+/**
+ * Routes inside a public category (Auth) that nevertheless need a session, so
+ * the reference shows the lock and the 401/403 responses.
+ */
+const SESSION_PATHS = startsWithAny('/auth/phone');
+
+export interface ApiDocsRouteNote {
+  summary: string;
+  description?: string;
+  /** Status → description, for responses beyond the generic set. */
+  responses?: Record<string, string>;
+}
+
+const GUEST_ONLY =
+  'Guest panel only. Partner and admin accounts behave exactly as before and cannot use this route.';
+
+/** Hand-written notes for routes whose behaviour the request schema alone cannot convey. */
+const ROUTE_NOTES: Record<string, ApiDocsRouteNote> = {
+  'POST /auth/guest/signup/otp/send': {
+    summary: 'Send a registration code by email or SMS (guest)',
+    description: `${GUEST_ONLY} Step 1 of passwordless guest registration. \`{method:'email', email}\` emails a 6-digit code (valid 10 minutes); \`{method:'phone', phoneNumber}\` texts one to an E.164 number (valid 5 minutes). 5 attempts per code; a new send replaces the previous code.`,
+    responses: {
+      '409': 'Email or phone number already has an account (sign in instead)',
+      '503': 'Code delivery is not available (e.g. no SMS provider)',
+    },
+  },
+  'POST /auth/guest/signup': {
+    summary: 'Create a guest account with the registration code (guest)',
+    description: `${GUEST_ONLY} Step 2. Send the code with \`displayName\` and either \`email\` (\`method:'email'\`) or \`phoneNumber\` (\`method:'phone'\`), never both. Creates a guest account with no password, marks the proven channel verified and returns a session (201, same body as /auth/login, plus the session cookie). Afterwards the guest signs in with an email code, Google or Apple.`,
+    responses: {
+      '400': 'Invalid or expired code',
+      '409': 'Email or phone number already has an account',
+    },
+  },
+  'POST /auth/phone/otp/send': {
+    summary: 'Send a phone verification code (guest)',
+    description: `${GUEST_ONLY} Sends a 6-digit SMS code (valid 5 minutes, 5 attempts) to an E.164 number for the signed-in guest. Verification happens once per account; the phone is never a sign-in method. Partner/admin sessions get 403 and no SMS is sent.`,
+    responses: {
+      '403': 'Not a guest account',
+      '409': 'Phone number already verified',
+      '503': 'Phone verification is not available yet (no SMS provider)',
+    },
+  },
+  'POST /auth/phone/otp/verify': {
+    summary: 'Verify the phone code and attach the number (guest)',
+    description: `${GUEST_ONLY} Checks the code and attaches the number to the signed-in guest. Returns the updated session; \`user.phoneNumber\` is only ever reported once verified. Every code failure (wrong, expired, too many attempts) is one 400 "Invalid or expired code.".`,
+    responses: {
+      '400': 'Invalid or expired code, or invalid phone number',
+      '403': 'Not a guest account',
+      '409': 'Already verified, or number linked to another account',
+      '503': 'Phone verification is not available yet (no SMS provider)',
+    },
+  },
+  'POST /auth/email-otp/send': {
+    summary: 'Email a sign-in code (guest)',
+    description: `${GUEST_ONLY} Emails a 6-digit sign-in code (valid 10 minutes, 5 attempts) to an existing guest account. Always answers the same generic acknowledgement, whether the address is a guest, a partner/admin (no email is sent) or unknown.`,
+  },
+  'POST /auth/email-otp/sign-in': {
+    summary: 'Sign in with an emailed code (guest)',
+    description: `${GUEST_ONLY} Exchanges the emailed code for a session (same body as /auth/login, plus the session cookie). A wrong or expired code, an unknown address and a partner/admin address all get the same 400 "Invalid or expired code.".`,
+    responses: { '400': 'Invalid or expired code' },
+  },
+};
 
 export const API_PREFIX = '/api/v2';
 
@@ -159,4 +225,12 @@ export function categorize(url: string): ApiDocsCategory {
 
 export function isPublicPath(url: string): boolean {
   return PUBLIC_PATHS(stripApiPrefix(url));
+}
+
+export function isSessionPath(url: string): boolean {
+  return SESSION_PATHS(stripApiPrefix(url));
+}
+
+export function routeNote(method: string, url: string): ApiDocsRouteNote | undefined {
+  return ROUTE_NOTES[`${method.toUpperCase()} ${stripApiPrefix(url)}`];
 }

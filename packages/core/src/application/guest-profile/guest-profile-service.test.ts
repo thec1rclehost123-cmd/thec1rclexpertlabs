@@ -102,6 +102,32 @@ describe('GuestProfileService', () => {
     ).rejects.toThrow();
     expect(await service.getMine('user_1')).toBeNull();
   });
+
+  it('records a server-verified phone, keeps onboarding fields and is idempotent', async () => {
+    const { service } = build();
+    await service.saveOnboarding('user_1', { displayName: 'Guest', tastes: ['House'] });
+    const first = await service.recordVerifiedPhone('user_1', '+919876543210');
+    expect(first.phoneNumber).toBe('+919876543210');
+    expect(first.phoneVerifiedAt).toBeTruthy();
+    expect(first.displayName).toBe('Guest');
+    const again = await service.recordVerifiedPhone('user_1', '+919876543210');
+    expect(again).toEqual(first);
+  });
+
+  it('records a verified phone before any onboarding exists', async () => {
+    const { service } = build();
+    const saved = await service.recordVerifiedPhone('user_1', '+919876543210');
+    expect(saved.phoneVerifiedAt).toBeTruthy();
+    expect((await service.getMine('user_1'))?.phoneNumber).toBe('+919876543210');
+  });
+
+  it('rejects a non-E.164 number without persisting', async () => {
+    const { service } = build();
+    await expect(service.recordVerifiedPhone('user_1', '9876543210')).rejects.toBeInstanceOf(
+      InvalidOperationError,
+    );
+    expect(await service.getMine('user_1')).toBeNull();
+  });
 });
 
 it('preserves authoritative verified phone and onboarding completion through a profile edit', async () => {

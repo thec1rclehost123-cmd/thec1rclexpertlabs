@@ -1,3 +1,5 @@
+import { randomInt } from 'node:crypto';
+
 import { buildV2ErrorResponse } from '@c1rcle/contracts';
 import {
   signupRequestSchema,
@@ -11,13 +13,25 @@ import {
   forgotPasswordRequestSchema,
   resetPasswordRequestSchema,
   passwordResetAckSchema,
+  otpAckResponseSchema,
+  phoneOtpSendRequestSchema,
+  phoneOtpVerifyRequestSchema,
+  emailOtpSendRequestSchema,
+  emailOtpSignInRequestSchema,
+  guestSignupOtpSendRequestSchema,
+  guestSignupRequestSchema,
 } from '@c1rcle/contracts/client';
 import { ServiceUnavailableError } from '@c1rcle/core/domain';
 
-import type { OrganizationService } from '@c1rcle/core/application';
-import type { StaffRotationStore } from '@c1rcle/core/domain';
+import type { GuestProfileService, OrganizationService } from '@c1rcle/core/application';
+import type { EmailSender, StaffRotationStore } from '@c1rcle/core/domain';
 
 import { getBetterAuthTrustedOrigins, getGatewayConfig } from '../../../config/index.js';
+import { extendGuestSessionCookie } from '../../../lib/auth/guest-session-cookie.js';
+import {
+  GUEST_SIGNUP_PHONE_CODE_TTL_SECONDS,
+  GuestSignupCodes,
+} from '../../../lib/auth/guest-signup-codes.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import {
   TEMPORARY_PASSWORD_EXPIRED_MESSAGE,
@@ -28,6 +42,7 @@ import { invitationToDto } from '../partner/organizations.js';
 
 import { registerNativeCallbacks } from './native-callbacks.js';
 
+import type { SmsSender } from '../../../lib/auth/sms-sender.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 
@@ -50,9 +65,39 @@ export default async function authRoutes(
     auth: BetterAuthInstance | null;
     rotationStore: StaffRotationStore;
     organizations: OrganizationService;
+    /**
+     * The guest profile is where checkout, onboarding and `/profile/me` read
+     * the verified phone (`phoneVerifiedAt`). A phone verified through
+     * `/phone/otp/verify` lands on the Better Auth user, so it is mirrored
+     * here. Optional only so route-level test harnesses need not supply it.
+     */
+    guestProfile?: Pick<GuestProfileService, 'recordVerifiedPhone'>;
+    /**
+     * Delivery for guest-panel registration codes (`/guest/signup/*`).
+     * Without it those routes answer 503; every other route is unaffected.
+     */
+    guestSignup?: {
+      emailSender: Pick<EmailSender, 'sendOtpEmail'>;
+      smsSender: Pick<SmsSender, 'sendOtpSms'>;
+    };
   },
 ) {
-  const { auth, rotationStore, organizations } = options;
+  const { auth, rotationStore, organizations, guestProfile, guestSignup } = options;
+
+  /** Mirror the account's verified phone onto the guest profile. */
+  async function syncVerifiedPhone(
+    request: FastifyRequest,
+    user: { id: string; phoneNumber?: string | null; phoneNumberVerified?: boolean | null },
+  ): Promise<boolean> {
+    if (!guestProfile || user.phoneNumberVerified !== true || !user.phoneNumber) return true;
+    try {
+      await guestProfile.recordVerifiedPhone(user.id, user.phoneNumber);
+      return true;
+    } catch (error) {
+      request.log.error({ err: error }, 'phone_profile_sync_failed');
+      return false;
+    }
+  }
   if (auth) await registerNativeCallbacks(fastify, auth);
 
   const invitationListSchema = paginatedSchema(invitationDtoSchema);
@@ -390,6 +435,361 @@ export default async function authRoutes(
     },
   );
 
+  /* ─── Phone OTP: one-time verification of the signed-in GUEST account ────
+   * Guest panel only — partner and admin sessions get 403 and no SMS.
+   * Session-only on purpose: an anonymous caller can never make us send an
+   * SMS, which keeps both abuse and SMS cost bounded to one verification per
+   * account. The number is attached to the account only after the code
+   * checks out (`updatePhoneNumber`), and Better Auth refuses a number that
+   * is already on another account. */
+  fastify.post(
+    '/phone/otp/send',
+    {
+      preHandler: [
+        fastify.validateV2({ body: phoneOtpSendRequestSchema }),
+        fastify.rateLimit('OTP_SEND'),
+      ],
+    },
+    // codeql[js/missing-rate-limiting] rate limiting IS applied via the
+    // preHandler list (fastify.rateLimit('OTP_SEND')).
+    async (request, reply) => {
+      if (!auth) return sendAuthUnavailable(reply, request);
+      const session = await auth.api
+        .getSession({ headers: toWebHeaders(request.headers) })
+        .catch(() => null);
+      if (!session?.user) return sendUnauthorized(reply, request);
+      if (!isGuest(session.user)) return sendGuestOnly(reply, request);
+      if (isPhoneVerified(session.user)) return sendPhoneAlreadyVerified(reply, request);
+      const body = request.body as z.infer<typeof phoneOtpSendRequestSchema>;
+      try {
+        await auth.api.sendPhoneNumberOTP({
+          body: { phoneNumber: body.phoneNumber },
+          headers: toWebHeaders(request.headers),
+        });
+      } catch (error) {
+        return sendPhoneOtpError(reply, request, error);
+      }
+      const validated = validateV2Response(reply, request, otpAckResponseSchema, {
+        message: 'Code sent.',
+      });
+      if (validated === undefined) return reply;
+      return reply.status(200).send(validated);
+    },
+  );
+
+  fastify.post(
+    '/phone/otp/verify',
+    {
+      preHandler: [
+        fastify.validateV2({ body: phoneOtpVerifyRequestSchema }),
+        fastify.rateLimit('OTP_VERIFY'),
+      ],
+    },
+    // codeql[js/missing-rate-limiting] rate limiting IS applied via the
+    // preHandler list (fastify.rateLimit('OTP_VERIFY')).
+    async (request, reply) => {
+      if (!auth) return sendAuthUnavailable(reply, request);
+      const headers = toWebHeaders(request.headers);
+      const session = await auth.api.getSession({ headers }).catch(() => null);
+      if (!session?.user) return sendUnauthorized(reply, request);
+      if (!isGuest(session.user)) return sendGuestOnly(reply, request);
+      if (isPhoneVerified(session.user)) {
+        // Self-heal an account verified before the profile mirror existed (or
+        // whose mirror write failed): the 409 still means "already done".
+        await syncVerifiedPhone(request, session.user);
+        return sendPhoneAlreadyVerified(reply, request);
+      }
+      const body = request.body as z.infer<typeof phoneOtpVerifyRequestSchema>;
+      try {
+        await auth.api.verifyPhoneNumber({
+          body: {
+            phoneNumber: body.phoneNumber,
+            code: body.code,
+            updatePhoneNumber: true,
+            disableSession: true,
+          },
+          headers,
+        });
+      } catch (error) {
+        return sendPhoneOtpError(reply, request, error);
+      }
+      const updated = await auth.api.getSession({ headers }).catch(() => null);
+      if (!updated?.user) return sendUnauthorized(reply, request);
+      if (!(await syncVerifiedPhone(request, updated.user))) {
+        // The account is verified; a retry of this route takes the 409 branch,
+        // which re-runs the mirror.
+        reply.status(503).send(
+          buildV2ErrorResponse({
+            status: 503,
+            code: 'server',
+            message: 'Phone verified, but your profile could not be updated. Please try again.',
+            requestId: request.id,
+          }),
+        );
+        return reply;
+      }
+      const payload = {
+        user: toUserDto(updated.user, await readRotationFlag(updated.user.id)),
+        expiresAt: toUnixMs(updated.session.expiresAt),
+      };
+      const validated = validateV2Response(reply, request, sessionSchema, payload);
+      if (validated === undefined) return reply;
+      return reply.status(200).send(validated);
+    },
+  );
+
+  /* ─── Email OTP sign-in: passwordless login for existing GUEST accounts ───
+   * Partner and admin accounts can never sign in with an email code: the send
+   * callback skips them and sign-in answers them like a wrong code.
+   * Pre-session, like `/login`. `/email-otp/send` answers the same generic
+   * ack whether or not the address has an account (Better Auth's
+   * `disableSignUp` silently skips unknown addresses), and every client-side
+   * sign-in failure collapses to one constant body — no existence oracle. */
+  fastify.post(
+    '/email-otp/send',
+    {
+      preHandler: [
+        fastify.validateV2({ body: emailOtpSendRequestSchema }),
+        fastify.rateLimit('OTP_SEND'),
+      ],
+    },
+    // codeql[js/missing-rate-limiting] rate limiting IS applied via the
+    // preHandler list (fastify.rateLimit('OTP_SEND')).
+    async (request, reply) => {
+      if (!auth) return sendAuthUnavailable(reply, request);
+      const body = request.body as z.infer<typeof emailOtpSendRequestSchema>;
+      try {
+        await auth.api.sendVerificationOTP({
+          body: { email: body.email, type: 'sign-in' },
+          headers: toWebHeaders(request.headers),
+        });
+      } catch (error) {
+        // A client-side rejection must look exactly like success (no oracle);
+        // only a genuine server failure surfaces.
+        if (apiErrorStatus(error) >= 500) {
+          request.log.error({ err: error }, 'email_otp_send_failed');
+          return sendAuthError(reply, request, { status: 500, message: 'Could not send code' });
+        }
+        request.log.warn({ err: error }, 'email_otp_send_rejected');
+      }
+      const validated = validateV2Response(reply, request, otpAckResponseSchema, {
+        message: 'If valid, a code has been sent.',
+      });
+      if (validated === undefined) return reply;
+      return reply.status(200).send(validated);
+    },
+  );
+
+  fastify.post(
+    '/email-otp/sign-in',
+    {
+      preHandler: [
+        fastify.validateV2({ body: emailOtpSignInRequestSchema }),
+        fastify.rateLimit('OTP_VERIFY'),
+      ],
+    },
+    // codeql[js/missing-rate-limiting] rate limiting IS applied via the
+    // preHandler list (fastify.rateLimit('OTP_VERIFY')).
+    async (request, reply) => {
+      if (!auth) return sendAuthUnavailable(reply, request);
+      const body = request.body as z.infer<typeof emailOtpSignInRequestSchema>;
+      // Defence in depth (the send callback already refuses non-guests): a
+      // partner, admin or unknown address gets the same constant 400 as a
+      // wrong code, and Better Auth is never asked to create a session.
+      let role: unknown;
+      try {
+        const context = await auth.$context;
+        const found = await context.internalAdapter.findUserByEmail(body.email);
+        // Better Auth types `user` without our additional `role` field.
+        role = (found?.user as { role?: unknown } | undefined)?.role;
+      } catch (error) {
+        request.log.error({ err: error }, 'email_otp_user_lookup_failed');
+        return sendAuthError(reply, request, { status: 500, message: 'Could not sign in' });
+      }
+      if (role !== 'guest') {
+        return sendAuthError(reply, request, { status: 400 }, 'Invalid or expired code.');
+      }
+      const result = await runAuthFlow(
+        auth,
+        request,
+        reply,
+        () =>
+          auth.api.signInEmailOTP({
+            body: { email: body.email, otp: body.code },
+            headers: toWebHeaders(request.headers),
+            asResponse: true,
+          }),
+        { genericClientErrorMessage: 'Invalid or expired code.', readRotationFlag },
+      );
+      if (result === undefined) return reply;
+      const validated = validateV2Response(reply, request, authBridgeResponseSchema, result);
+      if (validated === undefined) return reply;
+      return reply.status(200).send(validated);
+    },
+  );
+
+  /* ─── Guest registration: passwordless, email OTP or phone OTP ──────────
+   * Guest panel only — partner registration (`/partner/signup`) and the
+   * password routes are unchanged. The guest picks ONE channel to prove:
+   *   1. `/guest/signup/otp/send` `{method:'email', email}` or
+   *      `{method:'phone', phoneNumber}` → 6-digit code by email / SMS;
+   *   2. `/guest/signup` with the code + `displayName` + either `email`
+   *      (`method:'email'`) or `phoneNumber` (`method:'phone'`), never both →
+   *      guest account + session (201, same body as `/login`).
+   * No password is ever set; afterwards the guest signs in with an email
+   * code (`/email-otp/*`), Google or Apple. Like `/signup`, an address or
+   * number that already has an account is answered with 409 (registration
+   * has to be able to say "sign in instead"). */
+  fastify.post(
+    '/guest/signup/otp/send',
+    {
+      preHandler: [
+        fastify.validateV2({ body: guestSignupOtpSendRequestSchema }),
+        fastify.rateLimit('OTP_SEND'),
+      ],
+    },
+    // codeql[js/missing-rate-limiting] rate limiting IS applied via the
+    // preHandler list (fastify.rateLimit('OTP_SEND')).
+    async (request, reply) => {
+      if (!auth || !guestSignup) return sendAuthUnavailable(reply, request);
+      const body = request.body as z.infer<typeof guestSignupOtpSendRequestSchema>;
+      const target = body.method === 'email' ? body.email.toLowerCase() : body.phoneNumber;
+      let codes: GuestSignupCodes;
+      try {
+        const context = await auth.$context;
+        const taken =
+          body.method === 'email'
+            ? await emailTaken(context, target)
+            : await phoneTaken(context, target);
+        if (taken) return sendSignupConflict(reply, request, body.method);
+        codes = guestSignupCodes(context);
+      } catch (error) {
+        request.log.error({ err: error }, 'guest_signup_lookup_failed');
+        return sendAuthError(reply, request, { status: 500, message: 'Could not send code' });
+      }
+      try {
+        const code = await codes.issue(body.method, target);
+        if (body.method === 'email') await guestSignup.emailSender.sendOtpEmail(target, code);
+        else await guestSignup.smsSender.sendOtpSms(target, code);
+      } catch (error) {
+        await codes.revoke(body.method, target).catch(() => undefined);
+        if (apiErrorStatus(error) === 503) {
+          return sendAuthError(reply, request, {
+            status: 503,
+            message:
+              body.method === 'phone'
+                ? 'Phone verification is not available yet.'
+                : 'Email delivery is not available right now.',
+          });
+        }
+        request.log.error({ err: error }, 'guest_signup_send_failed');
+        return sendAuthError(reply, request, { status: 500, message: 'Could not send code' });
+      }
+      const validated = validateV2Response(reply, request, otpAckResponseSchema, {
+        message: 'Code sent.',
+      });
+      if (validated === undefined) return reply;
+      return reply.status(200).send(validated);
+    },
+  );
+
+  fastify.post(
+    '/guest/signup',
+    {
+      preHandler: [
+        fastify.validateV2({ body: guestSignupRequestSchema }),
+        fastify.rateLimit('OTP_VERIFY'),
+      ],
+    },
+    // codeql[js/missing-rate-limiting] rate limiting IS applied via the
+    // preHandler list (fastify.rateLimit('OTP_VERIFY')).
+    async (request, reply) => {
+      if (!auth || !guestSignup) return sendAuthUnavailable(reply, request);
+      const body = request.body as z.infer<typeof guestSignupRequestSchema>;
+      const phoneNumber = body.method === 'phone' ? body.phoneNumber : null;
+      // Phone signups collect no email; the user record still needs a unique
+      // address, so store a non-deliverable placeholder derived from the number.
+      const email =
+        body.method === 'email' ? body.email.toLowerCase() : phonePlaceholderEmail(body.phoneNumber);
+      let context: Awaited<BetterAuthInstance['$context']>;
+      try {
+        context = await auth.$context;
+        const check = await guestSignupCodes(context).check(
+          body.method,
+          phoneNumber ?? email,
+          body.code,
+        );
+        if (check !== 'valid') {
+          return sendAuthError(reply, request, { status: 400 }, 'Invalid or expired code.');
+        }
+        if (body.method === 'email' && (await emailTaken(context, email))) {
+          return sendSignupConflict(reply, request, 'email');
+        }
+        if (phoneNumber &&(await phoneTaken(context, phoneNumber))) {
+          return sendSignupConflict(reply, request, 'phone');
+        }
+        await context.internalAdapter.createUser(
+          {
+            email,
+            name: body.displayName,
+            // Server-set, never client-supplied (the body schema is strict).
+            role: 'guest',
+            // Only the channel the guest just proved is marked verified.
+            emailVerified: body.method === 'email',
+            ...(phoneNumber ? { phoneNumber, phoneNumberVerified: true } : {}),
+          },
+          { method: phoneNumber ? 'phone-number' : 'email-otp' },
+        );
+      } catch (error) {
+        request.log.error({ err: error }, 'guest_signup_failed');
+        return sendAuthError(reply, request, { status: 500, message: 'Could not create account' });
+      }
+
+      // Open the session through Better Auth's own sign-in endpoints so the
+      // session hooks (bans), cookies and bearer token behave exactly like
+      // every other login. The one-time code used here is minted server-side
+      // for the account that was just created and never leaves the process.
+      const headers = toWebHeaders(request.headers);
+      const result = await runAuthFlow(
+        auth,
+        request,
+        reply,
+        async () => {
+          if (phoneNumber === null) {
+            const otp = await auth.api.createVerificationOTP({
+              body: { email, type: 'sign-in' },
+            });
+            return auth.api.signInEmailOTP({ body: { email, otp }, headers, asResponse: true });
+          }
+          // The phone plugin keeps `<code>:<attempts>` under the number itself.
+          const code = randomSixDigits();
+          await context.internalAdapter.deleteVerificationByIdentifier(phoneNumber);
+          await context.internalAdapter.createVerificationValue({
+            identifier: phoneNumber,
+            value: `${code}:0`,
+            expiresAt: new Date(Date.now() + GUEST_SIGNUP_PHONE_CODE_TTL_SECONDS * 1000),
+          });
+          return auth.api.verifyPhoneNumber({
+            body: { phoneNumber, code },
+            headers,
+            asResponse: true,
+          });
+        },
+        { readRotationFlag },
+      );
+      if (result === undefined) return reply;
+      if (phoneNumber) {
+        // Best effort: the account is created and verified either way, and
+        // `/phone/otp/verify` re-runs this mirror on its 409 branch.
+        const userId = (result.user as { id: string }).id;
+        await syncVerifiedPhone(request, { id: userId, phoneNumber, phoneNumberVerified: true });
+      }
+      const validated = validateV2Response(reply, request, authBridgeResponseSchema, result);
+      if (validated === undefined) return reply;
+      return reply.status(201).send(validated);
+    },
+  );
+
   void noContentSchema; // reserved for the 204 logout response's (absent) body
 
   // The invitee's own pending invitations, across orgs. Session-email scoped
@@ -484,7 +884,7 @@ async function runAuthFlow(
     );
     return undefined;
   }
-  forwardSetCookie(reply, response);
+  forwardSetCookie(reply, response, isGuest(session.user));
   return {
     user: toUserDto(session.user, mustChangePassword),
     accessToken: accessToken ?? session.session.token,
@@ -503,9 +903,9 @@ function latestResponseCookies(response: Response): string[] {
   return [...cookies.values()];
 }
 
-function forwardSetCookie(reply: FastifyReply, response: Response): void {
+function forwardSetCookie(reply: FastifyReply, response: Response, guest = false): void {
   for (const cookie of latestResponseCookies(response)) {
-    void reply.header('set-cookie', cookie);
+    void reply.header('set-cookie', guest ? extendGuestSessionCookie(cookie) : cookie);
   }
 }
 
@@ -592,6 +992,54 @@ function sendAuthError(
   return undefined;
 }
 
+type AuthContext = Awaited<BetterAuthInstance['$context']>;
+
+function guestSignupCodes(context: AuthContext): GuestSignupCodes {
+  return new GuestSignupCodes(
+    context.internalAdapter,
+    context.secret,
+  );
+}
+
+async function emailTaken(context: AuthContext, email: string): Promise<boolean> {
+  return (await context.internalAdapter.findUserByEmail(email)) !== null;
+}
+
+async function phoneTaken(context: AuthContext, phoneNumber: string): Promise<boolean> {
+  const found = await context.adapter.findOne({
+    model: 'user',
+    where: [{ field: 'phoneNumber', value: phoneNumber }],
+  });
+  return found !== null && found !== undefined;
+}
+
+function phonePlaceholderEmail(phoneNumber: string): string {
+  return `${phoneNumber.replace(/\D/g, '')}@phone.thec1rcle.invalid`;
+}
+
+function randomSixDigits(): string {
+  return randomInt(0, 1_000_000).toString().padStart(6, '0');
+}
+
+function sendSignupConflict(
+  reply: FastifyReply,
+  request: FastifyRequest,
+  channel: 'email' | 'phone',
+): undefined {
+  reply.status(409).send(
+    buildV2ErrorResponse({
+      status: 409,
+      code: 'conflict',
+      message:
+        channel === 'email'
+          ? 'Email already registered.'
+          : 'This phone number is already linked to another account.',
+      requestId: request.id,
+    }),
+  );
+  return undefined;
+}
+
 function sendUnauthorized(reply: FastifyReply, request: FastifyRequest): undefined {
   reply.status(401).send(
     buildV2ErrorResponse({
@@ -617,6 +1065,106 @@ function sendAuthUnavailable(reply: FastifyReply, request: FastifyRequest): unde
   return undefined;
 }
 
+/** HTTP status of a thrown Better Auth `APIError` (or our domain errors); 500 when unknown. */
+function apiErrorStatus(error: unknown): number {
+  const known = error as { statusCode?: unknown; status?: unknown; code?: unknown };
+  if (known?.code === 'service_unavailable') return 503;
+  if (typeof known?.statusCode === 'number') return known.statusCode;
+  if (typeof known?.status === 'number') return known.status;
+  return 500;
+}
+
+/** Strict: only the persisted `guest` role; absent/unknown roles are not guests here. */
+function isGuest(user: object): boolean {
+  return (user as { role?: unknown }).role === 'guest';
+}
+
+function sendGuestOnly(reply: FastifyReply, request: FastifyRequest): undefined {
+  reply.status(403).send(
+    buildV2ErrorResponse({
+      status: 403,
+      code: 'forbidden',
+      message: 'Phone verification is for guest accounts.',
+      requestId: request.id,
+    }),
+  );
+  return undefined;
+}
+
+function isPhoneVerified(user: object): boolean {
+  return (user as { phoneNumberVerified?: unknown }).phoneNumberVerified === true;
+}
+
+function sendPhoneAlreadyVerified(reply: FastifyReply, request: FastifyRequest): undefined {
+  reply.status(409).send(
+    buildV2ErrorResponse({
+      status: 409,
+      code: 'conflict',
+      message: 'Phone number already verified.',
+      requestId: request.id,
+    }),
+  );
+  return undefined;
+}
+
+/**
+ * Phone OTP failures. The caller is signed in, so naming "number already in
+ * use" only tells them about a number they are trying to claim; every code
+ * failure (wrong / expired / too many attempts) stays one message.
+ */
+function sendPhoneOtpError(
+  reply: FastifyReply,
+  request: FastifyRequest,
+  error: unknown,
+): undefined {
+  const status = apiErrorStatus(error);
+  const code = (error as { body?: { code?: unknown } })?.body?.code;
+  if (status === 503) {
+    reply.status(503).send(
+      buildV2ErrorResponse({
+        status: 503,
+        code: 'server',
+        message: 'Phone verification is not available yet.',
+        requestId: request.id,
+      }),
+    );
+    return undefined;
+  }
+  if (status >= 500) {
+    request.log.error({ err: error }, 'phone_otp_failed');
+    reply.status(500).send(
+      buildV2ErrorResponse({
+        status: 500,
+        message: 'Internal server error',
+        code: 'server',
+        requestId: request.id,
+      }),
+    );
+    return undefined;
+  }
+  if (code === 'PHONE_NUMBER_EXIST') {
+    reply.status(409).send(
+      buildV2ErrorResponse({
+        status: 409,
+        code: 'conflict',
+        message: 'This phone number is already linked to another account.',
+        requestId: request.id,
+      }),
+    );
+    return undefined;
+  }
+  reply.status(400).send(
+    buildV2ErrorResponse({
+      status: 400,
+      code: 'validation',
+      message:
+        code === 'INVALID_PHONE_NUMBER' ? 'Invalid phone number.' : 'Invalid or expired code.',
+      requestId: request.id,
+    }),
+  );
+  return undefined;
+}
+
 function toUnixMs(value: unknown): number {
   return new Date(value as string | number | Date).getTime();
 }
@@ -629,6 +1177,8 @@ function toUserDto(
     image?: string | null;
     role?: string | null;
     emailVerified?: boolean;
+    phoneNumber?: string | null;
+    phoneNumberVerified?: boolean | null;
   },
   mustChangePassword: boolean,
 ): {
@@ -639,11 +1189,17 @@ function toUserDto(
   avatarUrl: string | null;
   mustChangePassword: boolean;
   emailVerified: boolean;
+  phoneNumber: string | null;
+  phoneVerified: boolean;
 } {
+  const phoneVerified = user.phoneNumberVerified === true;
   return {
     id: user.id,
     email: user.email,
     emailVerified: user.emailVerified === true,
+    // Only a verified number is reported — an unverified one is not the guest's yet.
+    phoneNumber: phoneVerified && user.phoneNumber ? user.phoneNumber : null,
+    phoneVerified,
     displayName:
       user.name && user.name.length > 0 ? user.name : (user.email.split('@')[0] ?? 'User'),
     // Better Auth's persisted additional field is the platform-role source.

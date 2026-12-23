@@ -13,13 +13,14 @@
  * actually enforced.
  */
 import { buildV2ErrorResponse } from '@c1rcle/contracts';
+import { noopLogger } from '@c1rcle/core';
 import {
   FirestoreStaffRotationStore,
   FirestoreUserBanRepository,
 } from '@c1rcle/core/infrastructure/firestore';
 import { betterAuth } from 'better-auth';
 import { APIError } from 'better-auth/api';
-import { bearer } from 'better-auth/plugins';
+import { bearer, emailOTP, phoneNumber } from 'better-auth/plugins';
 import { firestoreAdapter } from 'better-auth-firestore';
 import fp from 'fastify-plugin';
 
@@ -33,16 +34,64 @@ import type {
 } from '@c1rcle/core/domain';
 import type { Firestore } from '@c1rcle/core/infrastructure';
 
+import { getAppleAuthConfig } from '../config/apple-auth.js';
 import { getGoogleAuthConfig } from '../config/google-auth.js';
 import {
   allowedBrowserOrigins,
   getBetterAuthTrustedOrigins,
   type GatewayConfig,
 } from '../config/index.js';
+import { LoggingSmsSender, type SmsSender } from '../lib/auth/sms-sender.js';
 
 import type { FastifyInstance } from 'fastify';
 
 export type BetterAuthInstance = ReturnType<typeof buildBetterAuth>;
+
+const E164 = /^\+[1-9]\d{7,14}$/;
+
+/** Apple delivers its sign-in result with a cross-site form POST from this origin. */
+const APPLE_ID_ORIGIN = 'https://appleid.apple.com';
+
+/**
+ * Social sign-in (Google, Apple) is a guest-panel method: an account it
+ * creates is always a guest, and an unverified provider email is refused.
+ */
+function guestSocialProfile(profile: { email_verified?: unknown }): { role: 'guest' } {
+  const verified = profile.email_verified === true || profile.email_verified === 'true';
+  if (!verified) throw new APIError('FORBIDDEN', { message: 'Verified email required' });
+  return { role: 'guest' };
+}
+
+/** The slice of Better Auth's endpoint context the email-OTP callback reads. */
+interface EmailOtpCallbackContext {
+  context: {
+    internalAdapter: {
+      // Better Auth types `user` without our additional `role` field.
+      findUserByEmail(email: string): Promise<{ user: object } | null>;
+    };
+  };
+}
+
+/**
+ * `emailOTP.sendVerificationOTP`. Email-code sign-in is GUEST ONLY: a partner
+ * or admin address (or an unknown one, or one we cannot look up) is silently
+ * skipped, so `/auth/email-otp/send` answers identically and no code is ever
+ * mailed to a staff account. Every other OTP type (email verification at
+ * signup) is delivered for every role, exactly as before.
+ */
+export function guestOnlyEmailOtpSender(emailSender: EmailSender) {
+  return async (
+    { email, otp, type }: { email: string; otp: string; type: string },
+    ctx?: EmailOtpCallbackContext,
+  ): Promise<void> => {
+    if (type === 'sign-in') {
+      const found = await ctx?.context.internalAdapter.findUserByEmail(email);
+      const role = (found?.user as { role?: unknown } | undefined)?.role;
+      if (role !== 'guest') return; // silent — no existence/role oracle
+    }
+    await emailSender.sendOtpEmail(email, otp);
+  };
+}
 
 /**
  * Builds the Better Auth instance. Only called when `STORAGE_DRIVER=firestore`.
@@ -66,25 +115,29 @@ export type BetterAuthInstance = ReturnType<typeof buildBetterAuth>;
  * No behaviour change is intended here; adjust the explicit options below only if
  * a test proves a default diverges from the above.
  */
-export function buildBetterAuth(gw: GatewayConfig, db: Firestore, emailSender: EmailSender) {
+export function buildBetterAuth(
+  gw: GatewayConfig,
+  db: Firestore,
+  emailSender: EmailSender,
+  smsSender: SmsSender = new LoggingSmsSender(noopLogger, gw.NODE_ENV),
+) {
   const userBans = new FirestoreUserBanRepository(db);
   const staffRotation = new FirestoreStaffRotationStore(db);
   const google = getGoogleAuthConfig();
   if (google && !getBetterAuthTrustedOrigins(gw).includes(new URL(google.redirectURI).origin))
     throw new Error('Google callback origin must be a configured trusted frontend origin.');
+  const apple = getAppleAuthConfig();
+  if (apple && !getBetterAuthTrustedOrigins(gw).includes(new URL(apple.redirectURI).origin))
+    throw new Error('Apple callback origin must be a configured trusted frontend origin.');
   return betterAuth({
-    socialProviders: google
-      ? {
-          google: {
-            ...google,
-            mapProfileToUser: (profile) => {
-              if (!profile.email_verified)
-                throw new APIError('FORBIDDEN', { message: 'Verified email required' });
-              return { role: 'guest' };
-            },
-          },
-        }
-      : {},
+    socialProviders: {
+      ...(google
+        ? { google: { ...google, mapProfileToUser: (profile) => guestSocialProfile(profile) } }
+        : {}),
+      ...(apple
+        ? { apple: { ...apple, mapProfileToUser: (profile) => guestSocialProfile(profile) } }
+        : {}),
+    },
     account: {
       accountLinking: {
         enabled: true,
@@ -150,9 +203,39 @@ export function buildBetterAuth(gw: GatewayConfig, db: Firestore, emailSender: E
       useSecureCookies: gw.NODE_ENV === 'production',
     },
     trustedOrigins: [
-      ...new Set([...getBetterAuthTrustedOrigins(gw), ...allowedBrowserOrigins(gw)]),
+      ...new Set([
+        ...getBetterAuthTrustedOrigins(gw),
+        ...allowedBrowserOrigins(gw),
+        ...(apple ? [APPLE_ID_ORIGIN] : []),
+      ]),
     ],
-    plugins: [bearer()],
+    plugins: [
+      bearer(),
+      // Guest phone: verified once on the signed-in account (signup / first
+      // Google sign-in) via `/auth/phone/otp/*`. Never a sign-in method, so the
+      // SMS cost is one message per account. Adds `phoneNumber` +
+      // `phoneNumberVerified` to the user record.
+      phoneNumber({
+        otpLength: 6,
+        expiresIn: 5 * 60,
+        allowedAttempts: 5,
+        phoneNumberValidator: (value) => E164.test(value),
+        sendOTP: ({ phoneNumber: to, code }) => smsSender.sendOtpSms(to, code),
+      }),
+      // Passwordless login for existing GUEST accounts via `/auth/email-otp/*`
+      // (`guestOnlyEmailOtpSender` never mails a sign-in code to staff).
+      // `disableSignUp`: an unknown address never gets an account (and the
+      // send endpoint answers identically, so there is no existence oracle).
+      // A successful sign-in also marks the email verified.
+      emailOTP({
+        otpLength: 6,
+        expiresIn: 10 * 60,
+        allowedAttempts: 5,
+        disableSignUp: true,
+        storeOTP: 'hashed',
+        sendVerificationOTP: guestOnlyEmailOtpSender(emailSender),
+      }),
+    ],
   });
 }
 
@@ -178,6 +261,9 @@ const PASSWORD_ROTATION_ALLOWLIST = [
   '/api/v2/auth/change-password',
   '/api/v2/auth/otp/send',
   '/api/v2/auth/otp/verify',
+  '/api/v2/auth/email-otp/send',
+  '/api/v2/auth/email-otp/sign-in',
+  '/api/v2/auth/guest/signup',
 ];
 
 export const TEMPORARY_PASSWORD_EXPIRED_MESSAGE =

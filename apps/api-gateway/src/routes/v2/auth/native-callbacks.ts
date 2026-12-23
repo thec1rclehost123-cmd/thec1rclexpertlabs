@@ -1,59 +1,81 @@
+import { getAppleAuthConfig } from '../../../config/apple-auth.js';
 import { getBetterAuthTrustedOrigins, getGatewayConfig } from '../../../config/index.js';
+import { extendGuestSessionCookie, isSessionCookie } from '../../../lib/auth/guest-session-cookie.js';
 import { toWebHeaders } from '../../../plugins/auth.js';
 
 import type { BetterAuthInstance } from '../../../plugins/auth.js';
 import type { FastifyInstance } from 'fastify';
 
+/** Social sign-in providers offered by the guest panel. */
+const SOCIAL_PROVIDERS = ['google', 'apple'] as const;
+
+/** The only fields Apple's form POST may carry forward (Better Auth's callback schema). */
+const APPLE_CALLBACK_FIELDS = ['code', 'state', 'user', 'error', 'error_description', 'iss'];
+
+/** Social sign-in can also resolve to an existing staff account, whose cookie stays as issued. */
+async function extendIfGuest(auth: BetterAuthInstance, cookies: string[]): Promise<string[]> {
+  const sessionCookie = cookies.filter(isSessionCookie).pop()?.split(';')[0];
+  if (!sessionCookie) return cookies;
+  const session = await auth.api
+    .getSession({ headers: new Headers({ cookie: sessionCookie }) })
+    .catch(() => null);
+  const role = (session?.user as { role?: unknown } | undefined)?.role;
+  return role === 'guest' ? cookies.map(extendGuestSessionCookie) : cookies;
+}
+
 /** Expose only required native callbacks, not Better Auth's full account API. */
 export async function registerNativeCallbacks(app: FastifyInstance, auth: BetterAuthInstance) {
-  app.post(
-    '/google',
-    {
-      preHandler: app.rateLimit('SENSITIVE_COMMAND'),
-    },
-    async (request, reply) => {
-      const config = getGatewayConfig();
-      const origin = request.headers.origin;
-      if (!origin || !getBetterAuthTrustedOrigins(config).includes(origin)) {
-        return reply.status(403).send({ message: 'Authentication request unavailable.' });
-      }
-      const body = request.body as { next?: unknown } | null;
-      const next = body?.next;
-      if (
-        typeof next !== 'string' ||
-        !next.startsWith('/') ||
-        next.startsWith('//') ||
-        next.includes('\\') ||
-        // eslint-disable-next-line no-control-regex -- reject control characters in redirect paths
-        /[\u0000-\u001f\u007f]/.test(next) ||
-        new URL(next, origin).origin !== origin
-      ) {
-        return reply.status(400).send({ message: 'Invalid return destination.' });
-      }
-      const response = await auth.handler(
-        new Request(new URL('/api/v2/auth/sign-in/social', config.BETTER_AUTH_URL), {
-          method: 'POST',
-          headers: {
-            ...Object.fromEntries(toWebHeaders(request.headers)),
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({
-            provider: 'google',
-            callbackURL: new URL(next, origin).href,
-            errorCallbackURL: new URL('/login?reason=google', origin).href,
-            disableRedirect: true,
+  for (const provider of SOCIAL_PROVIDERS) {
+    app.post(
+      `/${provider}`,
+      {
+        preHandler: app.rateLimit('SENSITIVE_COMMAND'),
+      },
+      async (request, reply) => {
+        const config = getGatewayConfig();
+        const origin = request.headers.origin;
+        if (!origin || !getBetterAuthTrustedOrigins(config).includes(origin)) {
+          return reply.status(403).send({ message: 'Authentication request unavailable.' });
+        }
+        const body = request.body as { next?: unknown } | null;
+        const next = body?.next;
+        if (
+          typeof next !== 'string' ||
+          !next.startsWith('/') ||
+          next.startsWith('//') ||
+          next.includes('\\') ||
+          // eslint-disable-next-line no-control-regex -- reject control characters in redirect paths
+          /[\u0000-\u001f\u007f]/.test(next) ||
+          new URL(next, origin).origin !== origin
+        ) {
+          return reply.status(400).send({ message: 'Invalid return destination.' });
+        }
+        const response = await auth.handler(
+          new Request(new URL('/api/v2/auth/sign-in/social', config.BETTER_AUTH_URL), {
+            method: 'POST',
+            headers: {
+              ...Object.fromEntries(toWebHeaders(request.headers)),
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({
+              provider,
+              callbackURL: new URL(next, origin).href,
+              errorCallbackURL: new URL(`/login?reason=${provider}`, origin).href,
+              disableRedirect: true,
+            }),
           }),
-        }),
-      );
-      reply.status(response.status);
-      reply.header('cache-control', 'no-store');
-      reply.header('content-type', 'application/json');
-      const cookies = response.headers.getSetCookie();
-      if (cookies.length) reply.header('set-cookie', cookies);
-      return reply.send(await response.text());
-    },
-  );
-  for (const path of ['/reset-password/:token', '/callback/google']) {
+        );
+        reply.status(response.status);
+        reply.header('cache-control', 'no-store');
+        reply.header('content-type', 'application/json');
+        const cookies = response.headers.getSetCookie();
+        if (cookies.length) reply.header('set-cookie', cookies);
+        return reply.send(await response.text());
+      },
+    );
+  }
+
+  for (const path of ['/reset-password/:token', '/callback/google', '/callback/apple']) {
     app.get(path, async (request, reply) => {
       const url = new URL(request.raw.url ?? '', getGatewayConfig().BETTER_AUTH_URL);
       const response = await auth.handler(
@@ -63,10 +85,37 @@ export async function registerNativeCallbacks(app: FastifyInstance, auth: Better
       for (const [name, value] of response.headers) {
         if (name !== 'set-cookie') reply.header(name, value);
       }
-      const cookies = response.headers.getSetCookie();
+      const cookies = await extendIfGuest(auth, response.headers.getSetCookie());
       if (cookies.length > 0) reply.header('set-cookie', cookies);
       reply.header('cache-control', 'no-store');
       return reply.send(await response.text());
     });
   }
+
+  /* Apple answers with a cross-site form POST (`response_mode=form_post`),
+   * which carries no SameSite=Lax cookies — so the OAuth state cookie cannot
+   * be checked here. Turn it into a top-level GET on the frontend callback
+   * (the configured redirect URI), whose proxy then calls GET
+   * `/callback/apple` above with the browser's cookies. This is the same
+   * POST→GET hop Better Auth performs itself, pointed at the frontend origin
+   * that owns the cookies instead of the gateway. */
+  await app.register(async (scoped) => {
+    scoped.addContentTypeParser(
+      'application/x-www-form-urlencoded',
+      { parseAs: 'string', bodyLimit: 16 * 1024 },
+      (_request, body: string, done) => done(null, Object.fromEntries(new URLSearchParams(body))),
+    );
+    scoped.post('/callback/apple', async (request, reply) => {
+      const apple = getAppleAuthConfig();
+      if (!apple) return reply.status(404).send({ message: 'Not found.' });
+      const fields = (request.body ?? {}) as Record<string, unknown>;
+      const target = new URL(apple.redirectURI);
+      for (const name of APPLE_CALLBACK_FIELDS) {
+        const value = fields[name];
+        if (typeof value === 'string' && value.length > 0) target.searchParams.set(name, value);
+      }
+      reply.header('cache-control', 'no-store');
+      return reply.redirect(target.href, 302);
+    });
+  });
 }

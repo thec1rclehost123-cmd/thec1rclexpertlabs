@@ -42,6 +42,13 @@ export interface GuestProfileService {
     proofToken: string,
     verifier: VerificationProvider,
   ): Promise<GuestProfile>;
+  /**
+   * Records a phone the gateway has ALREADY verified server-side (Better Auth
+   * SMS OTP on the signed-in account). No proof token is checked here, so this
+   * must never be reachable from a client-supplied number — only from the
+   * auth route after its own code verification succeeds.
+   */
+  recordVerifiedPhone(userId: EntityId, phone: string): Promise<GuestProfile>;
   getMine(userId: EntityId): Promise<GuestProfile | null>;
   upsertMine(userId: EntityId, input: UpsertGuestProfileInput): Promise<GuestProfile>;
 }
@@ -94,7 +101,15 @@ export function createGuestProfileService(deps: GuestProfileServiceDeps): GuestP
       throw new InvalidOperationError(
         'Phone verification failed. Request a new code and try again.',
       );
+    return recordVerifiedPhone(userId, phone);
+  }
+
+  async function recordVerifiedPhone(userId: EntityId, phone: string): Promise<GuestProfile> {
+    if (!/^\+[1-9]\d{7,14}$/.test(phone))
+      throw new InvalidOperationError('Enter a valid phone number.');
     const existing = await guestProfiles.getByUserId(userId);
+    // Idempotent: the same verified number is not re-stamped.
+    if (existing?.phoneNumber === phone && existing.phoneVerifiedAt) return existing;
     const now = config.clock.now();
     const profile = {
       ...saveGuestOnboarding(userId, existing, {}, now),
@@ -113,5 +128,5 @@ export function createGuestProfileService(deps: GuestProfileServiceDeps): GuestP
       interestOptions: GUEST_INTERESTS,
     };
   };
-  return { getMine, upsertMine, saveOnboarding, verifyPhone, getOnboarding };
+  return { getMine, upsertMine, saveOnboarding, verifyPhone, recordVerifiedPhone, getOnboarding };
 }

@@ -7,7 +7,10 @@ import { MemoryInvitationRepository } from '@c1rcle/core/infrastructure';
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 
-import { TEMPORARY_PASSWORD_EXPIRED_MESSAGE } from '../../../plugins/auth.js';
+import {
+  TEMPORARY_PASSWORD_EXPIRED_MESSAGE,
+  guestOnlyEmailOtpSender,
+} from '../../../plugins/auth.js';
 import rateLimitPlugin from '../../../plugins/rate-limit.js';
 import validateV2Plugin from '../../../plugins/validate-v2.js';
 
@@ -683,4 +686,648 @@ describe('auth bridge — transaction retry cookies', () => {
       await app.close();
     }
   });
+});
+
+describe('auth routes — phone OTP (one-time verification)', () => {
+  function withApi(
+    base: BetterAuthInstance,
+    extra: Record<string, (...args: never[]) => unknown>,
+  ): BetterAuthInstance {
+    return { api: { ...base.api, ...extra } } as unknown as BetterAuthInstance;
+  }
+
+  function guestSession(overrides: Record<string, unknown> = {}) {
+    const base = sessionFor('user_guest', 'guest');
+    return { ...base, user: { ...base.user, ...overrides } };
+  }
+
+  it('refuses to send an SMS without a session', async () => {
+    const send = vi.fn();
+    const app = await buildTestApp(withApi(fakeAuth({}), { sendPhoneNumberOTP: send }));
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/phone/otp/send',
+      payload: { phoneNumber: '+919876543210' },
+    });
+    expect(res.statusCode).toBe(401);
+    expect(send).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('rejects a number that is not in international format', async () => {
+    const app = await buildTestApp(fakeAuth({ getSession: async () => guestSession() }));
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/phone/otp/send',
+      payload: { phoneNumber: '9876543210' },
+    });
+    expect(res.statusCode).toBe(422);
+    await app.close();
+  });
+
+  it('sends a code to a signed-in guest', async () => {
+    const send = vi.fn().mockResolvedValue({ message: 'code sent' });
+    const app = await buildTestApp(
+      withApi(fakeAuth({ getSession: async () => guestSession() }), { sendPhoneNumberOTP: send }),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/phone/otp/send',
+      payload: { phoneNumber: '+919876543210' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ message: 'Code sent.' });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { phoneNumber: '+919876543210' } }),
+    );
+    await app.close();
+  });
+
+  it('does not send a second SMS once the phone is verified', async () => {
+    const send = vi.fn();
+    const app = await buildTestApp(
+      withApi(
+        fakeAuth({
+          getSession: async () =>
+            guestSession({ phoneNumber: '+919876543210', phoneNumberVerified: true }),
+        }),
+        { sendPhoneNumberOTP: send },
+      ),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/phone/otp/send',
+      payload: { phoneNumber: '+919876543210' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('reports 503 when no SMS provider can deliver the code', async () => {
+    const app = await buildTestApp(
+      withApi(fakeAuth({ getSession: async () => guestSession() }), {
+        sendPhoneNumberOTP: () =>
+          Promise.reject(Object.assign(new Error('x'), { code: 'service_unavailable' })),
+      }),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/phone/otp/send',
+      payload: { phoneNumber: '+919876543210' },
+    });
+    expect(res.statusCode).toBe(503);
+    await app.close();
+  });
+
+  it('attaches the number to the account and returns the updated session', async () => {
+    let verified = false;
+    const verify = vi.fn(async () => {
+      verified = true;
+      return { status: true };
+    });
+    const app = await buildTestApp(
+      withApi(
+        fakeAuth({
+          getSession: async () =>
+            verified
+              ? guestSession({ phoneNumber: '+919876543210', phoneNumberVerified: true })
+              : guestSession(),
+        }),
+        { verifyPhoneNumber: verify },
+      ),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/phone/otp/verify',
+      payload: { phoneNumber: '+919876543210', code: '123456' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().user).toMatchObject({
+      phoneNumber: '+919876543210',
+      phoneVerified: true,
+    });
+    expect(verify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({ updatePhoneNumber: true, disableSession: true }),
+      }),
+    );
+    await app.close();
+  });
+
+  async function buildAppWithProfile(
+    auth: BetterAuthInstance,
+    recordVerifiedPhone: (userId: string, phone: string) => Promise<unknown>,
+  ): Promise<FastifyInstance> {
+    const app = Fastify({ genReqId: () => 'req_test', logger: false });
+    await app.register(validateV2Plugin);
+    await app.register(rateLimitPlugin, { enabled: false });
+    await app.register(
+      async (instance) =>
+        authRoutes(instance, {
+          auth,
+          rotationStore: new MemoryStaffRotationStore(),
+          organizations: testOrganizations().organizations,
+          guestProfile: {
+            recordVerifiedPhone: recordVerifiedPhone as never,
+          },
+        }),
+      { prefix: '/api/v2/auth' },
+    );
+    return app;
+  }
+
+  it('mirrors the verified number onto the guest profile', async () => {
+    let verified = false;
+    const record = vi.fn().mockResolvedValue({});
+    const app = await buildAppWithProfile(
+      withApi(
+        fakeAuth({
+          getSession: async () =>
+            verified
+              ? guestSession({ phoneNumber: '+919876543210', phoneNumberVerified: true })
+              : guestSession(),
+        }),
+        {
+          verifyPhoneNumber: async () => {
+            verified = true;
+            return { status: true };
+          },
+        },
+      ),
+      record,
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/phone/otp/verify',
+      payload: { phoneNumber: '+919876543210', code: '123456' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(record).toHaveBeenCalledWith('user_guest', '+919876543210');
+    await app.close();
+  });
+
+  it('does not touch the profile when the code is wrong', async () => {
+    const record = vi.fn();
+    const app = await buildAppWithProfile(
+      withApi(fakeAuth({ getSession: async () => guestSession() }), {
+        verifyPhoneNumber: () =>
+          Promise.reject(
+            Object.assign(new Error('x'), { statusCode: 400, body: { code: 'INVALID_OTP' } }),
+          ),
+      }),
+      record,
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/phone/otp/verify',
+      payload: { phoneNumber: '+919876543210', code: '123456' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(record).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('self-heals the profile when an already-verified account retries', async () => {
+    const record = vi.fn().mockResolvedValue({});
+    const verify = vi.fn();
+    const app = await buildAppWithProfile(
+      withApi(
+        fakeAuth({
+          getSession: async () =>
+            guestSession({ phoneNumber: '+919876543210', phoneNumberVerified: true }),
+        }),
+        { verifyPhoneNumber: verify },
+      ),
+      record,
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/phone/otp/verify',
+      payload: { phoneNumber: '+919876543210', code: '123456' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(record).toHaveBeenCalledWith('user_guest', '+919876543210');
+    expect(verify).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('reports 503 when the profile mirror cannot be written', async () => {
+    let verified = false;
+    const app = await buildAppWithProfile(
+      withApi(
+        fakeAuth({
+          getSession: async () =>
+            verified
+              ? guestSession({ phoneNumber: '+919876543210', phoneNumberVerified: true })
+              : guestSession(),
+        }),
+        {
+          verifyPhoneNumber: async () => {
+            verified = true;
+            return { status: true };
+          },
+        },
+      ),
+      () => Promise.reject(new Error('firestore down')),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/phone/otp/verify',
+      payload: { phoneNumber: '+919876543210', code: '123456' },
+    });
+    expect(res.statusCode).toBe(503);
+    await app.close();
+  });
+
+  it('collapses wrong, expired and locked codes into one message', async () => {
+    const app = await buildTestApp(
+      withApi(fakeAuth({ getSession: async () => guestSession() }), {
+        verifyPhoneNumber: () =>
+          Promise.reject(
+            Object.assign(new Error('x'), { statusCode: 400, body: { code: 'TOO_MANY_ATTEMPTS' } }),
+          ),
+      }),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/phone/otp/verify',
+      payload: { phoneNumber: '+919876543210', code: '123456' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toBe('Invalid or expired code.');
+    await app.close();
+  });
+
+  it('reports a number already on another account as a conflict', async () => {
+    const app = await buildTestApp(
+      withApi(fakeAuth({ getSession: async () => guestSession() }), {
+        verifyPhoneNumber: () =>
+          Promise.reject(
+            Object.assign(new Error('x'), {
+              statusCode: 400,
+              body: { code: 'PHONE_NUMBER_EXIST' },
+            }),
+          ),
+      }),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/phone/otp/verify',
+      payload: { phoneNumber: '+919876543210', code: '123456' },
+    });
+    expect(res.statusCode).toBe(409);
+    await app.close();
+  });
+
+  it.each(['partner', 'admin'])(
+    'refuses a %s session on both phone routes, with no SMS and no verify call',
+    async (role) => {
+      const send = vi.fn();
+      const verify = vi.fn();
+      const app = await buildTestApp(
+        withApi(fakeAuth({ getSession: async () => sessionFor(`user_${role}`, role) }), {
+          sendPhoneNumberOTP: send,
+          verifyPhoneNumber: verify,
+        }),
+      );
+      const sendRes = await app.inject({
+        method: 'POST',
+        url: '/api/v2/auth/phone/otp/send',
+        payload: { phoneNumber: '+919876543210' },
+      });
+      const verifyRes = await app.inject({
+        method: 'POST',
+        url: '/api/v2/auth/phone/otp/verify',
+        payload: { phoneNumber: '+919876543210', code: '123456' },
+      });
+      for (const res of [sendRes, verifyRes]) {
+        expect(res.statusCode).toBe(403);
+        expect(res.json()).toMatchObject({
+          code: 'forbidden',
+          message: 'Phone verification is for guest accounts.',
+        });
+      }
+      expect(send).not.toHaveBeenCalled();
+      expect(verify).not.toHaveBeenCalled();
+      await app.close();
+    },
+  );
+
+  it('never reports an unverified number on the session', async () => {
+    const app = await buildTestApp(
+      fakeAuth({
+        getSession: async () =>
+          guestSession({ phoneNumber: '+919876543210', phoneNumberVerified: false }),
+      }),
+    );
+    const res = await app.inject({ method: 'GET', url: '/api/v2/auth/session' });
+    expect(res.json().user).toMatchObject({ phoneNumber: null, phoneVerified: false });
+    await app.close();
+  });
+});
+
+describe('auth routes — email OTP sign-in (guest only)', () => {
+  /** Role stored per address; anything absent is an unknown account. */
+  const ROLES: Record<string, string> = {
+    'guest@example.com': 'guest',
+    'partner@example.com': 'partner',
+    'admin@example.com': 'admin',
+  };
+
+  function fakeAdapter() {
+    return {
+      findUserByEmail: vi.fn(async (email: string) =>
+        ROLES[email] ? { user: { id: `user_${ROLES[email]}`, email, role: ROLES[email] } } : null,
+      ),
+    };
+  }
+
+  function withApi(
+    base: BetterAuthInstance,
+    extra: Record<string, (...args: never[]) => unknown>,
+    internalAdapter = fakeAdapter(),
+  ): BetterAuthInstance {
+    return {
+      api: { ...base.api, ...extra },
+      $context: Promise.resolve({ internalAdapter }),
+    } as unknown as BetterAuthInstance;
+  }
+
+  function fakeEmailSender() {
+    const sendOtpEmail = vi.fn(async () => undefined);
+    return {
+      sendOtpEmail,
+      sender: { sendOtpEmail } as unknown as Parameters<typeof guestOnlyEmailOtpSender>[0],
+    };
+  }
+
+  it('answers the same generic ack whether or not the address has an account', async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({ success: true })
+      .mockRejectedValueOnce({ statusCode: 400, body: { code: 'INVALID_EMAIL' } });
+    const app = await buildTestApp(withApi(fakeAuth({}), { sendVerificationOTP: send }));
+    const first = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/email-otp/send',
+      payload: { email: 'known@example.com' },
+    });
+    const second = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/email-otp/send',
+      payload: { email: 'unknown@example.com' },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+    expect(second.body).toBe(first.body);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { email: 'known@example.com', type: 'sign-in' } }),
+    );
+    await app.close();
+  });
+
+  it('signs in with a valid code and forwards the session cookie', async () => {
+    const app = await buildTestApp(
+      withApi(
+        fakeAuth({
+          getSession: async (options) =>
+            options?.headers?.get('cookie') === 'better-auth.session_token=otp'
+              ? sessionFor('user_guest', 'guest')
+              : null,
+        }),
+        {
+          signInEmailOTP: async () =>
+            new Response('{}', {
+              status: 200,
+              headers: { 'set-cookie': 'better-auth.session_token=otp; Path=/; HttpOnly' },
+            }),
+        },
+      ),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/email-otp/sign-in',
+      payload: { email: 'guest@example.com', code: '123456' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().user.id).toBe('user_guest');
+    expect(res.headers['set-cookie']).toContain('better-auth.session_token=otp');
+    await app.close();
+  });
+
+  it('returns one constant body for every rejected code', async () => {
+    const app = await buildTestApp(
+      withApi(fakeAuth({}), {
+        signInEmailOTP: async () =>
+          jsonResponse(400, { code: 'INVALID_OTP', message: 'Invalid OTP' }),
+      }),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/email-otp/sign-in',
+      payload: { email: 'guest@example.com', code: '000000' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toBe('Invalid or expired code.');
+    await app.close();
+  });
+
+  it.each(['partner@example.com', 'admin@example.com', 'nobody@example.com'])(
+    'answers %s with the wrong-code body and never asks Better Auth for a session',
+    async (email) => {
+      const signIn = vi.fn(async () =>
+        jsonResponse(400, { code: 'INVALID_OTP', message: 'Invalid OTP' }),
+      );
+      const app = await buildTestApp(withApi(fakeAuth({}), { signInEmailOTP: signIn }));
+      const wrongCode = await app.inject({
+        method: 'POST',
+        url: '/api/v2/auth/email-otp/sign-in',
+        payload: { email: 'guest@example.com', code: '000000' },
+      });
+      signIn.mockClear();
+      const refused = await app.inject({
+        method: 'POST',
+        url: '/api/v2/auth/email-otp/sign-in',
+        payload: { email, code: '123456' },
+      });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json().message).toBe('Invalid or expired code.');
+      expect(refused.body).toBe(wrongCode.body);
+      expect(refused.headers['set-cookie']).toBeUndefined();
+      expect(signIn).not.toHaveBeenCalled();
+      await app.close();
+    },
+  );
+
+  it('fails closed (500, no session) when the account lookup errors', async () => {
+    const signIn = vi.fn();
+    const app = await buildTestApp(
+      withApi(
+        fakeAuth({}),
+        { signInEmailOTP: signIn },
+        { findUserByEmail: vi.fn().mockRejectedValue(new Error('store down')) },
+      ),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/email-otp/sign-in',
+      payload: { email: 'guest@example.com', code: '123456' },
+    });
+    expect(res.statusCode).toBe(500);
+    expect(res.body).not.toContain('store down');
+    expect(signIn).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('gives a partner address the byte-identical ack and mails no code', async () => {
+    // Drive the real plugin callback from the fake `sendVerificationOTP`, the
+    // way Better Auth does, so the route and the callback are tested together.
+    const email = fakeEmailSender();
+    const internalAdapter = fakeAdapter();
+    const callback = guestOnlyEmailOtpSender(email.sender);
+    const send = vi.fn(async ({ body }: { body: { email: string; type: string } }) => {
+      await callback(
+        { email: body.email, otp: '424242', type: body.type },
+        { context: { internalAdapter } },
+      );
+      return { success: true };
+    });
+    const app = await buildTestApp(
+      withApi(fakeAuth({}), { sendVerificationOTP: send }, internalAdapter),
+    );
+    const ask = (address: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v2/auth/email-otp/send',
+        payload: { email: address },
+      });
+    const guest = await ask('guest@example.com');
+    const partner = await ask('partner@example.com');
+    const unknown = await ask('nobody@example.com');
+    expect(guest.statusCode).toBe(200);
+    expect(partner.body).toBe(guest.body);
+    expect(unknown.body).toBe(guest.body);
+    expect(email.sendOtpEmail).toHaveBeenCalledTimes(1);
+    expect(email.sendOtpEmail).toHaveBeenCalledWith('guest@example.com', '424242');
+    await app.close();
+  });
+});
+
+describe('guestOnlyEmailOtpSender (emailOTP plugin callback)', () => {
+  function adapterFor(role: string | null) {
+    return {
+      context: {
+        internalAdapter: {
+          findUserByEmail: vi.fn(async () => (role ? { user: { role } } : null)),
+        },
+      },
+    };
+  }
+
+  function sender() {
+    const sendOtpEmail = vi.fn(async () => undefined);
+    return {
+      sendOtpEmail,
+      callback: guestOnlyEmailOtpSender({ sendOtpEmail } as unknown as Parameters<
+        typeof guestOnlyEmailOtpSender
+      >[0]),
+    };
+  }
+
+  it('mails a sign-in code to a guest', async () => {
+    const { sendOtpEmail, callback } = sender();
+    await callback({ email: 'g@example.com', otp: '111111', type: 'sign-in' }, adapterFor('guest'));
+    expect(sendOtpEmail).toHaveBeenCalledWith('g@example.com', '111111');
+  });
+
+  it.each(['partner', 'admin', null])('silently skips a sign-in code for role %s', async (role) => {
+    const { sendOtpEmail, callback } = sender();
+    await expect(
+      callback({ email: 'x@example.com', otp: '111111', type: 'sign-in' }, adapterFor(role)),
+    ).resolves.toBeUndefined();
+    expect(sendOtpEmail).not.toHaveBeenCalled();
+  });
+
+  it('fails closed for a sign-in code when no endpoint context is given', async () => {
+    const { sendOtpEmail, callback } = sender();
+    await callback({ email: 'g@example.com', otp: '111111', type: 'sign-in' });
+    expect(sendOtpEmail).not.toHaveBeenCalled();
+  });
+
+  it.each(['partner', 'admin'])(
+    'still delivers the signup email-verification code to a %s (unchanged)',
+    async (role) => {
+      const { sendOtpEmail, callback } = sender();
+      const ctx = adapterFor(role);
+      await callback({ email: 'p@example.com', otp: '222222', type: 'email-verification' }, ctx);
+      expect(sendOtpEmail).toHaveBeenCalledWith('p@example.com', '222222');
+      expect(ctx.context.internalAdapter.findUserByEmail).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('auth routes — partner and admin are unchanged (regression)', () => {
+  function signedIn(role: string) {
+    return fakeAuth({
+      signInEmail: async () =>
+        new Response('{}', {
+          status: 200,
+          headers: {
+            'set-cookie': `better-auth.session_token=${role}; Path=/; HttpOnly`,
+            'set-auth-token': `tok_${role}`,
+          },
+        }),
+      signUpEmail: async () =>
+        new Response('{}', {
+          status: 200,
+          headers: {
+            'set-cookie': `better-auth.session_token=${role}; Path=/; HttpOnly`,
+            'set-auth-token': `tok_${role}`,
+          },
+        }),
+      getSession: async () => sessionFor(`user_${role}`, role),
+    });
+  }
+
+  it.each(['partner', 'admin'])('%s password login still signs in', async (role) => {
+    const app = await buildTestApp(signedIn(role));
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/login',
+      payload: { email: 'staff@example.com', password: 'Synthetic-password-16' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ accessToken: `tok_${role}`, user: { role } });
+    expect(res.headers['set-cookie']).toContain(`better-auth.session_token=${role}`);
+    await app.close();
+  });
+
+  it('/partner/signup still creates a partner session with 201', async () => {
+    const app = await buildTestApp(signedIn('partner'));
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/partner/signup',
+      payload: { email: 'new@example.com', password: 'longenough1', displayName: 'New' },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().user.role).toBe('partner');
+    await app.close();
+  });
+
+  it.each(['partner', 'admin'])(
+    '%s /session keeps its role and is never asked for a phone',
+    async (role) => {
+      const app = await buildTestApp(signedIn(role));
+      const res = await app.inject({ method: 'GET', url: '/api/v2/auth/session' });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().user).toMatchObject({
+        role,
+        phoneVerified: false,
+        phoneNumber: null,
+        mustChangePassword: false,
+      });
+      await app.close();
+    },
+  );
 });

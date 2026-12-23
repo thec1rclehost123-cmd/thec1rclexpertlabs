@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
-import { categorize, isPublicPath, stripApiPrefix, type ApiDocsCategory } from './categories.js';
+import {
+  categorize,
+  isPublicPath,
+  isSessionPath,
+  routeNote,
+  stripApiPrefix,
+  type ApiDocsCategory,
+} from './categories.js';
 
 import type { V2ValidationSchemas } from '../../plugins/validate-v2.js';
 
@@ -202,11 +209,18 @@ export function buildOpenApiDocument(
 
     const body = toJsonSchema(route.schemas.body, schemas);
     const validated = Object.values(route.schemas).some(Boolean);
-    const isPublic = isPublicPath(route.url) || !category.authenticated;
+    const isPublic =
+      !isSessionPath(route.url) && (isPublicPath(route.url) || !category.authenticated);
+    const note = routeNote(route.method, route.url);
+    const noteResponses = Object.fromEntries(
+      Object.entries(note?.responses ?? {}).map(([status, text]) => [status, errorResponse(text)]),
+    );
 
     paths[path] ??= {};
     paths[path][method] = {
       tags: [tag],
+      ...(note ? { summary: note.summary } : {}),
+      ...(note?.description ? { description: note.description } : {}),
       operationId: operationIdFor(route.method, route.url, usedOperationIds),
       ...(parameters.length > 0 ? { parameters } : {}),
       ...(body
@@ -218,6 +232,7 @@ export function buildOpenApiDocument(
         ...(isPublic ? {} : { '403': errorResponse('Not allowed') }),
         ...(validated ? { '422': errorResponse('Validation failed') } : {}),
         '429': errorResponse('Rate limited'),
+        ...noteResponses,
         default: errorResponse('Error'),
       },
       ...(isPublic ? { security: [] } : {}),
