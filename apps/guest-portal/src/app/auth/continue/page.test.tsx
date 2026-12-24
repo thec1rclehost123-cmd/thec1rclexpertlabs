@@ -26,7 +26,9 @@ const state = {
 };
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(requireGuestSession).mockResolvedValue({ user: { emailVerified: true } } as never);
+  vi.mocked(requireGuestSession).mockResolvedValue({
+    user: { email: 'g@x.com', emailVerified: true },
+  } as never);
 });
 describe('post-auth onboarding continuation', () => {
   it.each([true, false])('routes from authoritative complete=%s', async (complete) => {
@@ -38,11 +40,24 @@ describe('post-auth onboarding continuation', () => {
     ).rejects.toThrow(complete ? 'REDIRECT:/checkout' : 'REDIRECT:/onboarding?next=%2Fcheckout');
   });
   it('requires email verification before profile completion checks', async () => {
-    vi.mocked(requireGuestSession).mockResolvedValue({ user: { emailVerified: false } } as never);
+    vi.mocked(requireGuestSession).mockResolvedValue({
+      user: { email: 'g@x.com', emailVerified: false },
+    } as never);
     await expect(
       ContinueGuest({ searchParams: Promise.resolve({ next: '/checkout' }) }),
     ).rejects.toThrow('REDIRECT:/verify-email');
     expect(forwardToGateway).not.toHaveBeenCalled();
+  });
+  it('does not ask a mobile-only Guest to verify their placeholder email', async () => {
+    vi.mocked(requireGuestSession).mockResolvedValue({
+      user: { email: '919876543210@phone.thec1rcle.invalid', emailVerified: false },
+    } as never);
+    vi.mocked(forwardToGateway).mockResolvedValue(
+      new Response(JSON.stringify({ ...state, complete: false })),
+    );
+    await expect(
+      ContinueGuest({ searchParams: Promise.resolve({ next: '/explore' }) }),
+    ).rejects.toThrow('REDIRECT:/onboarding?next=%2Fexplore');
   });
   it('sanitizes external destinations and sends Guests to retry onboarding when status is unavailable', async () => {
     vi.mocked(forwardToGateway).mockRejectedValue(new Error('offline'));
@@ -62,7 +77,9 @@ describe('post-auth onboarding continuation', () => {
   });
 
   it('requires email verification before returning to public discovery', async () => {
-    vi.mocked(requireGuestSession).mockResolvedValue({ user: { emailVerified: false } } as never);
+    vi.mocked(requireGuestSession).mockResolvedValue({
+      user: { email: 'g@x.com', emailVerified: false },
+    } as never);
     await expect(
       ContinueGuest({ searchParams: Promise.resolve({ next: '/explore?genre=house' }) }),
     ).rejects.toThrow('REDIRECT:/verify-email?next=%2Fexplore%3Fgenre%3Dhouse');

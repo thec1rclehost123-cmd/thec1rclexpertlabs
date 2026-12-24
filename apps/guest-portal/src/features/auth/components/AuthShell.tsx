@@ -8,6 +8,10 @@ export const authInputClass =
 export const authButtonClass =
   'inline-flex min-h-12 w-full items-center justify-center rounded-full bg-[#FF4400] px-6 text-[11px] font-black uppercase tracking-[0.2em] text-black transition-opacity disabled:cursor-not-allowed disabled:opacity-50';
 
+/** Inline form errors fade in where they appear, and stay still for reduced motion. */
+export const authErrorClass =
+  'text-sm text-red-300 transition-[opacity,translate] duration-300 ease-out starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none';
+
 export function AuthShell({
   eyebrow,
   title,

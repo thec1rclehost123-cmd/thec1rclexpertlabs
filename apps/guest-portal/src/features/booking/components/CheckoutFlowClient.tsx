@@ -14,6 +14,7 @@ import {
   MAX_CHECKOUT_TICKETS_PER_LINE,
 } from '@c1rcle/contracts';
 
+import { AppleButton } from '@/features/auth/components/AppleButton';
 import { GoogleButton } from '@/features/auth/components/GoogleButton';
 import {
   usePromoterReferralContext,
@@ -146,6 +147,8 @@ function CheckoutFlowClientState({
     ? requestedTier
     : ticketTiers.find((tier) => tier.maximumQuantity > 0)?.id;
   const [step, setStep] = useState<CheckoutStep>(1);
+  const [reviewPending, setReviewPending] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
   const [intentRestored, setIntentRestored] = useState(false);
   const [expandedTierId, setExpandedTierId] = useState<string | undefined>(initialTier);
@@ -644,6 +647,8 @@ function CheckoutFlowClientState({
   }
 
   async function continueToReview() {
+    if (reviewPending) return;
+    setReviewError(null);
     if (!user) {
       try {
         sessionStorage.setItem(
@@ -656,6 +661,7 @@ function CheckoutFlowClientState({
       setAuthPromptOpen(true);
       return;
     }
+    setReviewPending(true);
     try {
       const onboarding = await readOnboardingStatus();
       if (!onboarding.phoneVerified) {
@@ -663,9 +669,13 @@ function CheckoutFlowClientState({
         return;
       }
     } catch {
-      setPayMessage('We could not confirm your phone verification. Please try again.');
+      setReviewError('We could not confirm your phone verification. Please try again.');
       return;
+    } finally {
+      setReviewPending(false);
     }
+    // Price a failed selection again instead of showing its old error.
+    setQuoteResult((current) => (current?.quote === null ? null : current));
     setStep(2);
   }
 
@@ -947,6 +957,11 @@ function CheckoutFlowClientState({
                           : 'Tickets are not available for this event right now.'}
                 </p>
               )}
+              {reviewError !== null && (
+                <p role="alert" className="text-xs leading-5 text-red-300">
+                  {reviewError}
+                </p>
+              )}
               <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-4">
                 <span className="text-xs text-white/50">
                   {totalTickets} {totalTickets === 1 ? 'ticket' : 'tickets'} ·{' '}
@@ -954,13 +969,13 @@ function CheckoutFlowClientState({
                 </span>
                 <button
                   type="button"
-                  disabled={selectedTickets.length === 0}
+                  disabled={selectedTickets.length === 0 || reviewPending}
                   onClick={() => {
                     void continueToReview();
                   }}
                   className={`min-h-11 rounded-full px-5 text-[10px] font-black uppercase tracking-[0.14em] transition-all sm:px-6 sm:text-xs ${selectedTickets.length > 0 ? 'bg-white text-black hover:bg-white/90' : 'cursor-not-allowed bg-white/10 text-white/30'}`}
                 >
-                  Review order →
+                  {reviewPending ? 'Checking…' : 'Review order →'}
                 </button>
               </div>
             </div>
@@ -1398,6 +1413,7 @@ function CheckoutAuthDialog({
       </p>
       <div className="mt-6">
         <GoogleButton next={next} />
+        <AppleButton next={next} />
         <button
           type="button"
           onClick={() => {

@@ -40,10 +40,7 @@ describe('HostsPage', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Discover Hosts & Venues' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Search hosts and venues' })).toHaveAttribute(
-      'href',
-      '/search',
-    );
+    expect(screen.getByRole('searchbox', { name: 'Search hosts and venues' })).toBeInTheDocument();
     expect(
       screen.getByRole('link', { name: /The Loft, Pune\. 2 upcoming events/i }),
     ).toHaveAttribute('href', '/venue/the-loft');
@@ -51,6 +48,46 @@ describe('HostsPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Hosts' }));
     expect(screen.getByText('No public hosts are available yet.')).toBeInTheDocument();
     expect(screen.queryByText(/TABLES AVAILABLE/i)).not.toBeInTheDocument();
+  });
+
+  it('filters venues on the same page by venue, city, or event', async () => {
+    loadExploreEvents.mockResolvedValue([
+      event,
+      { ...event, id: 'event-2', slug: 'after-hours', title: 'After Hours' },
+      {
+        ...event,
+        id: 'event-3',
+        title: 'Sunset Set',
+        venueId: 'venue-2',
+        venueSlug: 'sea-room',
+        venue: 'Sea Room',
+        city: 'Mumbai',
+      },
+    ]);
+
+    render(await HostsPage());
+    const search = screen.getByRole('searchbox', { name: 'Search hosts and venues' });
+    const loft = () => screen.queryByRole('link', { name: /The Loft/ });
+    const seaRoom = () => screen.queryByRole('link', { name: /Sea Room/ });
+
+    fireEvent.change(search, { target: { value: ' sea ' } });
+    expect(seaRoom()).toBeInTheDocument();
+    expect(loft()).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'PUNE' } });
+    expect(loft()).toBeInTheDocument();
+    expect(seaRoom()).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'after hours' } });
+    expect(loft()).toHaveTextContent('After Hours');
+    expect(seaRoom()).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'nowhere' } });
+    expect(screen.getByText('No venues match your search.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(loft()).toBeInTheDocument();
+    expect(seaRoom()).toBeInTheDocument();
   });
 
   it('shows a retry-friendly feed state instead of inventing venues when discovery fails', async () => {

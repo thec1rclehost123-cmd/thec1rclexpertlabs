@@ -1,222 +1,264 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { useState, type SyntheticEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 
-import { fetchSession, signup } from '@c1rcle/auth';
+import { isApiClientError } from '@c1rcle/api-client';
 
-import { GoogleButton } from '@/features/auth/components/GoogleButton';
-import { guestContinuePath } from '@/lib/auth/continue-path';
-import { sendEmailVerification, verifyEmail } from '@/lib/auth/email-verification';
-import { captureGuestReturnFragment } from '@/lib/auth/return-fragment';
-import { safeNextPath } from '@/lib/auth/safe-next-path';
-
+import { AppleButton } from '@/features/auth/components/AppleButton';
 import {
   AuthShell,
   authButtonClass,
+  authErrorClass,
   authInputClass,
-} from '../../features/auth/components/AuthShell';
+} from '@/features/auth/components/AuthShell';
+import { CodeStep } from '@/features/auth/components/CodeStep';
+import { GoogleButton } from '@/features/auth/components/GoogleButton';
+import {
+  clearPhoneChallenge,
+  confirmPhoneCode,
+  type PhoneConfirmation,
+} from '@/features/onboarding/phone';
+import { guestContinuePath, guestDestination } from '@/lib/auth/continue-path';
+import {
+  createGuestAccount,
+  describeSignupError,
+  parseSignupEmail,
+  parseSignupPhone,
+  sendSignupCode,
+  takenSignupField,
+  type SignupContact,
+  type SignupField,
+} from '@/lib/auth/guest-signup';
+import { captureGuestReturnFragment } from '@/lib/auth/return-fragment';
 
+type FormField = 'name' | SignupField;
+
+/** Registers a guest with an email and a mobile number, proved by a code sent to the mobile. */
 export function SignupClient({
-  initialEmail,
   suggestedEmail = '',
+  onSignIn,
 }: {
-  readonly initialEmail?: string;
   readonly suggestedEmail?: string;
+  /** Returns to a sign-in form on the same page; without it, sign-in is a link. */
+  readonly onSignIn?: () => void;
 }) {
-  const router = useRouter();
   const params = useSearchParams();
+  const next = guestDestination(params.get('next'));
+  const nameInput = useRef<HTMLInputElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const phoneInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
-  const [email, setEmail] = useState(initialEmail ?? suggestedEmail);
-  const [password, setPassword] = useState('');
-  const [confirmation, setConfirmation] = useState('');
-  const [code, setCode] = useState('');
-  const [created, setCreated] = useState(initialEmail !== undefined);
-  const [sent, setSent] = useState(false);
+  const [email, setEmail] = useState(suggestedEmail);
+  const [phone, setPhone] = useState('');
+  const confirmation = useRef<PhoneConfirmation | null>(null);
+  /** Kept when only creating the account failed: a code can be confirmed once. */
+  const proof = useRef<string | null>(null);
+  const [sentTo, setSentTo] = useState<SignupContact | null>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ field: FormField | null; message: string } | null>(null);
 
-  async function submit(event: SyntheticEvent<HTMLFormElement>) {
+  useEffect(() => clearPhoneChallenge, []);
+
+  async function sendCode(contact: SignupContact) {
+    confirmation.current = await sendSignupCode(contact);
+    proof.current = null;
+  }
+
+  async function createAccount(contact: SignupContact, code: string) {
+    if (!proof.current) {
+      if (!confirmation.current) throw new Error('No code was requested.');
+      proof.current = await confirmPhoneCode(confirmation.current, code);
+    }
+    try {
+      await createGuestAccount(contact, name.trim(), proof.current);
+    } catch (caught) {
+      // The server refused the proof itself, so only a new code can help.
+      if (isApiClientError(caught) && caught.status === 400) proof.current = null;
+      throw caught;
+    }
+  }
+
+  function reject(field: FormField, message: string) {
+    setError({ field, message });
+    const inputs = { name: nameInput, email: emailInput, phoneNumber: phoneInput };
+    inputs[field].current?.focus();
+  }
+
+  async function requestCode(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
-    setError(null);
-    if (!created && password !== confirmation) {
-      setError('Passwords do not match.');
+    if (name.trim().length < 2) {
+      reject('name', 'Enter your name.');
       return;
     }
+    const validEmail = parseSignupEmail(email);
+    if (!validEmail) {
+      reject('email', 'Enter a valid email address, like you@example.com.');
+      return;
+    }
+    const phoneNumber = parseSignupPhone(phone);
+    if (!phoneNumber) {
+      reject(
+        'phoneNumber',
+        'Enter a valid mobile number. Outside India, start with + and your country code.',
+      );
+      return;
+    }
+    const contact = { email: validEmail, phoneNumber };
+    setError(null);
     setPending(true);
     try {
-      if (!created) {
-        await signup({ displayName: name.trim(), email: email.trim(), password });
-        setCreated(true);
-        setPassword('');
-        setConfirmation('');
-        await sendEmailVerification(email.trim());
-        setSent(true);
-      } else if (!sent) {
-        await sendEmailVerification(email.trim());
-        setSent(true);
-      } else {
-        await verifyEmail(email.trim(), code);
-        await fetchSession();
-        captureGuestReturnFragment(safeNextPath(params.get('next'), '/explore'));
-        router.replace(guestContinuePath(params.get('next')));
-        router.refresh();
-      }
-    } catch {
-      setError(
-        created
-          ? 'We could not verify your email. Check the code or try again shortly.'
-          : 'We could not complete signup. Check your details, or sign in if you already have an account.',
-      );
+      await sendCode(contact);
+      setSentTo(contact);
+    } catch (caught) {
+      const message = describeSignupError(caught, 'send');
+      const taken = takenSignupField(caught);
+      if (taken) reject(taken, message);
+      else setError({ field: null, message });
     } finally {
       setPending(false);
     }
   }
 
-  async function resend() {
-    if (pending) return;
-    setPending(true);
-    setError(null);
-    try {
-      await sendEmailVerification(email.trim());
-      setSent(true);
-    } catch {
-      setError('We could not send a code. Please wait a moment and try again.');
-    } finally {
-      setPending(false);
-    }
+  const signInClass = 'text-sm text-white/70 underline hover:text-white';
+  const signIn = onSignIn ? (
+    <button type="button" onClick={onSignIn} className={signInClass}>
+      Already have an account? Sign in
+    </button>
+  ) : (
+    <Link href={`/login?next=${encodeURIComponent(next)}`} className={signInClass}>
+      Already have an account? Sign in
+    </Link>
+  );
+
+  if (sentTo) {
+    return (
+      <AuthShell eyebrow="Member access" title="Enter your code">
+        <p className="mb-5 text-sm text-white/70">
+          We sent a 6-digit code to{' '}
+          <span className="font-semibold wrap-anywhere text-white">{sentTo.phoneNumber}</span>.
+        </p>
+        <CodeStep
+          label="Verification code"
+          emptyMessage="Enter the 6-digit code we sent you."
+          submitLabel="Create account"
+          pendingLabel="Creating account…"
+          onSubmit={async (code) => {
+            await createAccount(sentTo, code);
+            captureGuestReturnFragment(next);
+            // Read the new session in a fresh document, as sign-in does.
+            globalThis.location.assign(guestContinuePath(next));
+          }}
+          onResend={() => sendCode(sentTo)}
+          describeError={(caught, action) =>
+            describeSignupError(caught, action === 'send' ? 'send' : 'create')
+          }
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setSentTo(null);
+            }}
+            className="underline hover:text-white"
+          >
+            Change your details
+          </button>
+          {signIn}
+        </CodeStep>
+        <div id="guest-phone-challenge" />
+      </AuthShell>
+    );
   }
 
   return (
-    <AuthShell
-      eyebrow="Member access"
-      title={created ? 'Verify your email' : 'Create your account'}
-    >
-      {!created && <GoogleButton next={safeNextPath(params.get('next'))} />}
+    <AuthShell eyebrow="Member access" title="Create your account">
+      <GoogleButton next={next} />
+      <AppleButton next={next} />
+      <p className="mb-5 text-center text-sm text-white/50">or use your email and mobile number</p>
       <form
+        noValidate
         onSubmit={(event) => {
-          void submit(event);
+          void requestCode(event);
         }}
         className="space-y-5"
       >
-        {created ? (
-          <>
-            <p className="text-sm text-white/70">
-              {sent
-                ? `Enter the code sent to ${email.trim()}.`
-                : 'Your account is created. Send a code to verify your email.'}
-            </p>
-            {sent && (
-              <label className="block text-sm text-white/70">
-                Verification code
-                <input
-                  aria-label="Verification code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
-                  required
-                  value={code}
-                  onChange={(event) => {
-                    setCode(event.target.value);
-                  }}
-                  className={authInputClass}
-                />
-              </label>
-            )}
-          </>
-        ) : (
-          <>
-            <label className="block text-sm text-white/70">
-              Name
-              <input
-                required
-                autoComplete="name"
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                }}
-                className={authInputClass}
-              />
-            </label>
-            <label className="block text-sm text-white/70">
-              Email address
-              <input
-                required
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(event) => {
-                  setEmail(event.target.value);
-                }}
-                className={authInputClass}
-              />
-            </label>
-            <label className="block text-sm text-white/70">
-              Password
-              <input
-                required
-                type="password"
-                minLength={8}
-                maxLength={128}
-                autoComplete="new-password"
-                value={password}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                }}
-                className={authInputClass}
-              />
-            </label>
-            <label className="block text-sm text-white/70">
-              Confirm password
-              <input
-                required
-                type="password"
-                autoComplete="new-password"
-                value={confirmation}
-                onChange={(event) => {
-                  setConfirmation(event.target.value);
-                }}
-                className={authInputClass}
-              />
-            </label>
-          </>
-        )}
+        <label className="block text-sm text-white/70">
+          Name
+          <input
+            ref={nameInput}
+            required
+            maxLength={200}
+            autoComplete="name"
+            readOnly={pending}
+            aria-invalid={error?.field === 'name'}
+            aria-describedby={error?.field === 'name' ? 'signup-error' : undefined}
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+              setError(null);
+            }}
+            className={`${authInputClass} mt-2`}
+          />
+        </label>
+        <label className="block text-sm text-white/70">
+          Email address
+          <input
+            ref={emailInput}
+            required
+            type="email"
+            autoComplete="email"
+            readOnly={pending}
+            aria-invalid={error?.field === 'email'}
+            aria-describedby={error?.field === 'email' ? 'signup-error' : undefined}
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setError(null);
+            }}
+            className={`${authInputClass} mt-2`}
+          />
+        </label>
+        <div>
+          <label className="block text-sm text-white/70">
+            Mobile number
+            <input
+              ref={phoneInput}
+              required
+              type="tel"
+              autoComplete="tel"
+              placeholder="+91 98765 43210"
+              readOnly={pending}
+              aria-invalid={error?.field === 'phoneNumber'}
+              aria-describedby={
+                error?.field === 'phoneNumber'
+                  ? 'signup-phone-hint signup-error'
+                  : 'signup-phone-hint'
+              }
+              value={phone}
+              onChange={(event) => {
+                setPhone(event.target.value);
+                setError(null);
+              }}
+              className={`${authInputClass} mt-2`}
+            />
+          </label>
+          <p id="signup-phone-hint" className="mt-2 text-xs text-white/55">
+            We’ll send a 6-digit code to this number.
+          </p>
+        </div>
         {error && (
-          <p role="alert" className="text-sm text-red-300">
-            {error}
+          <p id="signup-error" role="alert" className={authErrorClass}>
+            {error.message}
           </p>
         )}
         <button disabled={pending} type="submit" className={authButtonClass}>
-          {pending
-            ? 'Please wait…'
-            : created
-              ? sent
-                ? 'Verify email'
-                : 'Send verification code'
-              : 'Create account'}
+          {pending ? 'Sending code…' : 'Send code'}
         </button>
-        {created && sent && (
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => {
-              void resend();
-            }}
-            className="text-sm text-white/70 underline"
-          >
-            Resend code
-          </button>
-        )}
       </form>
-      <Link
-        href={`/login?next=${encodeURIComponent(safeNextPath(params.get('next')))}`}
-        className="mt-5 block text-sm text-white/70 underline"
-      >
-        Already have an account? Sign in
-      </Link>
+      <div id="guest-phone-challenge" />
+      <div className="mt-5">{signIn}</div>
     </AuthShell>
   );
 }

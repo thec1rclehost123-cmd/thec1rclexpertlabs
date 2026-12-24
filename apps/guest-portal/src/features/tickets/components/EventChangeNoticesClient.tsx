@@ -98,7 +98,7 @@ export function EventChangeNoticesClient() {
   return (
     <section
       aria-labelledby="event-change-notices-heading"
-      className="mb-5 rounded-2xl border border-orange-400/20 bg-orange-950/20 p-4 text-white"
+      className="mx-4 mb-5 mt-24 rounded-2xl border border-orange-400/20 bg-orange-950/20 p-4 text-white"
     >
       <div className="flex items-start justify-between gap-4">
         <div>

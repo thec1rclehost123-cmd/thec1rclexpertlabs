@@ -19,6 +19,7 @@ vi.mock('./client', () => ({
   verifyOnboardingPhone: vi.fn(),
 }));
 vi.mock('./phone', () => ({
+  normalizePhoneNumber: (value: string) => value,
   clearPhoneChallenge: vi.fn(),
   requestPhoneCode: vi.fn(),
   confirmPhoneCode: vi.fn(),
@@ -46,6 +47,18 @@ describe('Guest onboarding', () => {
     render(<OnboardingClient initialName="Google Name" />);
     expect(await screen.findByLabelText('Date of birth')).toBeInTheDocument();
     expect(screen.queryByLabelText('Your name')).not.toBeInTheDocument();
+  });
+  it('skips the phone step when the number was proved at sign-up', async () => {
+    const proved = { ...saved, phoneNumber: '+919876543210', phoneVerified: true };
+    vi.mocked(readOnboarding)
+      .mockResolvedValueOnce(proved)
+      .mockResolvedValueOnce({ ...proved, dateOfBirth: '2000-01-01' });
+    render(<OnboardingClient initialName="Guest" />);
+    fireEvent.change(await screen.findByLabelText('Date of birth'), {
+      target: { value: '2000-01-01' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('button', { name: 'House' })).toBeInTheDocument();
   });
   it('prefills provider name and saves before advancing', async () => {
     vi.mocked(readOnboarding)

@@ -26,6 +26,7 @@ export interface TicketDetailModalProps {
   initialView?: TicketModalView;
   onClose: () => void;
   onOwnershipChanged?: (() => void) | undefined;
+  onAddToCalendar?: ((ticket: UserTicketItem) => void) | undefined;
 }
 const STATUS_COPY = {
   processing: {
@@ -68,6 +69,7 @@ function TicketDetailContent({
   initialView = 'details',
   onClose,
   onOwnershipChanged,
+  onAddToCalendar,
 }: TicketDetailModalProps) {
   const ticketId = ticket?.id;
   const [view, setView] = useState<TicketModalView | 'transfer'>(initialView);
@@ -299,6 +301,17 @@ function TicketDetailContent({
                     : management.ownership === 'unassigned'
                       ? 'Invite attendee'
                       : 'Transfer ticket'}
+                </button>
+              ) : null}
+              {onAddToCalendar && ticket.startsAt && !Number.isNaN(Date.parse(ticket.startsAt)) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAddToCalendar(ticket);
+                  }}
+                  className={`${action} border border-white/20 text-white/85 hover:bg-white/5`}
+                >
+                  Add to calendar
                 </button>
               ) : null}
             </div>

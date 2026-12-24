@@ -14,6 +14,7 @@ import { ProfileEvents } from '@/features/profile/components/ProfileEvents';
 import { ProfileHeader } from '@/features/profile/components/ProfileHeader';
 import { ProfileOverview } from '@/features/profile/components/ProfileOverview';
 import { ProfileSettings } from '@/features/profile/components/ProfileSettings';
+import { isMobileOnlyAccount } from '@/lib/auth/mobile-account';
 import { requireGuestSession } from '@/lib/auth/require-session';
 import { buildPrivateMetadata } from '@/lib/seo/metadata';
 
@@ -163,7 +164,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
     avatarUrl: session.user.avatarUrl,
     displayName: guestProfile?.displayName ?? session.user.displayName,
     initials: initialsFor(guestProfile?.displayName ?? session.user.displayName),
-    email: session.user.email,
+    email: isMobileOnlyAccount(session.user) ? 'Not provided' : session.user.email,
     phoneNumber: guestProfile?.phoneNumber ?? null,
     city: guestProfile?.city ?? null,
     instagram: null,

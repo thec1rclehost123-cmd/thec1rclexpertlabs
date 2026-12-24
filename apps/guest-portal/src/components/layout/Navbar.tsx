@@ -3,17 +3,36 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
 
 import { DesktopNavLinks } from './DesktopNavLinks';
 import { NavbarActions } from './NavbarActions';
 
 export function Navbar() {
   const pathname = usePathname();
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const update = () => {
+      setScrolled(window.scrollY > 8);
+    };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', update);
+    };
+  }, []);
+
   if (pathname.startsWith('/checkout/')) return null;
   const isHome = pathname === '/';
 
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-4 pt-4 sm:px-8 lg:px-12">
+      {/* A separate layer: a filter on the header itself would trap the fixed mobile menu. */}
+      <div
+        aria-hidden="true"
+        className={`absolute inset-x-0 top-0 -z-10 h-[4.75rem] bg-[#050505] transition-opacity duration-200 motion-reduce:transition-none ${scrolled ? 'opacity-100' : 'opacity-0'}`}
+      />
       <nav
         aria-label="Primary navigation"
         className={`w-full items-center gap-4 sm:gap-8 ${

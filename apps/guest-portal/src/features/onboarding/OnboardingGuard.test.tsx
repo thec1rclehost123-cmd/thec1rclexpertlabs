@@ -10,7 +10,7 @@ const { replace, session, route } = vi.hoisted(() => ({
   session: {
     hydrated: true,
     status: 'authenticated',
-    session: { user: { id: 'guest', emailVerified: true } },
+    session: { user: { id: 'guest', email: 'g@x.com', emailVerified: true } },
   },
 }));
 vi.mock('next/navigation', () => ({
@@ -24,6 +24,7 @@ vi.mock('./client', () => ({ readOnboarding: vi.fn(), readOnboardingStatus: vi.f
 beforeEach(() => {
   vi.clearAllMocks();
   session.session.user.emailVerified = true;
+  session.session.user.email = 'g@x.com';
   session.status = 'authenticated';
   route.pathname = '/checkout';
   window.history.replaceState({}, '', '/');
@@ -49,6 +50,14 @@ describe('authoritative direct-visit resume', () => {
     render(<OnboardingGuard />);
     expect(replace).toHaveBeenCalledWith('/verify-email?next=%2Fcheckout');
     expect(readOnboardingStatus).not.toHaveBeenCalled();
+  });
+  it('lets a completed mobile-only Guest through without an email check', async () => {
+    session.session.user.emailVerified = false;
+    session.session.user.email = '919876543210@phone.thec1rcle.invalid';
+    vi.mocked(readOnboardingStatus).mockResolvedValue({ complete: true } as never);
+    render(<OnboardingGuard>Allowed</OnboardingGuard>);
+    expect(await screen.findByText('Allowed')).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
   });
   it.each(['/', '/explore', '/search', '/event/public-event', '/hosts', '/venues/public-venue'])(
     'routes incomplete authenticated Guests to onboarding but keeps anonymous browsing public at %s',

@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { forwardToGateway } from '@/lib/bff/auth-proxy';
 
 import { POST as changePassword } from './change-password/route';
+import { POST as sendEmailCode } from './email-otp/send/route';
+import { POST as emailCodeSignIn } from './email-otp/sign-in/route';
 import { POST as forgotPassword } from './forgot-password/route';
+import { POST as checkSignup } from './guest-signup/check/route';
+import { POST as createGuest } from './guest-signup/verify/route';
 import { POST as login } from './login/route';
 import { POST as logout } from './logout/route';
 import { POST as refresh } from './refresh/route';
@@ -172,6 +176,27 @@ describe('POST /api/auth/login', () => {
     expect(res.headers.get('set-cookie') ?? '').not.toContain('__Secure-');
   });
 
+  it('accepts the address the browser requested when the server reports localhost', async () => {
+    mockForward.mockResolvedValue(gw(AUTH_BODY));
+    const headers = { origin: 'http://192.168.1.10:3000', host: '192.168.1.10:3000' };
+    const res = await login(
+      req('POST', '/api/auth/login', headers, { email: 'g@x.com', password: 'password123' }),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it.each([
+    { origin: 'http://evil.example', host: '192.168.1.10:3000' },
+    { origin: 'http://192.168.1.10:4000', host: '192.168.1.10:3000' },
+    { origin: 'https://192.168.1.10:3000', host: '192.168.1.10:3000' },
+    { origin: 'http://evil.example', host: 'localhost:3000', 'x-forwarded-host': 'evil.example' },
+    { origin: 'null', host: '192.168.1.10:3000' },
+  ])('still rejects foreign origin $origin for host $host', async (headers) => {
+    const res = await login(req('POST', '/api/auth/login', headers, { email: 'a' }));
+    expect(res.status).toBe(403);
+    expect(mockForward).not.toHaveBeenCalled();
+  });
+
   it('rejects cross-origin without touching the gateway', async () => {
     const res = await login(
       req('POST', '/api/auth/login', { origin: 'http://evil.example' }, { email: 'a' }),
@@ -253,6 +278,124 @@ describe('POST /api/auth/login', () => {
     );
     const forwarded = (mockForward.mock.calls[0]?.[1].body ?? {}) as Record<string, unknown>;
     expect(Object.prototype.hasOwnProperty.call(forwarded, '__proto__')).toBe(false);
+  });
+});
+
+describe('email code sign-in', () => {
+  const evil = { origin: 'http://evil.example' };
+
+  it('requests a code without needing a session', async () => {
+    mockForward.mockResolvedValue(gw({ message: 'If valid, a code has been sent.' }));
+    const res = await sendEmailCode(
+      req('POST', '/api/auth/email-otp/send', {}, { email: 'g@x.com' }),
+    );
+    expect(res.status).toBe(200);
+    expect(mockForward).toHaveBeenCalledWith('/api/v2/auth/email-otp/send', {
+      method: 'POST',
+      body: { email: 'g@x.com' },
+    });
+  });
+
+  it('exchanges the code for the ordinary guest session', async () => {
+    mockForward.mockResolvedValue(gw(AUTH_BODY, { headers: { 'set-cookie': SESSION_SET_COOKIE } }));
+    const body = { email: 'g@x.com', code: '123456' };
+    const res = await emailCodeSignIn(req('POST', '/api/auth/email-otp/sign-in', {}, body));
+    expect(res.status).toBe(200);
+    expect(mockForward).toHaveBeenCalledWith('/api/v2/auth/email-otp/sign-in', {
+      method: 'POST',
+      body,
+    });
+    expect(await res.clone().json()).not.toHaveProperty('accessToken');
+    const cookies = res.headers.get('set-cookie') ?? '';
+    expect(cookies).toContain('better-auth.session_token=sess_abc');
+    expect(cookies).toContain(`${CSRF}=`);
+    expect(cookies.toLowerCase()).not.toContain('domain=');
+  });
+
+  it.each([
+    ['send', sendEmailCode],
+    ['sign-in', emailCodeSignIn],
+  ])('guards and reports failures on %s', async (path, route) => {
+    const call = (headers = {}) =>
+      route(req('POST', `/api/auth/email-otp/${path}`, headers, { email: 'g@x.com' }));
+    expect((await call(evil)).status).toBe(403);
+    expect(mockForward).not.toHaveBeenCalled();
+
+    mockForward.mockResolvedValueOnce(
+      gw(
+        { code: 'rate_limited', message: 'Slow', status: 429, requestId: 'r' },
+        { status: 429, headers: { 'retry-after': '30' } },
+      ),
+    );
+    const limited = await call();
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('retry-after')).toBe('30');
+    expect(limited.headers.get('set-cookie')).toBeNull();
+
+    mockForward.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    expect((await call()).status).toBe(502);
+  });
+});
+
+describe('guest signup by one-time code', () => {
+  const contact = { email: 'g@x.com', phoneNumber: '+919876543210' };
+
+  it('asks the gateway whether both contacts are free', async () => {
+    mockForward.mockResolvedValue(gw({ message: 'Details available.' }));
+    const res = await checkSignup(req('POST', '/api/auth/guest-signup/check', {}, contact));
+    expect(res.status).toBe(200);
+    expect(mockForward).toHaveBeenCalledWith('/api/v2/auth/guest/signup/check', {
+      method: 'POST',
+      body: contact,
+    });
+  });
+
+  it('creates the account and opens the ordinary guest session', async () => {
+    mockForward.mockResolvedValue(
+      gw(AUTH_BODY, { status: 201, headers: { 'set-cookie': SESSION_SET_COOKIE } }),
+    );
+    const body = { ...contact, displayName: 'G', proofToken: 'proof' };
+    const res = await createGuest(req('POST', '/api/auth/guest-signup/verify', {}, body));
+    expect(res.status).toBe(201);
+    expect(mockForward).toHaveBeenCalledWith('/api/v2/auth/guest/signup', {
+      method: 'POST',
+      body,
+    });
+    expect(await res.clone().json()).not.toHaveProperty('accessToken');
+    const cookies = res.headers.get('set-cookie') ?? '';
+    expect(cookies).toContain('better-auth.session_token=sess_abc');
+    expect(cookies).toContain(`${CSRF}=`);
+  });
+
+  it.each([
+    ['check', checkSignup],
+    ['verify', createGuest],
+  ])('guards and reports failures on %s', async (path, route) => {
+    const call = (headers = {}) =>
+      route(req('POST', `/api/auth/guest-signup/${path}`, headers, contact));
+    expect((await call({ origin: 'https://evil.example' })).status).toBe(403);
+    expect(mockForward).not.toHaveBeenCalled();
+
+    mockForward.mockResolvedValueOnce(
+      gw(
+        {
+          code: 'conflict',
+          message: 'Taken',
+          status: 409,
+          requestId: 'r',
+          fieldErrors: { email: ['Taken'] },
+        },
+        { status: 409 },
+      ),
+    );
+    const taken = await call();
+    expect(taken.status).toBe(409);
+    expect(taken.headers.get('set-cookie')).toBeNull();
+    // The form names the contact that is taken.
+    expect(await taken.json()).toMatchObject({ fieldErrors: { email: ['Taken'] } });
+
+    mockForward.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    expect((await call()).status).toBe(502);
   });
 });
 

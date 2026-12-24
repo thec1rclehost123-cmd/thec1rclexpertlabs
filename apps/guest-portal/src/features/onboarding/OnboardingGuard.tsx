@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useSessionStore } from '@c1rcle/auth';
 
 import { guestDestination } from '@/lib/auth/continue-path';
+import { isMobileOnlyAccount } from '@/lib/auth/mobile-account';
 import { captureGuestReturnFragment, restoreGuestReturnFragment } from '@/lib/auth/return-fragment';
 
 import { readOnboardingStatus } from './client';
@@ -15,7 +16,9 @@ export function OnboardingGuard({ children }: { readonly children?: ReactNode })
   const pathname = usePathname();
   const router = useRouter();
   const [checked, setChecked] = useState<string | null>(null);
-  const userId = session.session?.user.id ?? '';
+  const user = session.session?.user;
+  const userId = user?.id ?? '';
+  const mustVerifyEmail = user?.emailVerified === false && !isMobileOnlyAccount(user);
   const key = userId;
   const onboardingExempt = [
     '/onboarding',
@@ -39,7 +42,7 @@ export function OnboardingGuard({ children }: { readonly children?: ReactNode })
     const intent = pathname + window.location.search;
     captureGuestReturnFragment(intent);
     const next = encodeURIComponent(guestDestination(intent));
-    if (session.session?.user.emailVerified === false) {
+    if (mustVerifyEmail) {
       router.replace(`/verify-email?next=${next}`);
       return;
     }
@@ -63,19 +66,14 @@ export function OnboardingGuard({ children }: { readonly children?: ReactNode })
     router,
     session.hydrated,
     session.status,
-    session.session?.user.id,
-    session.session?.user.emailVerified,
+    mustVerifyEmail,
     userId,
     onboardingExempt,
     checked,
     key,
   ]);
   if (onboardingExempt || session.status === 'anonymous') return <>{children}</>;
-  if (
-    session.status === 'authenticated' &&
-    session.session?.user.emailVerified !== false &&
-    checked === key
-  )
+  if (session.status === 'authenticated' && !mustVerifyEmail && checked === key)
     return <>{children}</>;
   return (
     <p role="status" className="px-6 py-24 text-sm text-white/70">

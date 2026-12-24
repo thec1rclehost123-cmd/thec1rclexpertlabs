@@ -3,6 +3,8 @@ import Link from 'next/link';
 
 import { EditIcon, SettingsIcon } from '@c1rcle/icons';
 
+import { SignOutControl } from './SignOutControl';
+
 import type { ProfileIdentity } from '../types/profile.types';
 
 export function ProfileHeader({
@@ -26,13 +28,16 @@ export function ProfileHeader({
           className="pointer-events-none absolute inset-x-[-1rem] top-[-7rem] z-0 h-[34rem] bg-[radial-gradient(ellipse_at_50%_0%,rgba(255,68,0,0.24)_0%,rgba(255,68,0,0.08)_46%,transparent_72%)] blur-[44px] sm:top-[-9rem] sm:h-[40rem] sm:blur-[54px]"
         />
       ) : null}
-      <Link
-        href="/profile?view=settings&section=personal"
-        aria-label="Open profile settings"
-        className="absolute right-1 top-1 z-10 inline-flex size-11 items-center justify-center rounded-full border border-white/10 bg-black/35 text-white/65 transition-colors hover:border-white/25 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:right-2 sm:top-2"
-      >
-        <SettingsIcon aria-hidden="true" size={19} strokeWidth={1.8} />
-      </Link>
+      <div className="absolute right-1 top-1 z-20 flex items-center gap-2 sm:right-2 sm:top-2">
+        <SignOutControl />
+        <Link
+          href="/profile?view=settings&section=personal"
+          aria-label="Open profile settings"
+          className="inline-flex size-11 items-center justify-center rounded-full border border-white/10 bg-black/35 text-white/65 transition-colors hover:border-white/25 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+        >
+          <SettingsIcon aria-hidden="true" size={19} strokeWidth={1.8} />
+        </Link>
+      </div>
       {!featured ? (
         <Link
           href="/profile"

@@ -27,13 +27,25 @@ function newRequestId(): string {
 }
 
 /**
+ * True when `origin` is the address the browser actually requested. A
+ * self-hosted server reports its own bind host (`localhost`) in `nextUrl`, so
+ * the `Host` header is also accepted: browsers set it themselves and another
+ * site's page cannot forge it. Forwarded-host headers are not trusted here.
+ */
+function isOwnOrigin(req: NextRequest, origin: string): boolean {
+  if (origin === req.nextUrl.origin) return true;
+  const host = req.headers.get('host');
+  return host !== null && origin === `${req.nextUrl.protocol}//${host}`;
+}
+
+/**
  * Rejects a request whose `Origin` is present and not this app's origin, or
  * whose `Sec-Fetch-Site` is `cross-site`. Missing `Origin` (same-origin GET)
  * is allowed through.
  */
 export function assertSameOrigin(req: NextRequest): NextResponse | null {
   const origin = req.headers.get('origin');
-  if (origin !== null && origin !== req.nextUrl.origin) {
+  if (origin !== null && !isOwnOrigin(req, origin)) {
     return errorEnvelope('forbidden', 'Cross-origin request rejected.', 403);
   }
   if (req.headers.get('sec-fetch-site') === 'cross-site') {

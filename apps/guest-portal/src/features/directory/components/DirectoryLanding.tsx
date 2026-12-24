@@ -49,6 +49,18 @@ function collectVenues(events: readonly ExploreEvent[]): VenueListing[] {
   return [...venues.values()].sort((left, right) => left.name.localeCompare(right.name));
 }
 
+function filterVenues(venues: readonly VenueListing[], search: string): readonly VenueListing[] {
+  const term = search.trim().toLowerCase();
+  if (!term) return venues;
+
+  return venues.flatMap((venue) => {
+    if (`${venue.name} ${venue.city}`.toLowerCase().includes(term)) return [venue];
+    // Surface the event that matched, so the card explains why it is listed.
+    const matchedEvent = venue.events.find((event) => event.title.toLowerCase().includes(term));
+    return matchedEvent ? [{ ...venue, firstEvent: matchedEvent }] : [];
+  });
+}
+
 export function DirectoryLanding({
   events,
   feedAvailable,
@@ -57,7 +69,10 @@ export function DirectoryLanding({
   readonly feedAvailable: boolean;
 }) {
   const [activeTab, setActiveTab] = useState<'venues' | 'hosts'>('venues');
-  const venues = useMemo(() => collectVenues(events), [events]);
+  const [query, setQuery] = useState('');
+  const allVenues = useMemo(() => collectVenues(events), [events]);
+  const venues = useMemo(() => filterVenues(allVenues, query), [allVenues, query]);
+  const isSearching = query.trim() !== '';
 
   return (
     <main className="relative isolate min-h-screen overflow-hidden bg-[#050505] px-4 pb-28 pt-28 text-white sm:px-6 sm:pt-32 lg:px-8">
@@ -119,16 +134,31 @@ export function DirectoryLanding({
             </button>
           </div>
 
-          <Link
-            href="/search"
-            aria-label="Search hosts and venues"
-            className="mx-auto mt-8 flex min-h-14 w-full max-w-5xl items-center gap-3.5 rounded-full border border-white/15 bg-white/[0.045] px-5 text-left shadow-[0_18px_60px_rgba(0,0,0,0.28)] backdrop-blur-2xl transition-[border-color,background-color] hover:border-white/25 hover:bg-white/[0.07] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white sm:px-6"
-          >
+          <label className="mx-auto mt-8 flex min-h-14 w-full max-w-5xl items-center gap-3.5 rounded-full border border-white/15 bg-white/[0.045] px-5 text-left shadow-[0_18px_60px_rgba(0,0,0,0.28)] backdrop-blur-2xl transition-[border-color,background-color] hover:border-white/25 focus-within:border-white/45 focus-within:bg-white/[0.07] hover:bg-white/[0.07] sm:px-6">
             <SearchIcon />
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white/55 sm:text-base">
-              Search venues, cities, or events...
-            </span>
-          </Link>
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+              }}
+              placeholder="Search venues, cities, or events..."
+              aria-label="Search hosts and venues"
+              className="min-w-0 flex-1 truncate bg-transparent text-sm font-semibold text-white outline-none placeholder:text-white/55 sm:text-base [&::-webkit-search-cancel-button]:hidden"
+            />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                }}
+                aria-label="Clear search"
+                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-xl hover:bg-white/20"
+              >
+                ×
+              </button>
+            ) : null}
+          </label>
         </header>
 
         <section
@@ -213,9 +243,11 @@ export function DirectoryLanding({
             </div>
           ) : (
             <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-6 py-12 text-center text-sm text-white/60">
-              {feedAvailable
-                ? 'No public venues are available yet.'
-                : 'We couldn’t load the public event feed. Please try again in a moment.'}
+              {!feedAvailable
+                ? 'We couldn’t load the public event feed. Please try again in a moment.'
+                : isSearching
+                  ? 'No venues match your search.'
+                  : 'No public venues are available yet.'}
             </div>
           )}
         </section>

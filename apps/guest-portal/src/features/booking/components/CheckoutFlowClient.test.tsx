@@ -185,6 +185,18 @@ describe('checkout authentication entry', () => {
     expect(window.sessionStorage.getItem('guest.checkout.intent')).toBeNull();
   });
 
+  it('says why Review order could not continue, and lets the guest try again', async () => {
+    vi.mocked(readOnboardingStatus).mockRejectedValueOnce(new Error('offline'));
+    render(<CheckoutView event={LIVE_EVENT} initialTierId="tier_1" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+    expect(await screen.findByText(/could not confirm your phone verification/i)).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
+    expect(await screen.findByRole('heading', { name: 'Your order' })).toBeInTheDocument();
+  });
+
   it('requires phone verification before opening the order review', async () => {
     vi.mocked(readOnboardingStatus).mockResolvedValue({
       displayName: 'A Buyer',

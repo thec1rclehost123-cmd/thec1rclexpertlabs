@@ -63,10 +63,13 @@ function auth(phone: string) {
 }
 export async function requestPhoneCode(phone: string): Promise<ConfirmationResult> {
   if (!/^\+[1-9]\d{7,14}$/.test(phone))
-    throw new Error('Enter your phone number with its country code.');
+    throw Object.assign(new Error('Invalid phone number.'), { code: 'auth/invalid-phone-number' });
   clearPhoneChallenge();
   const instance = auth(phone);
-  recaptcha = new RecaptchaVerifier(instance, 'guest-phone-challenge', { size: 'invisible' });
+  // reCAPTCHA refuses to render twice in one element, so a resend gets a new one.
+  const challenge = document.createElement('div');
+  document.getElementById('guest-phone-challenge')?.replaceChildren(challenge);
+  recaptcha = new RecaptchaVerifier(instance, challenge, { size: 'invisible' });
   try {
     return await signInWithPhoneNumber(instance, phone, recaptcha);
   } catch (error) {
@@ -92,3 +95,4 @@ export function clearPhoneChallenge() {
 }
 
 export type PhoneConfirmation = ConfirmationResult;
+export { normalizePhoneNumber } from './phone-number';

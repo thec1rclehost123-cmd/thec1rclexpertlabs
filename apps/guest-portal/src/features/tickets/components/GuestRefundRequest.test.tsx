@@ -5,6 +5,7 @@ import { GuestRefundRequest } from './GuestRefundRequest';
 
 const post = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/bff/bff-client', () => ({ bffClient: { post } }));
+vi.mock('@/lib/bff/csrf', () => ({ csrfHeaders: () => ({ 'x-csrf-token': 'tok' }) }));
 beforeEach(() => {
   post.mockReset();
 });
@@ -25,6 +26,7 @@ describe('Guest refund review', () => {
         expect.objectContaining({
           path: '/api/tickets/riya/refund-review',
           body: { reason: 'Riya cannot attend' },
+          headers: { 'x-csrf-token': 'tok' },
         }),
       );
     });

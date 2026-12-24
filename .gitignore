@@ -33,3 +33,15 @@ apps/api-gateway/.env.local.emulator.bak
 
 # Active hosted/task continuity is local operational state, not repository evidence.
 /docs/ai/checkpoints/local/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+.fseventsd
+
+# Next.js build output
+.next/

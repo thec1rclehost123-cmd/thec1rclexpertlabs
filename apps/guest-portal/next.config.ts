@@ -41,6 +41,17 @@ function reportOnlyCsp(): string {
 }
 
 /**
+ * Hosts this app is configured to be opened on, e.g. a LAN address used for
+ * device testing. `next dev` blocks its own scripts for any other host, which
+ * leaves forms unresponsive. Production builds ignore this setting.
+ */
+function configuredDevHosts(): string[] {
+  return [process.env['NEXT_PUBLIC_GUEST_PORTAL_URL'], process.env['SITE_URL']].flatMap((value) =>
+    value && URL.canParse(value) ? [new URL(value).hostname] : [],
+  );
+}
+
+/**
  * C1RCLE Guest Portal — application-local build configuration.
  *
  * This application builds, runs and deploys independently of the other two.
@@ -48,6 +59,7 @@ function reportOnlyCsp(): string {
  */
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  allowedDevOrigins: configuredDevHosts(),
   poweredByHeader: false,
 
   // Resolve metadata before streaming so missing public entities return a real

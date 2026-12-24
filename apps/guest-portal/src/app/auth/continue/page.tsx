@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { guestOnboardingStateSchema } from '@c1rcle/contracts/guest-onboarding';
 
 import { guestDestination } from '@/lib/auth/continue-path';
+import { isMobileOnlyAccount } from '@/lib/auth/mobile-account';
 import { requireGuestSession } from '@/lib/auth/require-session';
 import { forwardToGateway } from '@/lib/bff/auth-proxy';
 
@@ -15,7 +16,8 @@ export default async function ContinueGuest({
   const params = await searchParams;
   const next = guestDestination(params.next);
   const session = await requireGuestSession(`/auth/continue?next=${encodeURIComponent(next)}`);
-  if (!session.user.emailVerified) redirect(`/verify-email?next=${encodeURIComponent(next)}`);
+  if (!session.user.emailVerified && !isMobileOnlyAccount(session.user))
+    redirect(`/verify-email?next=${encodeURIComponent(next)}`);
   let complete = false;
   try {
     const response = await forwardToGateway('/api/v2/profile/onboarding', {

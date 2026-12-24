@@ -5,6 +5,7 @@ import Link from 'next/link';
 import React, { Suspense, useState } from 'react';
 
 import { groupTicketsByBooking } from '../booking-ticket-groups';
+import { printTickets } from '../print-tickets';
 
 import { UserTicketCard } from './UserTicketCard';
 
@@ -121,7 +122,7 @@ export function UserTicketsView({ wallet, onRefresh }: UserTicketsViewProps) {
                 setDetailView('qr');
                 setSelectedTicket(item);
               }}
-              onAddToCalendar={downloadCalendarEvent}
+              onPrint={printTickets}
             />
           ))}
         </div>
@@ -181,7 +182,7 @@ export function UserTicketsView({ wallet, onRefresh }: UserTicketsViewProps) {
                   setDetailView('qr');
                   setSelectedTicket(item);
                 }}
-                onAddToCalendar={downloadCalendarEvent}
+                onPrint={printTickets}
               />
             ))}
           </div>
@@ -206,6 +207,7 @@ export function UserTicketsView({ wallet, onRefresh }: UserTicketsViewProps) {
             bookingTickets={selectedBooking?.tickets}
             initialView={detailView}
             onOwnershipChanged={onRefresh}
+            onAddToCalendar={downloadCalendarEvent}
             onSelectTicket={(item) => {
               setDetailView('details');
               setSelectedTicket(item);

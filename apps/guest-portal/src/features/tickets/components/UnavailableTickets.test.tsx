@@ -41,7 +41,7 @@ it('preserves the authoritative refund status in History', () => {
       ticket={{ ...ticket, status: 'refunded' }}
       isPast
       onSelect={vi.fn()}
-      onAddToCalendar={vi.fn()}
+      onPrint={vi.fn()}
     />,
   );
   expect(screen.getByText('refunded')).toBeInTheDocument();

@@ -2,9 +2,10 @@ import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 
 import { guestContinuePath } from '@/lib/auth/continue-path';
+import { isMobileOnlyAccount } from '@/lib/auth/mobile-account';
 import { requireGuestSession } from '@/lib/auth/require-session';
 
-import { SignupClient } from '../signup/signup-client';
+import { VerifyEmailClient } from './verify-email-client';
 
 export default async function VerifyEmailPage({
   searchParams,
@@ -13,10 +14,12 @@ export default async function VerifyEmailPage({
 }) {
   const session = await requireGuestSession('/verify-email');
   const params = await searchParams;
-  if (session.user.emailVerified) redirect(guestContinuePath(params.next));
+  if (session.user.emailVerified || isMobileOnlyAccount(session.user)) {
+    redirect(guestContinuePath(params.next));
+  }
   return (
     <Suspense fallback={null}>
-      <SignupClient initialEmail={session.user.email} />
+      <VerifyEmailClient email={session.user.email} />
     </Suspense>
   );
 }

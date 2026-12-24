@@ -1,6 +1,8 @@
 import 'server-only';
 
-import { createApiClient } from '@c1rcle/api-client';
+import { cache } from 'react';
+
+import { createApiClient, isApiClientError } from '@c1rcle/api-client';
 import {
   discoveryFeedDtoSchema,
   eventPublicDetailDtoSchema,
@@ -67,12 +69,24 @@ export async function getPublicEventForSeo(slug: string): Promise<EventPublicDet
   return detail !== null && isEligiblePublicEvent(detail) ? detail : null;
 }
 
-export async function getPublicVenueForSeo(slug: string): Promise<VenuePublicDetailDto | null> {
-  return readPublic<VenuePublicDetailDto>(
-    `/api/v2/public/venues/${encodeURIComponent(slug)}`,
-    venuePublicDetailDtoSchema,
-  );
-}
+/**
+ * `null` means the gateway said this venue does not exist. A slow or failing
+ * gateway throws instead, so visitors get a retry rather than "unavailable".
+ * Cached per request because the page and its metadata both read it.
+ */
+export const getPublicVenueForSeo = cache(
+  async (slug: string): Promise<VenuePublicDetailDto | null> => {
+    try {
+      return await createApiClient({ maxRetries: 0, timeoutMs: 25_000 }).get({
+        path: `/api/v2/public/venues/${encodeURIComponent(slug)}`,
+        schema: venuePublicDetailDtoSchema,
+      });
+    } catch (error) {
+      if (isApiClientError(error) && (error.status === 404 || error.status === 400)) return null;
+      throw error;
+    }
+  },
+);
 
 export async function getPublicHostForSeo(slug: string): Promise<HostPublicDto | null> {
   return readPublic<HostPublicDto>(

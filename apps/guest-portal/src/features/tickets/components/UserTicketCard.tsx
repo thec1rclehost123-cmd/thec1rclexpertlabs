@@ -14,7 +14,7 @@ export interface UserTicketCardProps {
   bookingTickets?: readonly UserTicketItem[];
   onSelect: (ticket: UserTicketItem) => void;
   onShowQr?: ((ticket: UserTicketItem) => void) | undefined;
-  onAddToCalendar: (ticket: UserTicketItem) => void;
+  onPrint: (tickets: readonly UserTicketItem[]) => void;
   isPast?: boolean;
   isSelected?: boolean;
 }
@@ -24,7 +24,7 @@ export function UserTicketCard({
   bookingTickets = [ticket],
   onSelect,
   onShowQr,
-  onAddToCalendar,
+  onPrint,
   isPast = false,
   isSelected = false,
 }: UserTicketCardProps) {
@@ -65,7 +65,6 @@ export function UserTicketCard({
     /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2})\b/i.exec(
       ticket.date,
     )?.[1];
-  const canAddToCalendar = Boolean(ticket.startsAt && !Number.isNaN(Date.parse(ticket.startsAt)));
 
   return (
     <article className="min-w-0">
@@ -192,15 +191,12 @@ export function UserTicketCard({
               <WalletGlyph />
             </ActionButton>
             <ActionButton
-              label={
-                canAddToCalendar ? `Add ${eventTitle} to calendar` : 'Calendar details unavailable'
-              }
+              label={`Print ticket for ${eventTitle}`}
               onClick={() => {
-                onAddToCalendar(ticket);
+                onPrint(bookingTickets);
               }}
-              disabled={!canAddToCalendar}
             >
-              <CalendarGlyph />
+              <PrintGlyph />
             </ActionButton>
           </div>
         </div>
@@ -291,6 +287,19 @@ function WalletGlyph() {
         strokeWidth="1.7"
       />
       <path d="M15 11h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function PrintGlyph() {
+  return (
+    <svg aria-hidden="true" className="size-[22px]" viewBox="0 0 24 24" fill="none">
+      <path
+        d="M7 9V4h10v5M7 17H4.5v-6A2 2 0 0 1 6.5 9h11a2 2 0 0 1 2 2v6H17M7 14h10v6H7z"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }

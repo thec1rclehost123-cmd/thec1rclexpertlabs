@@ -50,17 +50,16 @@ test.describe('C1RCLE Guest Portal', () => {
 
     await expect(page.getByLabel('Email address')).toBeVisible();
     await page.getByLabel('Email address').fill('guest@example.invalid');
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue with Apple' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible();
-    await page.getByRole('button', { name: 'Sign in' }).click();
-
-    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-    await expect(page.getByLabel('Password')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute(
-      'href',
-      '/forgot-password',
+    await page.route('**/api/auth/email-otp/send', (route) =>
+      route.fulfill({ json: { message: 'If valid, a code has been sent.' } }),
     );
+    await page.getByRole('button', { name: 'Email me a sign-in code' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
+    await expect(page.getByLabel('Sign-in code')).toBeVisible();
   });
 
   test('keeps /forgot-password reachable without a session', async ({ page }) => {

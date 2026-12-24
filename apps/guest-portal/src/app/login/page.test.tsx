@@ -1,194 +1,147 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import React from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiClientError, statusToErrorCode } from '@c1rcle/api-client';
-import { login } from '@c1rcle/auth';
+
+import { sendSignInCode, signInWithEmailCode } from '@/lib/auth/email-code-sign-in';
 
 import { LoginPageClient } from './login-page-client';
 
 const assignDocument = vi.fn();
-const replace = vi.fn();
-const refreshRouter = vi.fn();
+const changeEmail = vi.fn();
 let search = '';
-const identity = vi.hoisted(() => ({ id: 'synthetic-guest', emailVerified: true }));
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace, refresh: refreshRouter }),
-  useSearchParams: () => new URLSearchParams(search),
-}));
-
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(search) }));
 vi.mock('@c1rcle/auth', () => ({
-  login: vi.fn(),
-  useSessionStore: { getState: () => ({ session: { user: identity } }) },
+  setSession: vi.fn(),
+  useSessionStore: { getState: () => ({ session: { user: { id: 'synthetic-guest' } } }) },
+}));
+vi.mock('@/lib/auth/email-code-sign-in', async (original) => ({
+  // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- typed Vitest mock factory
+  ...(await original<typeof import('@/lib/auth/email-code-sign-in')>()),
+  sendSignInCode: vi.fn(),
+  signInWithEmailCode: vi.fn(),
 }));
 
-const mockLogin = vi.mocked(login);
+const mockSignIn = vi.mocked(signInWithEmailCode);
+const mockSend = vi.mocked(sendSignInCode);
 
-function fill(email: string, password: string) {
-  fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: email } });
-  fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: password } });
+function apiError(status: number | undefined, code = statusToErrorCode(status ?? 500)) {
+  return new ApiClientError({
+    status,
+    code,
+    message: 'x',
+    requestId: undefined,
+    fieldErrors: undefined,
+  });
+}
+function show() {
+  render(<LoginPageClient email="g@x.com" onChangeEmail={changeEmail} />);
+}
+function enter(code: string) {
+  fireEvent.change(screen.getByLabelText('Sign-in code'), { target: { value: code } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 }
 
-describe('LoginPage', () => {
+describe('email code sign-in', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     search = '';
     sessionStorage.clear();
-    identity.emailVerified = true;
     vi.stubGlobal('location', { assign: assignDocument, href: 'http://localhost:3000/login' });
   });
-
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
-  it('renders a real email and password form with no fixture OTP or social stubs', () => {
-    render(<LoginPageClient />);
-
-    expect(screen.getByRole('heading', { name: /sign in/i })).toBeInTheDocument();
-    expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^password/i)).toBeInTheDocument();
-    expect(screen.queryByText(/demo code|fixture|preview|123456/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /forgot your password/i })).toHaveAttribute(
-      'href',
-      '/forgot-password',
-    );
+  it('asks only for the emailed code, never a password', () => {
+    show();
+    expect(screen.getByText('g@x.com')).toBeInTheDocument();
+    expect(screen.getByLabelText('Sign-in code')).toHaveFocus();
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
   });
 
-  it('signs in through @c1rcle/auth and returns to the validated next path', async () => {
+  it('signs in with a pasted code and returns to the validated next path', async () => {
     search = 'next=/tickets';
-    mockLogin.mockResolvedValue(undefined);
-    render(<LoginPageClient />);
-
-    fill(' g@x.com ', 'password123');
-    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
-
+    show();
+    enter('123 456');
     await waitFor(() => {
       expect(assignDocument).toHaveBeenCalledWith('/auth/continue?next=%2Ftickets');
     });
-    expect(mockLogin).toHaveBeenCalledWith({ email: 'g@x.com', password: 'password123' });
-    expect(replace).not.toHaveBeenCalled();
-    expect(refreshRouter).not.toHaveBeenCalled();
+    expect(mockSignIn).toHaveBeenCalledWith('g@x.com', '123456');
   });
 
   it('ignores an open-redirect next target', async () => {
     search = 'next=https://evil.example';
-    mockLogin.mockResolvedValue(undefined);
-    render(<LoginPageClient />);
-
-    fill('g@x.com', 'password123');
-    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
-
+    show();
+    enter('123456');
     await waitFor(() => {
       expect(assignDocument).toHaveBeenCalledWith('/auth/continue?next=%2Fexplore');
     });
   });
 
-  it('shows one generic message for bad credentials and stays on the page', async () => {
-    mockLogin.mockRejectedValue(new Error('Authentication failed'));
-    render(<LoginPageClient />);
+  it('does not send an incomplete code', () => {
+    show();
+    enter('123');
+    expect(screen.getByRole('alert')).toHaveTextContent(/6-digit code/i);
+    expect(mockSignIn).not.toHaveBeenCalled();
+  });
 
-    fill('g@x.com', 'wrong');
-    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(/incorrect email or password/i);
-    expect(replace).not.toHaveBeenCalled();
-    expect(refreshRouter).not.toHaveBeenCalled();
+  it.each([
+    [apiError(400), /incorrect or has expired/i],
+    [apiError(429), /too many attempts/i],
+    [apiError(502), /temporarily unavailable/i],
+    [apiError(undefined, 'parse'), /temporarily unavailable/i],
+    [apiError(undefined, 'network'), /check your connection/i],
+  ])('explains a failed sign-in and stays on the page', async (error, message) => {
+    mockSignIn.mockRejectedValue(error);
+    show();
+    enter('123456');
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(assignDocument).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /^sign in$/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
   });
 
-  it('shows a back-off message on rate limiting', async () => {
-    mockLogin.mockRejectedValue(
-      new ApiClientError({
-        status: 429,
-        code: statusToErrorCode(429),
-        message: 'x',
-        requestId: undefined,
-        fieldErrors: undefined,
-      }),
-    );
-    render(<LoginPageClient />);
-
-    fill('g@x.com', 'password123');
-    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(/too many attempts/i);
-  });
-
-  it('gives a connection recovery action when sign-in cannot reach the server', async () => {
-    mockLogin.mockRejectedValue(new TypeError('Failed to fetch'));
-    render(<LoginPageClient />);
-
-    fill('g@x.com', 'password123');
-    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /could not reach sign-in.*check your connection and try again/i,
-    );
-  });
-
-  it('keeps submission pending until authentication succeeds, then performs one document navigation', async () => {
-    let complete: (() => void) | undefined;
-    mockLogin.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          complete = resolve;
-        }),
-    );
-    render(<LoginPageClient />);
-    fill('g@x.com', 'password123');
-    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
-    expect(screen.getByRole('button', { name: /signing in/i })).toBeDisabled();
-    expect(assignDocument).not.toHaveBeenCalled();
-    complete?.();
-    await waitFor(() => {
-      expect(assignDocument).toHaveBeenCalledOnce();
+  it('allows a new code only after the wait', async () => {
+    vi.useFakeTimers();
+    mockSend.mockResolvedValue(undefined);
+    show();
+    expect(screen.getByRole('button', { name: /send a new code in 30s/i })).toBeDisabled();
+    for (let second = 0; second < 30; second += 1) {
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+    }
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send a new code' }));
+      await Promise.resolve();
     });
-    expect(assignDocument).toHaveBeenCalledWith('/auth/continue?next=%2Fexplore');
-    expect(replace).not.toHaveBeenCalled();
-    expect(refreshRouter).not.toHaveBeenCalled();
+    expect(mockSend).toHaveBeenCalledExactlyOnceWith('g@x.com');
+    expect(screen.getByRole('status')).toHaveTextContent(/new code sent/i);
+    expect(screen.getByRole('button', { name: /send a new code in 30s/i })).toBeDisabled();
   });
 
-  it('explains an expired session', () => {
-    search = 'next=/profile&reason=expired';
-    render(<LoginPageClient />);
-    expect(screen.getByRole('status')).toHaveTextContent(/session expired/i);
-  });
-  it('continues unverified login through verification before the intended destination', async () => {
-    identity.emailVerified = false;
-    search = 'next=/tickets';
-    mockLogin.mockResolvedValue(undefined);
-    render(<LoginPageClient />);
-    fill('synthetic@example.invalid', 'Synthetic-password-16');
-    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
-    await waitFor(() => {
-      expect(assignDocument).toHaveBeenCalledWith('/verify-email?next=%2Ftickets');
-    });
-    expect(replace).not.toHaveBeenCalled();
-    expect(refreshRouter).not.toHaveBeenCalled();
+  it('lets the guest go back to a different email', () => {
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Use a different email' }));
+    expect(changeEmail).toHaveBeenCalledOnce();
   });
 
-  it('keeps the financial return destination and private fragment across fresh-document sign-in', async () => {
+  it('keeps the private return fragment across sign-in', async () => {
     search = 'next=%2Fconfirmation%2Forder_integration';
     vi.stubGlobal('location', {
       assign: assignDocument,
       href: 'http://localhost:3000/login#private-ticket-claim',
       hash: '#private-ticket-claim',
     });
-    mockLogin.mockResolvedValue(undefined);
-    render(<LoginPageClient />);
-    fill('synthetic@example.invalid', 'Synthetic-password-16');
-    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
+    show();
+    enter('123456');
     await waitFor(() => {
-      expect(assignDocument).toHaveBeenCalledWith(
+      expect(assignDocument).toHaveBeenCalledExactlyOnceWith(
         '/auth/continue?next=%2Fconfirmation%2Forder_integration',
       );
     });
-    expect(assignDocument).toHaveBeenCalledOnce();
-    expect(replace).not.toHaveBeenCalled();
-    expect(refreshRouter).not.toHaveBeenCalled();
     expect(JSON.parse(sessionStorage.getItem('guest.auth.return-fragment') ?? 'null')).toEqual({
       userId: 'synthetic-guest',
       path: '/confirmation/order_integration',

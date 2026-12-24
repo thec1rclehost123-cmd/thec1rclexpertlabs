@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   session: {
     hydrated: true,
     status: 'authenticated',
-    session: { user: { id: 'guest-a', emailVerified: true } },
+    session: { user: { id: 'guest-a', email: 'g@x.com', emailVerified: true } },
   },
 }));
 vi.mock('next/navigation', () => ({

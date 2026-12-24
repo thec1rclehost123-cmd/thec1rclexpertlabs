@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { guestRefundReviewDtoSchema } from '@c1rcle/contracts';
 
 import { bffClient } from '@/lib/bff/bff-client';
+import { csrfHeaders } from '@/lib/bff/csrf';
 
 import type { GuestRefundReviewDto } from '@c1rcle/contracts';
 import type { SyntheticEvent } from 'react';
@@ -36,6 +37,7 @@ export function GuestRefundRequest({
       const result = await bffClient.post({
         path: `/api/tickets/${encodeURIComponent(ticketId)}/refund-review`,
         body: { reason: explanation.trim() },
+        headers: csrfHeaders(),
         schema: guestRefundReviewDtoSchema,
       });
       setSubmitted(result);

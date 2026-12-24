@@ -7,11 +7,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { isApiClientError } from '@c1rcle/api-client';
 import { resetPassword } from '@c1rcle/auth';
 
-import {
-  AuthShell,
-  authButtonClass,
-  authInputClass,
-} from '../../features/auth/components/AuthShell';
+import { PasswordInput } from '@/features/auth/components/PasswordInput';
+
+import { AuthShell, authButtonClass } from '../../features/auth/components/AuthShell';
 
 export function ResetPasswordClient() {
   const router = useRouter();
@@ -109,9 +107,8 @@ export function ResetPasswordClient() {
           >
             New password
           </label>
-          <input
+          <PasswordInput
             id="reset-password"
-            type="password"
             autoComplete="new-password"
             required
             value={password}
@@ -119,7 +116,6 @@ export function ResetPasswordClient() {
               setPassword(event.target.value);
               setError(null);
             }}
-            className={authInputClass}
           />
         </div>
         <div className="space-y-2">
@@ -129,9 +125,8 @@ export function ResetPasswordClient() {
           >
             Confirm password
           </label>
-          <input
+          <PasswordInput
             id="reset-confirm"
-            type="password"
             autoComplete="new-password"
             required
             value={confirm}
@@ -139,7 +134,6 @@ export function ResetPasswordClient() {
               setConfirm(event.target.value);
               setError(null);
             }}
-            className={authInputClass}
           />
         </div>
         {error !== null && (

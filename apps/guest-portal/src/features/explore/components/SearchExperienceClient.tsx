@@ -196,7 +196,7 @@ export function SearchExperienceClient({
             }}
             placeholder="Search events, venues, and cities…"
             aria-label="Search events, venues, cities, or categories"
-            className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-white/55 sm:text-base"
+            className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-white/55 sm:text-base [&::-webkit-search-cancel-button]:hidden"
           />
           {query ? (
             <button

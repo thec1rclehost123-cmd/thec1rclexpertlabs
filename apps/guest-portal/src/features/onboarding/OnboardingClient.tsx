@@ -12,6 +12,7 @@ import { readOnboarding, saveOnboarding, verifyOnboardingPhone } from './client'
 import {
   clearPhoneChallenge,
   confirmPhoneCode,
+  normalizePhoneNumber,
   phoneAuthErrorMessage,
   requestPhoneCode,
 } from './phone';
@@ -87,9 +88,11 @@ export function OnboardingClient({ initialName }: { readonly initialName: string
     setPending(true);
     setError(null);
     try {
-      confirmation.current = await requestPhoneCode(phone);
+      const number = normalizePhoneNumber(phone);
+      setPhone(number);
+      confirmation.current = await requestPhoneCode(number);
       setHasChallenge(true);
-      sentPhone.current = phone;
+      sentPhone.current = number;
       setCode('');
       setCooldown(60);
     } catch (error) {
@@ -124,7 +127,8 @@ export function OnboardingClient({ initialName }: { readonly initialName: string
       }
       const saved = await readOnboarding();
       setState(saved);
-      setStep((value) => value + 1);
+      // A number proved at sign-up needs no second check.
+      setStep(step === 1 && saved.phoneVerified ? 3 : step + 1);
     } catch (error) {
       setError(
         step === 2

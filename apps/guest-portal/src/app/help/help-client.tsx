@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { createApiClient, isApiClientError } from '@c1rcle/api-client';
 import {
@@ -90,6 +90,9 @@ const helpDataSource = {
   },
 };
 
+/** Longest text the support contract accepts; longer replies used to fail on send. */
+const MAX_TEXT_LENGTH = 5000;
+
 const inputClass =
   'min-h-11 w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/40 focus:border-[#FF6842] focus:outline-none';
 
@@ -101,7 +104,7 @@ export function HelpClient({
   readonly requestType?: 'account-deletion' | null;
 } = {}) {
   const [tickets, setTickets] = useState<SupportTicketDto[]>([]);
-  const [loadingList, setLoadingList] = useState(false);
+  const [loadingList, setLoadingList] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
 
   const [subject, setSubject] = useState(
@@ -126,6 +129,26 @@ export function HelpClient({
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
+  // The ticket the guest last opened, so a slower earlier answer cannot replace it.
+  const openTicketId = useRef<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    helpDataSource
+      .list()
+      .then((items) => {
+        if (active) setTickets(items);
+      })
+      .catch((error: unknown) => {
+        if (active) setListError(messageOf(error, 'Unable to load tickets.'));
+      })
+      .finally(() => {
+        if (active) setLoadingList(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function loadMyTickets() {
     setLoadingList(true);
@@ -140,13 +163,29 @@ export function HelpClient({
   }
 
   async function openTicket(ticketId: string) {
+    openTicketId.current = ticketId;
     setSelectedId(ticketId);
+    setDetail(null);
     setDetailError(null);
+    setReplyText('');
+    setReplyError(null);
     try {
-      setDetail(await helpDataSource.detail(ticketId));
+      const loaded = await helpDataSource.detail(ticketId);
+      if (openTicketId.current === ticketId) setDetail(loaded);
     } catch (error) {
-      setDetailError(messageOf(error, 'Unable to load the ticket.'));
+      if (openTicketId.current === ticketId)
+        setDetailError(messageOf(error, 'Unable to load the ticket.'));
     }
+  }
+
+  function toggleTicket(ticketId: string) {
+    if (selectedId !== ticketId) {
+      void openTicket(ticketId);
+      return;
+    }
+    openTicketId.current = null;
+    setSelectedId(null);
+    setDetail(null);
   }
 
   async function handleSubmit() {
@@ -156,6 +195,7 @@ export function HelpClient({
     }
     setSubmitting(true);
     setSubmitError(null);
+    setSubmittedId(null);
     try {
       const created = await helpDataSource.submit({
         subject: subject.trim(),
@@ -183,11 +223,14 @@ export function HelpClient({
     setReplyError(null);
     try {
       const updated = await helpDataSource.message(selectedId, replyText.trim());
-      setDetail(updated);
-      setReplyText('');
+      if (openTicketId.current === selectedId) {
+        setDetail(updated);
+        setReplyText('');
+      }
       await loadMyTickets();
     } catch (error) {
-      setReplyError(messageOf(error, 'Unable to send the message.'));
+      if (openTicketId.current === selectedId)
+        setReplyError(messageOf(error, 'Unable to send the message.'));
     } finally {
       setSending(false);
     }
@@ -221,6 +264,7 @@ export function HelpClient({
               <input
                 id="help-subject"
                 className={inputClass}
+                maxLength={200}
                 value={subject}
                 onChange={(event) => {
                   setSubject(event.target.value);
@@ -255,6 +299,7 @@ export function HelpClient({
             <textarea
               id="help-description"
               className={`${inputClass} min-h-28`}
+              maxLength={MAX_TEXT_LENGTH}
               value={description}
               onChange={(event) => {
                 setDescription(event.target.value);
@@ -300,7 +345,13 @@ export function HelpClient({
       <section className="border-t border-white/10 pt-6">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold text-white">My tickets</h2>
-          <Button type="button" variant="outline" size="sm" onClick={() => void loadMyTickets()}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loadingList}
+            onClick={() => void loadMyTickets()}
+          >
             Refresh
           </Button>
         </div>
@@ -309,9 +360,10 @@ export function HelpClient({
           <p role="alert" className="mt-4 text-sm text-red-300">
             {listError}
           </p>
-        ) : loadingList ? (
+        ) : null}
+        {loadingList && tickets.length === 0 ? (
           <p className="mt-4 text-sm text-white/50">Loading…</p>
-        ) : tickets.length === 0 ? (
+        ) : tickets.length === 0 && listError === null ? (
           <p className="mt-4 text-sm text-white/50">
             {submittedId === null
               ? 'No tickets yet — raise your first request above.'
@@ -323,7 +375,10 @@ export function HelpClient({
               <li key={ticket.id}>
                 <button
                   type="button"
-                  onClick={() => void openTicket(ticket.id)}
+                  aria-expanded={selectedId === ticket.id}
+                  onClick={() => {
+                    toggleTicket(ticket.id);
+                  }}
                   className="flex w-full items-center justify-between gap-4 py-3 text-left"
                 >
                   <span className="min-w-0">
@@ -350,8 +405,17 @@ export function HelpClient({
                     onSend={() => void handleReply()}
                     sending={sending}
                     error={replyError}
-                    detailError={detailError}
                   />
+                ) : selectedId === ticket.id ? (
+                  detailError !== null ? (
+                    <p role="alert" className="pb-4 text-sm text-red-300">
+                      {detailError}
+                    </p>
+                  ) : (
+                    <p role="status" className="pb-4 text-sm text-white/50">
+                      Loading ticket…
+                    </p>
+                  )
                 ) : null}
               </li>
             ))}
@@ -369,7 +433,6 @@ function TicketThread({
   onSend,
   sending,
   error,
-  detailError,
 }: {
   readonly ticket: SupportTicketDto;
   readonly replyText: string;
@@ -377,65 +440,57 @@ function TicketThread({
   readonly onSend: () => void;
   readonly sending: boolean;
   readonly error: string | null;
-  readonly detailError: string | null;
 }) {
   return (
     <div className="border-t border-white/10 py-4">
-      {detailError !== null ? (
-        <p role="alert" className="text-sm text-red-300">
-          {detailError}
-        </p>
-      ) : (
-        <>
-          <p className="text-sm leading-relaxed text-white/80">{ticket.description}</p>
-          <div className="mt-4 space-y-3">
-            {ticket.messages.map((message) => (
-              <div
-                key={message.id}
-                className={`rounded-lg border border-white/10 px-3 py-2 text-sm ${
-                  message.senderRole === 'customer'
-                    ? 'bg-white/[0.06] text-white'
-                    : 'bg-[#FF6842]/10 text-white'
-                }`}
-              >
-                <p className="text-xs text-white/50">
-                  {message.senderRole === 'admin' ? 'C1RCLE support' : 'You'} ·{' '}
-                  {new Date(message.createdAt).toLocaleString('en-IN', {
-                    day: 'numeric',
-                    month: 'short',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </p>
-                <p className="mt-1 whitespace-pre-wrap">{message.content}</p>
-              </div>
-            ))}
-          </div>
-          <div className="mt-4 flex gap-2">
-            <textarea
-              className={`${inputClass} min-h-20 flex-1`}
-              value={replyText}
-              onChange={(event) => {
-                onReplyTextChange(event.target.value);
-              }}
-              placeholder="Add a reply…"
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={sending || replyText.trim() === ''}
-              onClick={onSend}
-            >
-              {sending ? 'Sending…' : 'Send'}
-            </Button>
-          </div>
-          {error !== null ? (
-            <p role="alert" className="mt-2 text-sm text-red-300">
-              {error}
+      <p className="text-sm leading-relaxed text-white/80 wrap-anywhere">{ticket.description}</p>
+      <div className="mt-4 space-y-3">
+        {ticket.messages.map((message) => (
+          <div
+            key={message.id}
+            className={`rounded-lg border border-white/10 px-3 py-2 text-sm ${
+              message.senderRole === 'customer'
+                ? 'bg-white/[0.06] text-white'
+                : 'bg-[#FF6842]/10 text-white'
+            }`}
+          >
+            <p className="text-xs text-white/50">
+              {message.senderRole === 'admin' ? 'C1RCLE support' : 'You'} ·{' '}
+              {new Date(message.createdAt).toLocaleString('en-IN', {
+                day: 'numeric',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
             </p>
-          ) : null}
-        </>
-      )}
+            <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{message.content}</p>
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 flex gap-2">
+        <textarea
+          className={`${inputClass} min-h-20 flex-1`}
+          maxLength={MAX_TEXT_LENGTH}
+          value={replyText}
+          onChange={(event) => {
+            onReplyTextChange(event.target.value);
+          }}
+          placeholder="Add a reply…"
+        />
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={sending || replyText.trim() === ''}
+          onClick={onSend}
+        >
+          {sending ? 'Sending…' : 'Send'}
+        </Button>
+      </div>
+      {error !== null ? (
+        <p role="alert" className="mt-2 text-sm text-red-300">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
