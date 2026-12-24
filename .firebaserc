@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "c1rcle-v2"
+    "default": "c1rcle-v2",
+    "xpertlab": "xpertlab-circle"
   }
 }
