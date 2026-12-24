@@ -3,7 +3,7 @@ import { MemoryStaffRotationStore } from '@c1rcle/core/domain';
 import { MemoryInvitationRepository } from '@c1rcle/core/infrastructure';
 import { betterAuth } from 'better-auth';
 import { memoryAdapter } from 'better-auth/adapters/memory';
-import { bearer, emailOTP } from 'better-auth/plugins';
+import { bearer, emailOTP, phoneNumber } from 'better-auth/plugins';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -23,16 +23,16 @@ import type { FastifyInstance } from 'fastify';
 
 const EMAIL = 'guest@example.com';
 const PASSWORD = 'Synthetic@123';
+const PHONE = '+919876543210';
+const PHONE_PROOF = 'synthetic-phone-proof';
 
 let app: FastifyInstance;
-let signupCode: string;
 let resetToken: string;
 
 const post = (path: string, payload: object) =>
   app.inject({ method: 'POST', url: `/api/v2/auth${path}`, payload });
 
 beforeEach(async () => {
-  signupCode = '';
   resetToken = '';
   const auth = betterAuth({
     secret: 'synthetic-secret-for-tests-only-32chars',
@@ -47,7 +47,11 @@ beforeEach(async () => {
       },
     },
     user: { additionalFields: { role: { type: 'string' } } },
-    plugins: [bearer(), emailOTP({ sendVerificationOTP: () => Promise.resolve() })],
+    plugins: [
+      bearer(),
+      phoneNumber({ sendOTP: () => Promise.resolve() }),
+      emailOTP({ sendVerificationOTP: () => Promise.resolve() }),
+    ],
   });
 
   app = Fastify({ logger: false });
@@ -62,14 +66,14 @@ beforeEach(async () => {
           repositories: { invitations: new MemoryInvitationRepository() },
         } as unknown as ServiceDeps),
         guestProfile: { recordVerifiedPhone: () => Promise.resolve({} as never) },
-        guestSignup: {
-          emailSender: {
-            sendOtpEmail: (_to: string, code: string) => {
-              signupCode = code;
-              return Promise.resolve();
-            },
-          },
-          smsSender: { sendOtpSms: () => Promise.resolve() },
+        phoneVerifier: {
+          name: 'fake-phone',
+          verify: (request) =>
+            Promise.resolve({
+              passed: request.documentNumber === PHONE && request.proofToken === PHONE_PROOF,
+              provider: 'fake-phone',
+              reason: 'fake',
+            }),
         },
       }),
     { prefix: '/api/v2/auth' },
@@ -91,12 +95,11 @@ describe('using a guest email in the Partner panel', () => {
   });
 
   it('lets a guest without a password set one by email, then log in', async () => {
-    await post('/guest/signup/otp/send', { method: 'email', email: EMAIL });
     const guest = await post('/guest/signup', {
-      method: 'email',
       email: EMAIL,
+      phoneNumber: PHONE,
       displayName: 'Guest',
-      code: signupCode,
+      proofToken: PHONE_PROOF,
     });
     expect(guest.statusCode).toBe(201);
 

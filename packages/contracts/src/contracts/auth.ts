@@ -143,40 +143,30 @@ export const emailOtpSignInRequestSchema = z
   .strict();
 export type EmailOtpSignInRequest = z.infer<typeof emailOtpSignInRequestSchema>;
 
-/* ─── Guest registration (passwordless: email OTP or phone OTP) ─────────────
- * Guest panel only. The guest signs up with ONE channel — the email OR the
- * phone, never both — proved with a 6-digit code, and the account is created
- * on success. `displayName` is always collected. With `method: 'phone'` no
- * email is collected; the server stores a non-deliverable placeholder
- * address. There is no password. */
+/* ─── Guest registration (passwordless: verified phone) ─────────────────────
+ * Guest panel only. The guest gives BOTH an email and a phone number. GCP
+ * Identity Platform (Firebase) texts and checks the code in the browser, and
+ * the account is created from the proof token it issues for that number.
+ * The email stays unverified until the guest proves it (`/otp/verify` or an
+ * email sign-in code). There is no password. */
 
-const otpCodeSchema = z.string().regex(/^\d{6}$/, 'Code must be 6 digits');
+const guestSignupContactSchema = z
+  .object({
+    email: z.email(),
+    phoneNumber: phoneNumberSchema,
+  })
+  .strict();
 
-export const guestSignupOtpSendRequestSchema = z.discriminatedUnion('method', [
-  z.object({ method: z.literal('email'), email: z.email() }).strict(),
-  z.object({ method: z.literal('phone'), phoneNumber: phoneNumberSchema }).strict(),
-]);
-export type GuestSignupOtpSendRequest = z.infer<typeof guestSignupOtpSendRequestSchema>;
+/** Asked before a code is texted. Response is `otpAckResponseSchema`. */
+export const guestSignupCheckRequestSchema = guestSignupContactSchema;
+export type GuestSignupCheckRequest = z.infer<typeof guestSignupCheckRequestSchema>;
 
 /** Response is `authBridgeResponseSchema` (201). */
-export const guestSignupRequestSchema = z.discriminatedUnion('method', [
-  z
-    .object({
-      method: z.literal('email'),
-      email: z.email(),
-      displayName: z.string().min(1).max(200),
-      code: otpCodeSchema,
-    })
-    .strict(),
-  z
-    .object({
-      method: z.literal('phone'),
-      phoneNumber: phoneNumberSchema,
-      displayName: z.string().min(1).max(200),
-      code: otpCodeSchema,
-    })
-    .strict(),
-]);
+export const guestSignupRequestSchema = guestSignupContactSchema.extend({
+  displayName: z.string().min(1).max(200),
+  /** Identity Platform ID token issued for `phoneNumber`. */
+  proofToken: z.string().min(1).max(10000),
+});
 export type GuestSignupRequest = z.infer<typeof guestSignupRequestSchema>;
 
 /* ─── Password reset (forgot / reset) ─────────────────────────────────────── */

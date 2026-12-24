@@ -18,21 +18,19 @@ import {
   phoneOtpVerifyRequestSchema,
   emailOtpSendRequestSchema,
   emailOtpSignInRequestSchema,
-  guestSignupOtpSendRequestSchema,
+  guestSignupCheckRequestSchema,
   guestSignupRequestSchema,
 } from '@c1rcle/contracts/client';
 import { ServiceUnavailableError } from '@c1rcle/core/domain';
+import { authClient } from '@c1rcle/core/infrastructure';
 
 import type { GuestProfileService, OrganizationService } from '@c1rcle/core/application';
-import type { EmailSender, StaffRotationStore } from '@c1rcle/core/domain';
+import type { StaffRotationStore, VerificationProvider } from '@c1rcle/core/domain';
 
 import { getBetterAuthTrustedOrigins, getGatewayConfig } from '../../../config/index.js';
 import { extendGuestSessionCookie } from '../../../lib/auth/guest-session-cookie.js';
-import {
-  GUEST_SIGNUP_PHONE_CODE_TTL_SECONDS,
-  GuestSignupCodes,
-} from '../../../lib/auth/guest-signup-codes.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
+import { FirebasePhoneVerificationProvider } from '../../../lib/verification/firebase-phone-verifier.js';
 import {
   TEMPORARY_PASSWORD_EXPIRED_MESSAGE,
   toWebHeaders,
@@ -42,7 +40,6 @@ import { invitationToDto } from '../partner/organizations.js';
 
 import { registerNativeCallbacks } from './native-callbacks.js';
 
-import type { SmsSender } from '../../../lib/auth/sms-sender.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 
@@ -82,16 +79,13 @@ export default async function authRoutes(
      */
     guestProfile?: Pick<GuestProfileService, 'recordVerifiedPhone'>;
     /**
-     * Delivery for guest-panel registration codes (`/guest/signup/*`).
-     * Without it those routes answer 503; every other route is unaffected.
+     * Checks the phone proof of a guest registration (`/guest/signup`).
+     * Defaults to GCP Identity Platform, as in `/profile/onboarding/phone`.
      */
-    guestSignup?: {
-      emailSender: Pick<EmailSender, 'sendOtpEmail'>;
-      smsSender: Pick<SmsSender, 'sendOtpSms'>;
-    };
+    phoneVerifier?: VerificationProvider;
   },
 ) {
-  const { auth, rotationStore, organizations, guestProfile, guestSignup } = options;
+  const { auth, rotationStore, organizations, guestProfile, phoneVerifier } = options;
 
   /** Mirror the account's verified phone onto the guest profile. */
   async function syncVerifiedPhone(
@@ -641,65 +635,42 @@ export default async function authRoutes(
     },
   );
 
-  /* ─── Guest registration: passwordless, email OTP or phone OTP ──────────
+  /* ─── Guest registration: passwordless, verified phone ──────────────────
    * Guest panel only — partner registration (`/partner/signup`) and the
-   * password routes are unchanged. The guest picks ONE channel to prove:
-   *   1. `/guest/signup/otp/send` `{method:'email', email}` or
-   *      `{method:'phone', phoneNumber}` → 6-digit code by email / SMS;
-   *   2. `/guest/signup` with the code + `displayName` + either `email`
-   *      (`method:'email'`) or `phoneNumber` (`method:'phone'`), never both →
+   * password routes are unchanged. Email AND phone number are both required:
+   *   1. `/guest/signup/check` `{email, phoneNumber}` → 200 when both are free;
+   *   2. the browser has GCP Identity Platform text and check the code, which
+   *      yields an ID token for that number;
+   *   3. `/guest/signup` with the same two, that token and `displayName` →
    *      guest account + session (201, same body as `/login`).
+   * Only the phone is proven here, so the email is stored unverified.
    * No password is ever set; afterwards the guest signs in with an email
    * code (`/email-otp/*`), Google or Apple. Like `/signup`, an address or
-   * number that already has an account is answered with 409 (registration
-   * has to be able to say "sign in instead"). */
+   * number that already has an account is answered with 409, naming the taken
+   * one in `fieldErrors` (registration has to be able to say "sign in
+   * instead"). */
   fastify.post(
-    '/guest/signup/otp/send',
+    '/guest/signup/check',
     {
       preHandler: [
-        fastify.validateV2({ body: guestSignupOtpSendRequestSchema }),
+        fastify.validateV2({ body: guestSignupCheckRequestSchema }),
         fastify.rateLimit('OTP_SEND'),
       ],
     },
     // codeql[js/missing-rate-limiting] rate limiting IS applied via the
     // preHandler list (fastify.rateLimit('OTP_SEND')).
     async (request, reply) => {
-      if (!auth || !guestSignup) return sendAuthUnavailable(reply, request);
-      const body = request.body as z.infer<typeof guestSignupOtpSendRequestSchema>;
-      const target = body.method === 'email' ? body.email.toLowerCase() : body.phoneNumber;
-      let codes: GuestSignupCodes;
+      if (!auth) return sendAuthUnavailable(reply, request);
+      const body = request.body as z.infer<typeof guestSignupCheckRequestSchema>;
       try {
-        const context = await auth.$context;
-        const taken =
-          body.method === 'email'
-            ? await emailTaken(context, target)
-            : await phoneTaken(context, target);
-        if (taken) return await sendSignupConflict(reply, request, body.method);
-        codes = guestSignupCodes(context);
+        const taken = await takenSignupField(await auth.$context, body.email, body.phoneNumber);
+        if (taken) return await sendSignupConflict(reply, request, taken);
       } catch (error) {
         request.log.error({ err: error }, 'guest_signup_lookup_failed');
-        return sendAuthError(reply, request, { status: 500, message: 'Could not send code' });
-      }
-      try {
-        const code = await codes.issue(body.method, target);
-        if (body.method === 'email') await guestSignup.emailSender.sendOtpEmail(target, code);
-        else await guestSignup.smsSender.sendOtpSms(target, code);
-      } catch (error) {
-        await codes.revoke(body.method, target).catch(() => undefined);
-        if (apiErrorStatus(error) === 503) {
-          return sendAuthError(reply, request, {
-            status: 503,
-            message:
-              body.method === 'phone'
-                ? 'Phone verification is not available yet.'
-                : 'Email delivery is not available right now.',
-          });
-        }
-        request.log.error({ err: error }, 'guest_signup_send_failed');
-        return sendAuthError(reply, request, { status: 500, message: 'Could not send code' });
+        return sendAuthError(reply, request, { status: 500, message: 'Could not check details' });
       }
       const validated = validateV2Response(reply, request, otpAckResponseSchema, {
-        message: 'Code sent.',
+        message: 'Details available.',
       });
       if (validated === undefined) return reply;
       return reply.status(200).send(validated);
@@ -717,43 +688,36 @@ export default async function authRoutes(
     // codeql[js/missing-rate-limiting] rate limiting IS applied via the
     // preHandler list (fastify.rateLimit('OTP_VERIFY')).
     async (request, reply) => {
-      if (!auth || !guestSignup) return sendAuthUnavailable(reply, request);
+      if (!auth) return sendAuthUnavailable(reply, request);
       const body = request.body as z.infer<typeof guestSignupRequestSchema>;
-      const phoneNumber = body.method === 'phone' ? body.phoneNumber : null;
-      // Phone signups collect no email; the user record still needs a unique
-      // address, so store a non-deliverable placeholder derived from the number.
-      const email =
-        body.method === 'email'
-          ? body.email.toLowerCase()
-          : phonePlaceholderEmail(body.phoneNumber);
+      const { phoneNumber } = body;
       let context: Awaited<BetterAuthInstance['$context']>;
       try {
         context = await auth.$context;
-        const check = await guestSignupCodes(context).check(
-          body.method,
-          phoneNumber ?? email,
-          body.code,
-        );
-        if (check !== 'valid') {
-          return await sendAuthError(reply, request, { status: 400 }, 'Invalid or expired code.');
+        const verifier =
+          phoneVerifier ?? new FirebasePhoneVerificationProvider(authClient(getGatewayConfig()));
+        const proof = await verifier.verify({
+          documentType: 'phone',
+          documentNumber: phoneNumber,
+          proofToken: body.proofToken,
+        });
+        if (!proof.passed) {
+          return await sendAuthError(reply, request, { status: 400 }, 'Phone verification failed.');
         }
-        if (body.method === 'email' && (await emailTaken(context, email))) {
-          return await sendSignupConflict(reply, request, 'email');
-        }
-        if (phoneNumber && (await phoneTaken(context, phoneNumber))) {
-          return await sendSignupConflict(reply, request, 'phone');
-        }
+        const taken = await takenSignupField(context, body.email, phoneNumber);
+        if (taken) return await sendSignupConflict(reply, request, taken);
         await context.internalAdapter.createUser(
           {
-            email,
+            email: body.email.toLowerCase(),
             name: body.displayName,
             // Server-set, never client-supplied (the body schema is strict).
             role: 'guest',
-            // Only the channel the guest just proved is marked verified.
-            emailVerified: body.method === 'email',
-            ...(phoneNumber ? { phoneNumber, phoneNumberVerified: true } : {}),
+            // Only the phone was proven; the email still has to be.
+            emailVerified: false,
+            phoneNumber,
+            phoneNumberVerified: true,
           },
-          { method: phoneNumber ? 'phone-number' : 'email-otp' },
+          { method: 'phone-number' },
         );
       } catch (error) {
         request.log.error({ err: error }, 'guest_signup_failed');
@@ -770,19 +734,13 @@ export default async function authRoutes(
         request,
         reply,
         async () => {
-          if (phoneNumber === null) {
-            const otp = await auth.api.createVerificationOTP({
-              body: { email, type: 'sign-in' },
-            });
-            return auth.api.signInEmailOTP({ body: { email, otp }, headers, asResponse: true });
-          }
           // The phone plugin keeps `<code>:<attempts>` under the number itself.
           const code = randomSixDigits();
           await context.internalAdapter.deleteVerificationByIdentifier(phoneNumber);
           await context.internalAdapter.createVerificationValue({
             identifier: phoneNumber,
             value: `${code}:0`,
-            expiresAt: new Date(Date.now() + GUEST_SIGNUP_PHONE_CODE_TTL_SECONDS * 1000),
+            expiresAt: new Date(Date.now() + 60_000),
           });
           return auth.api.verifyPhoneNumber({
             body: { phoneNumber, code },
@@ -793,12 +751,10 @@ export default async function authRoutes(
         { readRotationFlag },
       );
       if (result === undefined) return reply;
-      if (phoneNumber) {
-        // Best effort: the account is created and verified either way, and
-        // `/phone/otp/verify` re-runs this mirror on its 409 branch.
-        const userId = (result.user as { id: string }).id;
-        await syncVerifiedPhone(request, { id: userId, phoneNumber, phoneNumberVerified: true });
-      }
+      // Best effort: the account is created and verified either way, and
+      // `/phone/otp/verify` re-runs this mirror on its 409 branch.
+      const userId = (result.user as { id: string }).id;
+      await syncVerifiedPhone(request, { id: userId, phoneNumber, phoneNumberVerified: true });
       const validated = validateV2Response(reply, request, authBridgeResponseSchema, result);
       if (validated === undefined) return reply;
       return reply.status(201).send(validated);
@@ -1037,24 +993,20 @@ function sendAuthError(
 
 type AuthContext = Awaited<BetterAuthInstance['$context']>;
 
-function guestSignupCodes(context: AuthContext): GuestSignupCodes {
-  return new GuestSignupCodes(context.internalAdapter, context.secret);
-}
+type SignupField = 'email' | 'phoneNumber';
 
-async function emailTaken(context: AuthContext, email: string): Promise<boolean> {
-  return (await context.internalAdapter.findUserByEmail(email)) !== null;
-}
-
-async function phoneTaken(context: AuthContext, phoneNumber: string): Promise<boolean> {
+/** Which of the two signup contacts already belongs to an account, if any. */
+async function takenSignupField(
+  context: AuthContext,
+  email: string,
+  phoneNumber: string,
+): Promise<SignupField | null> {
+  if (await context.internalAdapter.findUserByEmail(email.toLowerCase())) return 'email';
   const found = await context.adapter.findOne({
     model: 'user',
     where: [{ field: 'phoneNumber', value: phoneNumber }],
   });
-  return found !== null && found !== undefined;
-}
-
-function phonePlaceholderEmail(phoneNumber: string): string {
-  return `${phoneNumber.replace(/\D/g, '')}@phone.thec1rcle.invalid`;
+  return found ? 'phoneNumber' : null;
 }
 
 function randomSixDigits(): string {
@@ -1064,16 +1016,18 @@ function randomSixDigits(): string {
 function sendSignupConflict(
   reply: FastifyReply,
   request: FastifyRequest,
-  channel: 'email' | 'phone',
+  field: SignupField,
 ): FastifyReply {
+  const message =
+    field === 'email'
+      ? 'Email already registered.'
+      : 'This phone number is already linked to another account.';
   reply.status(409).send(
     buildV2ErrorResponse({
       status: 409,
       code: 'conflict',
-      message:
-        channel === 'email'
-          ? 'Email already registered.'
-          : 'This phone number is already linked to another account.',
+      message,
+      fieldErrors: { [field]: [message] },
       requestId: request.id,
     }),
   );

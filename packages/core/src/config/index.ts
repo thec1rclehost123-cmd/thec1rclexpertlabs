@@ -107,7 +107,7 @@ export class CoreConfigError extends Error {
 export const LEGACY_BANK_ENCRYPTION_SECRET = 'default-bank-encryption-secret-change-in-production';
 export const LEGACY_BANK_ENCRYPTION_SALT = 'default-bank-encryption-salt';
 
-export const DEFAULT_GUEST_PORTAL_URL = 'https://thec1rcle.com';
+export const DEFAULT_GUEST_PORTAL_URL = 'https://guest.thec1rcle.com';
 
 /** Invitation URLs may target one configured HTTP(S) origin, never a caller-provided path. */
 export function guestPortalOrigin(value: string = DEFAULT_GUEST_PORTAL_URL): string {

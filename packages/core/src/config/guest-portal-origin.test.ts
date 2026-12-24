@@ -8,7 +8,7 @@ credentialedOrigin.password = 'not-a-real-password';
 
 describe('configured Guest invitation origin', () => {
   it('defaults to the canonical origin and supports a configured staging deployment', () => {
-    expect(guestPortalOrigin()).toBe('https://thec1rcle.com');
+    expect(guestPortalOrigin()).toBe('https://guest.thec1rcle.com');
     expect(guestPortalOrigin('https://guest-preview.example.test/')).toBe(
       'https://guest-preview.example.test',
     );

@@ -166,19 +166,19 @@ const GUEST_ONLY =
 
 /** Hand-written notes for routes whose behaviour the request schema alone cannot convey. */
 const ROUTE_NOTES: Record<string, ApiDocsRouteNote> = {
-  'POST /auth/guest/signup/otp/send': {
-    summary: 'Send a registration code by email or SMS (guest)',
-    description: `${GUEST_ONLY} Step 1 of passwordless guest registration. \`{method:'email', email}\` emails a 6-digit code (valid 10 minutes); \`{method:'phone', phoneNumber}\` texts one to an E.164 number (valid 5 minutes). 5 attempts per code; a new send replaces the previous code.`,
+  'POST /auth/guest/signup/check': {
+    summary: 'Check that registration details are free (guest)',
+    description: `${GUEST_ONLY} Step 1 of passwordless guest registration. \`{email, phoneNumber}\` (both required) answers 200 when neither has an account. It sends nothing: the client then has Firebase phone sign-in (GCP Identity Platform) text and check the code.`,
     responses: {
-      '409': 'Email or phone number already has an account (sign in instead)',
-      '503': 'Code delivery is not available (e.g. no SMS provider)',
+      '409':
+        'Email or phone number already has an account (sign in instead); `fieldErrors` names which',
     },
   },
   'POST /auth/guest/signup': {
-    summary: 'Create a guest account with the registration code (guest)',
-    description: `${GUEST_ONLY} Step 2. Send the code with \`displayName\` and either \`email\` (\`method:'email'\`) or \`phoneNumber\` (\`method:'phone'\`), never both. Creates a guest account with no password, marks the proven channel verified and returns a session (201, same body as /auth/login, plus the session cookie). Afterwards the guest signs in with an email code, Google or Apple.`,
+    summary: 'Create a guest account with a verified phone (guest)',
+    description: `${GUEST_ONLY} Step 2. Send \`displayName\`, the same \`email\` and \`phoneNumber\`, and as \`proofToken\` the Firebase ID token issued for that number. Creates a guest account with no password, marks the phone verified (the email stays unverified) and returns a session (201, same body as /auth/login, plus the session cookie). Afterwards the guest signs in with an email code, Google or Apple.`,
     responses: {
-      '400': 'Invalid or expired code',
+      '400': 'The proof token is invalid, expired or for another number',
       '409': 'Email or phone number already has an account',
     },
   },

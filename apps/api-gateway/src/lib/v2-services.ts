@@ -271,8 +271,6 @@ export interface PartnerV2Services {
   rotationStore: StaffRotationStore;
   /** Outbound transactional email (OTP + password-reset links). */
   emailSender: EmailSender;
-  /** Outbound SMS (guest phone OTP). No provider yet — see lib/auth/sms-sender.ts. */
-  smsSender: SmsSender;
 }
 
 // Each route module calls `createV2Services()` independently at import time
@@ -526,8 +524,8 @@ function buildV2Services(logger?: Logger): PartnerV2Services {
     gwConfig.RESEND_NON_PROD_TEST_RECIPIENT,
     gwConfig.RESEND_ENFORCE_TEST_RECIPIENT_ALLOWLIST,
   );
-  // No SMS provider yet — see lib/auth/sms-sender.ts. Shared by Better Auth's
-  // phone plugin and guest registration (`/auth/guest/signup/*`).
+  // No SMS provider yet — see lib/auth/sms-sender.ts. Used by Better Auth's
+  // phone plugin; guest registration verifies through GCP Identity Platform.
   const smsSender: SmsSender = new LoggingSmsSender(resolvedLogger, gwConfig.NODE_ENV);
 
   // B10: auth is only real on the firestore driver — see plugins/auth.ts and
@@ -876,6 +874,5 @@ function buildV2Services(logger?: Logger): PartnerV2Services {
     notifications: new NotificationService(deps),
     /** Serves `buildBetterAuth`'s `emailAndPassword.sendResetPassword` callback. */
     emailSender,
-    smsSender,
   };
 }

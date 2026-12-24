@@ -236,7 +236,9 @@ describe('transactional email consumer', () => {
     expect(sent).toHaveLength(2);
     expect(sent[0]?.to).toBe(recipientEmail);
     expect(sent[0]?.subject).toBe('A ticket is waiting for you');
-    expect(sent[0]?.html).toContain('https://thec1rcle.com/ticket-transfer/TRF-invite-notice');
+    expect(sent[0]?.html).toContain(
+      'https://guest.thec1rcle.com/ticket-transfer/TRF-invite-notice',
+    );
     expect(sent[0]?.html).not.toContain(recipientEmail);
     expect(sent[0]?.idempotencyKey).toBe('ticket-transfer-invitation:TRF-invite-notice');
     expect(sent[1]?.idempotencyKey).toBe(

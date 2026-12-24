@@ -134,6 +134,12 @@ export class OnboardingService {
     if (!account?.emailVerified) {
       throw new InvalidOperationError('Verify your email before starting partner onboarding');
     }
+    // A guest account's email stays a guest email: partners register separately.
+    if (account.role === 'guest') {
+      throw new InvalidOperationError(
+        'This email belongs to a guest account. Use a different email to register as a partner',
+      );
+    }
     const contactProfile = await this.deps.repositories.guestProfiles.getByUserId(userId);
     if (!contactProfile?.phoneVerifiedAt || !contactProfile.phoneNumber) {
       throw new InvalidOperationError('Verify your phone before starting partner onboarding');

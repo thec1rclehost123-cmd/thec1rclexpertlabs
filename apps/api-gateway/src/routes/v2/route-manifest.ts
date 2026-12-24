@@ -123,7 +123,6 @@ export async function registerV2Routes(
             rotationStore: services.rotationStore,
             organizations: services.organizations,
             guestProfile: services.guestProfile,
-            guestSignup: { emailSender: services.emailSender, smsSender: services.smsSender },
           }),
         { prefix: '/auth' },
       );

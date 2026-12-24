@@ -103,7 +103,7 @@ function buildDeps() {
     clock: { now: () => NOW },
   });
 
-  const contactAccounts = new Map<string, { emailVerified: boolean }>();
+  const contactAccounts = new Map<string, { emailVerified: boolean; role?: string }>();
   const contactProfiles = new Map<string, { phoneVerifiedAt?: string; phoneNumber?: string }>();
   for (const id of ['user_a', 'user_biz']) {
     contactAccounts.set(id, { emailVerified: true });
@@ -114,6 +114,7 @@ function buildDeps() {
       getById: async (id: string) => ({
         id,
         emailVerified: contactAccounts.get(id)?.emailVerified ?? true,
+        role: contactAccounts.get(id)?.role ?? 'partner',
       }),
     },
     guestProfiles: {
@@ -235,6 +236,13 @@ describe('OnboardingService — KYC document desk', () => {
     await expect(
       ctx.service.start('user_a', { requestedType: 'venue', plan: 'basic', profile: PROFILE }),
     ).rejects.toThrow('Verify your phone before starting partner onboarding');
+  });
+
+  it('requires a different email from an existing guest account', async () => {
+    ctx.contactAccounts.set('user_a', { emailVerified: true, role: 'guest' });
+    await expect(
+      ctx.service.start('user_a', { requestedType: 'venue', plan: 'basic', profile: PROFILE }),
+    ).rejects.toThrow('Use a different email to register as a partner');
   });
 
   it('rejects an application phone number that differs from the verified account number', async () => {
