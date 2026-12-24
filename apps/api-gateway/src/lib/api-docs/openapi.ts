@@ -1,13 +1,19 @@
+import { createHash } from 'node:crypto';
+
 import { z } from 'zod';
+
+import { ROLE_PERMISSIONS, type Permission } from '../../plugins/rbac.js';
 
 import {
   categorize,
+  groupFor,
   isPublicPath,
   isSessionPath,
   routeNote,
   stripApiPrefix,
   type ApiDocsCategory,
 } from './categories.js';
+import { titleFor } from './titles.js';
 
 import type { V2ValidationSchemas } from '../../plugins/validate-v2.js';
 
@@ -16,6 +22,7 @@ export interface CollectedRoute {
   method: string;
   url: string;
   schemas: V2ValidationSchemas;
+  permission?: Permission | undefined;
 }
 
 type JsonSchema = Record<string, unknown>;
@@ -68,6 +75,62 @@ function toJsonSchema(
   return rewritten.json;
 }
 
+/** Realistic sample values, by field name, for the request body Swagger fills in. */
+const EXAMPLES: Readonly<Record<string, unknown>> = {
+  address: '12 MG Road, Pune 411001',
+  city: 'Pune',
+  code: '123456',
+  contactPerson: 'Asha Rao',
+  currency: 'INR',
+  description: 'Live music and dinner',
+  displayName: 'Asha Rao',
+  email: 'asha@example.com',
+  legalName: 'Blue Room Hospitality',
+  name: 'Blue Room',
+  newPassword: 'Str0ng@Pass',
+  password: 'Str0ng@Pass',
+  phone: '9876543210',
+  phoneNumber: '+919876543210',
+  reason: 'Requested by the customer',
+  slug: 'blue-room',
+  title: 'Saturday Night Live',
+};
+
+/** Adds `EXAMPLES` to matching fields, except where the schema would refuse one. */
+function addExamples(json: unknown): void {
+  if (typeof json !== 'object' || json === null) return;
+  if (Array.isArray(json)) {
+    json.forEach(addExamples);
+    return;
+  }
+  const schema = json as JsonSchema;
+  for (const [name, field] of Object.entries((schema.properties as object | undefined) ?? {})) {
+    const property = field as JsonSchema;
+    const example = /[a-z]Id$/.test(name) ? `${name.slice(0, -2)}_123` : EXAMPLES[name];
+    if (property.type !== 'string' || typeof example !== 'string') continue;
+    if (['examples', 'enum', 'const', 'default'].some((key) => key in property)) continue;
+    const { pattern, minLength = 0, maxLength = Infinity } = property as Record<string, never>;
+    const fits =
+      example.length >= minLength &&
+      example.length <= maxLength &&
+      (pattern === undefined || new RegExp(pattern).test(example));
+    if (fits) property.examples = [example];
+  }
+  Object.values(schema).forEach(addExamples);
+}
+
+/** What the headers and paging inputs mean; the schemas only carry their format. */
+const PARAMETER_HELP: Readonly<Record<string, string>> = {
+  'x-organization-id': 'The organization you are working in.',
+  'idempotency-key':
+    'Any unique text. Sending the same key again returns the first result instead of running the action twice.',
+  'if-match':
+    'The `version` you last read. The change is refused if someone else updated the item first.',
+  'x-scanner-session-token': 'The token you get from "Start a door session".',
+  cursor: 'Where the next page starts. Leave empty for the first page.',
+  limit: 'How many items to return.',
+};
+
 /** Unwrap a top-level `allOf` of objects (intersections) into one property map. */
 function objectShape(json: JsonSchema | undefined): {
   properties: Record<string, JsonSchema>;
@@ -90,7 +153,7 @@ function parametersFrom(
 ): OpenApiParameter[] {
   const { properties, required } = objectShape(json);
   return Object.entries(properties).map(([name, schema]) => {
-    const { description, ...rest } = schema;
+    const { description = PARAMETER_HELP[name], ...rest } = schema;
     return {
       name,
       in: location,
@@ -111,27 +174,6 @@ function toOpenApiPath(url: string): { path: string; params: string[] } {
   return { path, params };
 }
 
-function humanize(segment: string): string {
-  const words = segment.replace(/[-_.]+/g, ' ').trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/**
- * Group operations inside one document: by the first static path segment,
- * skipping the shared `/admin` and `/door` prefixes and, on partner routes, the
- * `/organizations/:organizationId` tenant prefix most of them share.
- */
-function tagFor(url: string, category: ApiDocsCategory): string {
-  const segments = stripApiPrefix(url)
-    .split('/')
-    .filter((segment) => segment !== '' && !segment.startsWith(':'));
-  if (['admin', 'door'].includes(segments[0] ?? '') && segments.length > 1) segments.shift();
-  if (category.slug === 'partner' && segments[0] === 'organizations' && segments.length > 1) {
-    segments.shift();
-  }
-  return humanize(segments[0] ?? category.title);
-}
-
 function operationIdFor(method: string, path: string, used: Set<string>): string {
   const words = stripApiPrefix(path)
     .split(/[^A-Za-z0-9]+/)
@@ -142,6 +184,15 @@ function operationIdFor(method: string, path: string, used: Set<string>): string
   for (let n = 2; used.has(id); n += 1) id = `${base}${n}`;
   used.add(id);
   return id;
+}
+
+interface OpenApiOperation {
+  tags: string[];
+  summary: string;
+  operationId: string;
+  parameters?: OpenApiParameter[];
+  requestBody?: unknown;
+  security?: unknown;
 }
 
 const ERROR_RESPONSE_SCHEMA: JsonSchema = {
@@ -173,6 +224,26 @@ export interface OpenApiInfo {
   baseUrl?: string;
 }
 
+/** One plain sentence on who may call a route, from what the route declares. */
+function accessNote(route: CollectedRoute, category: ApiDocsCategory, isPublic: boolean): string {
+  if (stripApiPrefix(route.url).startsWith('/webhooks/')) {
+    return '**Who can call it:** only the payment provider. Calls without a valid signature are refused.';
+  }
+  if (isPublic) return '**Who can call it:** anyone, no login needed.';
+  const { permission } = route;
+  if (permission) {
+    const roles = Object.entries(ROLE_PERMISSIONS)
+      .filter(([, permissions]) => permissions.includes(permission))
+      .map(([role]) => role.replaceAll('_', ' '));
+    return `**Who can call it:** organization members with the role ${roles.join(', ')} (permission \`${permission}\`).`;
+  }
+  return category.slug === 'admin'
+    ? '**Who can call it:** a signed-in platform admin.'
+    : '**Who can call it:** a signed-in user.';
+}
+
+const METHOD_ORDER = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
 /** Build the OpenAPI 3.1 document for one category from the collected routes. */
 export function buildOpenApiDocument(
   category: ApiDocsCategory,
@@ -180,19 +251,23 @@ export function buildOpenApiDocument(
   info: OpenApiInfo,
 ): JsonSchema {
   const paths: Record<string, Record<string, unknown>> = {};
-  const tags = new Set<string>();
+  const tags = new Map<string, number>();
   const usedOperationIds = new Set<string>();
   const schemas: Record<string, JsonSchema> = { ErrorResponse: ERROR_RESPONSE_SCHEMA };
 
   const sorted = [...routes]
     .filter((route) => categorize(route.url).slug === category.slug)
-    .sort((a, b) => a.url.localeCompare(b.url) || a.method.localeCompare(b.method));
+    .sort(
+      (a, b) =>
+        a.url.localeCompare(b.url) ||
+        METHOD_ORDER.indexOf(a.method) - METHOD_ORDER.indexOf(b.method),
+    );
 
   for (const route of sorted) {
     const { path, params: pathParams } = toOpenApiPath(route.url);
     const method = route.method.toLowerCase();
-    const tag = tagFor(route.url, category);
-    tags.add(tag);
+    const tag = groupFor(route.url, category);
+    tags.set(tag, (tags.get(tag) ?? 0) + 1);
 
     const declaredPath = parametersFrom(toJsonSchema(route.schemas.params, schemas), 'path');
     const declaredNames = new Set(declaredPath.map((p) => p.name));
@@ -208,6 +283,7 @@ export function buildOpenApiDocument(
     ];
 
     const body = toJsonSchema(route.schemas.body, schemas);
+    addExamples(body);
     const validated = Object.values(route.schemas).some(Boolean);
     const isPublic =
       !isSessionPath(route.url) && (isPublicPath(route.url) || !category.authenticated);
@@ -219,15 +295,18 @@ export function buildOpenApiDocument(
     paths[path] ??= {};
     paths[path][method] = {
       tags: [tag],
-      ...(note ? { summary: note.summary } : {}),
-      ...(note?.description ? { description: note.description } : {}),
+      summary: note?.summary ?? titleFor(route.method, route.url),
+      description: [note?.description, accessNote(route, category, isPublic)]
+        .filter(Boolean)
+        .join('\n\n'),
       operationId: operationIdFor(route.method, route.url, usedOperationIds),
       ...(parameters.length > 0 ? { parameters } : {}),
       ...(body
         ? { requestBody: { required: true, content: { 'application/json': { schema: body } } } }
         : {}),
       responses: {
-        '200': { description: 'Success' },
+        // Which of 200, 201 and 204 a route answers with is not declared anywhere.
+        '2XX': { description: 'Success' },
         ...(isPublic ? {} : { '401': errorResponse('Not signed in') }),
         ...(isPublic ? {} : { '403': errorResponse('Not allowed') }),
         ...(validated ? { '422': errorResponse('Validation failed') } : {}),
@@ -248,7 +327,9 @@ export function buildOpenApiDocument(
       'x-build-sha': info.buildSha,
     },
     servers: openApiServers(info.baseUrl ?? '/'),
-    tags: [...tags].sort().map((name) => ({ name })),
+    tags: [...Object.keys(category.groups), ...[...tags.keys()].sort()]
+      .filter((name, index, names) => tags.has(name) && names.indexOf(name) === index)
+      .map((name) => ({ name, description: `${tags.get(name)}` })),
     paths,
     components: {
       schemas,
@@ -291,6 +372,51 @@ export function openApiServers(baseUrl: string) {
   ];
 }
 
-export function countRoutes(category: ApiDocsCategory, routes: readonly CollectedRoute[]): number {
-  return routes.filter((route) => categorize(route.url).slug === category.slug).length;
+export interface OperationIndexEntry {
+  method: string;
+  path: string;
+  title: string;
+  category: string;
+  group: string;
+  /** Opens this operation on its category's Swagger page. */
+  href: string;
+  /** Changes when the inputs or the login requirement change. */
+  hash: string;
+}
+
+export interface OperationIndex {
+  /** Changes when any operation is added, removed or changed. */
+  revision: string;
+  operations: OperationIndexEntry[];
+}
+
+const shortHash = (value: unknown) =>
+  createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 12);
+
+/** Every operation in one list: what `/docs` searches and compares between visits. */
+export function buildOperationIndex(
+  documents: readonly { category: ApiDocsCategory; document: JsonSchema }[],
+): OperationIndex {
+  const operations = documents.flatMap(({ category, document }) =>
+    Object.entries(document.paths as Record<string, Record<string, OpenApiOperation>>).flatMap(
+      ([path, methods]) =>
+        Object.entries(methods).map(([method, operation]) => {
+          const group = operation.tags[0] ?? category.title;
+          return {
+            method: method.toUpperCase(),
+            path,
+            title: operation.summary,
+            category: category.title,
+            group,
+            href: `/docs/${category.slug}#/${encodeURIComponent(group)}/${operation.operationId}`,
+            hash: shortHash([
+              operation.parameters?.map(({ description: _description, ...rest }) => rest),
+              operation.requestBody,
+              operation.security,
+            ]),
+          };
+        }),
+    ),
+  );
+  return { revision: shortHash(operations), operations };
 }

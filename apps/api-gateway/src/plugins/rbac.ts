@@ -22,6 +22,18 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
  * no declared permission is a programming error rather than an open door.
  */
 
+/**
+ * Every handler `requirePermission` returns carries its permission under this
+ * key, so the API reference can say who may call a route. Read-only metadata:
+ * enforcement never reads it.
+ */
+export const ROUTE_PERMISSION = Symbol.for('c1rcle.requirePermission.permission');
+
+export function getRoutePermission(handler: unknown): Permission | undefined {
+  if (typeof handler !== 'function') return undefined;
+  return (handler as { [ROUTE_PERMISSION]?: Permission })[ROUTE_PERMISSION];
+}
+
 export type Permission =
   | 'organization.read'
   | 'organization.update'
@@ -208,7 +220,7 @@ export default fp<RbacPluginOptions>(
      * Runs AFTER the auth hook, which is what populates `request.actor`.
      */
     fastify.decorate('requirePermission', (permission: Permission) => {
-      return async (request: FastifyRequest, reply: FastifyReply) => {
+      const handler = async (request: FastifyRequest, reply: FastifyReply) => {
         let actor = request.actor as ActorContext | undefined;
         if (!actor && options.resolveActor) {
           try {
@@ -250,6 +262,7 @@ export default fp<RbacPluginOptions>(
           );
         }
       };
+      return Object.assign(handler, { [ROUTE_PERMISSION]: permission });
     });
 
     fastify.log.info('V2 RBAC/ABAC plugin initialized');
