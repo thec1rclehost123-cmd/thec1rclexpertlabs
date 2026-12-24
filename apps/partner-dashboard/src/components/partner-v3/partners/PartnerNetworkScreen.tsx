@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import { useSessionStore } from '@c1rcle/auth';
-import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
+import { PRODUCT_TIME_ZONE, ROLE_LABELS_DTO } from '@c1rcle/contracts';
 
 import { Avatar } from '@/components/partner-v3/Avatar';
 import { Badge } from '@/components/partner-v3/Badge';
@@ -28,6 +28,11 @@ import type {
   StaffInvite,
   StaffMember,
 } from '@/data/partner-data-source';
+
+/** `host` → `Host`, so invite rows read as words, not codes. */
+function formatCapabilities(capabilities: readonly string[]): string {
+  return capabilities.map((c) => c.charAt(0).toUpperCase() + c.slice(1)).join(', ');
+}
 
 export interface PartnerNetworkData {
   readonly primary: PartnerRelationshipSet;
@@ -198,6 +203,61 @@ function RevokeAccessConfirmDialog({
   );
 }
 
+function RevokeInviteConfirmDialog({
+  invite,
+  onConfirm,
+  onClose,
+}: {
+  readonly invite: StaffInvite;
+  readonly onConfirm: (invite: StaffInvite) => void;
+  readonly onClose: () => void;
+}) {
+  return (
+    <div className={styles['dialogRoot']} role="presentation">
+      <button
+        type="button"
+        className={styles['dialogScrim']}
+        aria-label="Close revoke invite dialog"
+        onClick={onClose}
+      />
+      <section
+        className={[styles['staffDialog'], styles['revokeConfirmDialog']].join(' ')}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="revoke-invite-title"
+      >
+        <div className={styles['dialogHeader']}>
+          <div>
+            <span className={styles['sectionKicker']}>Pending invite</span>
+            <h2 id="revoke-invite-title">Revoke invite?</h2>
+          </div>
+        </div>
+        <div className={styles['revokeConfirmBody']}>
+          <p>
+            The invite sent to <span className={styles['revokeConfirmName']}>{invite.email}</span>{' '}
+            will stop working. They won&apos;t be able to join unless you invite them again.
+          </p>
+          <p>Invited role: {ROLE_LABELS_DTO[invite.role]}</p>
+        </div>
+        <div className={styles['revokeConfirmActions']}>
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <button
+            type="button"
+            className={styles['buttonDanger']}
+            onClick={() => {
+              onConfirm(invite);
+            }}
+          >
+            Revoke invite
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function StaffList({
   staff,
   invites,
@@ -244,6 +304,7 @@ function StaffList({
   const [editingMember, setEditingMember] = useState<StaffMember | null>(null);
   const [revokingMemberCandidate, setRevokingMemberCandidate] = useState<StaffMember | null>(null);
   const [reinvitingCandidate, setReinvitingCandidate] = useState<StaffInvite | null>(null);
+  const [revokingInviteCandidate, setRevokingInviteCandidate] = useState<StaffInvite | null>(null);
   // Resend is self-contained here: one call, one short notice per invite.
   const [resendingInviteId, setResendingInviteId] = useState<string | null>(null);
   const [resendNotice, setResendNotice] = useState<{
@@ -350,8 +411,8 @@ function StaffList({
                       <Badge tone="neutral">Invite sent</Badge>
                     </div>
                     <p>
-                      {invite.role}
-                      {invite.capabilities.length > 0 ? ` · ${invite.capabilities.join(', ')}` : ''}
+                      {ROLE_LABELS_DTO[invite.role]}
+                      {invite.capabilities.length > 0 ? ` · ${formatCapabilities(invite.capabilities)}` : ''}
                     </p>
                     {revokeErrorId === invite.id && revokeError ? (
                       <p role="alert">{revokeError}</p>
@@ -378,7 +439,7 @@ function StaffList({
                       variant="secondary"
                       disabled={revokingInviteId === invite.id}
                       onClick={() => {
-                        onRevokeInvite(invite);
+                        setRevokingInviteCandidate(invite);
                       }}
                     >
                       {revokingInviteId === invite.id ? 'Revoking…' : 'Revoke'}
@@ -509,8 +570,8 @@ function StaffList({
                       <Badge tone="warning">Revoked</Badge>
                     </div>
                     <p>
-                      {item.role}
-                      {item.capabilities.length > 0 ? ` · ${item.capabilities.join(', ')}` : ''}
+                      {ROLE_LABELS_DTO[item.role]}
+                      {item.capabilities.length > 0 ? ` · ${formatCapabilities(item.capabilities)}` : ''}
                     </p>
                   </div>
                 </div>
@@ -564,6 +625,18 @@ function StaffList({
           onConfirm={(member) => {
             onRevokeMemberAccess?.(member);
             setRevokingMemberCandidate(null);
+          }}
+        />
+      ) : null}
+      {revokingInviteCandidate ? (
+        <RevokeInviteConfirmDialog
+          invite={revokingInviteCandidate}
+          onClose={() => {
+            setRevokingInviteCandidate(null);
+          }}
+          onConfirm={(invite) => {
+            onRevokeInvite?.(invite);
+            setRevokingInviteCandidate(null);
           }}
         />
       ) : null}
@@ -757,6 +830,7 @@ export function PartnerNetworkScreen({
               <input type="hidden" name="view" value={subView} />
               <SearchInput
                 name="search"
+                key={search}
                 defaultValue={search}
                 placeholder="Search partners"
                 aria-label="Search partners"

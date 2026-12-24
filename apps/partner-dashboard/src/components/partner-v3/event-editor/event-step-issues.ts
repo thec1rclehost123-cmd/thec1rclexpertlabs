@@ -1,3 +1,4 @@
+import { eventTimingIssue } from '@/lib/events/event-time';
 import { eventEndAtFromDraft, eventStartAtFromDraft } from '@/lib/events/venue-event-repository';
 
 import { isPastEventDate } from './event-date-selection';
@@ -216,8 +217,17 @@ export function selectedPromoterIssues(
     : [];
 }
 
-/** `rejectPastDates` is on when creating: an existing event may already be in the past. */
-export function scheduleIssues(draft: EventEditorDraft, rejectPastDates = false): FieldIssue[] {
+/**
+ * `rejectPastDates` is on when creating: an existing event may already be in the past.
+ * `checkTiming` applies the typed start/end rule (end ≠ start; an earlier end
+ * clock means the next day, with no maximum length); it is off for the Host slot
+ * timeline, which picks the range by dragging inside an open interval.
+ */
+export function scheduleIssues(
+  draft: EventEditorDraft,
+  rejectPastDates = false,
+  checkTiming = true,
+): FieldIssue[] {
   if (!draft.date) return [{ field: EVENT_CALENDAR_FIELD, message: 'Choose an available date.' }];
   if (rejectPastDates && isPastEventDate(draft.date))
     return [{ field: EVENT_CALENDAR_FIELD, message: PAST_DATE_MESSAGE }];
@@ -225,6 +235,8 @@ export function scheduleIssues(draft: EventEditorDraft, rejectPastDates = false)
     return [{ field: EVENT_TIME_FIELD, message: 'Enter a valid event start time.' }];
   if (draft.endTime?.trim() && !eventEndAtFromDraft(draft))
     return [{ field: EVENT_END_TIME_FIELD, message: 'Enter a valid event end time.' }];
+  const timingIssue = checkTiming ? eventTimingIssue(draft) : null;
+  if (timingIssue) return [{ field: EVENT_END_TIME_FIELD, message: timingIssue }];
   return [];
 }
 
@@ -246,6 +258,10 @@ export function externalVenueIssues(
   else if (rejectPastDates && isPastEventDate(draft.date))
     issues.push({ field: 'external-date', message: PAST_DATE_MESSAGE });
   if (!draft.endTime) issues.push({ field: 'external-end', message: 'Choose an end time.' });
+  else {
+    const timingIssue = eventTimingIssue(draft);
+    if (timingIssue) issues.push({ field: 'external-end', message: timingIssue });
+  }
   if (!venue.managerName.trim())
     issues.push({ field: 'external-managerName', message: 'Enter the manager name.' });
   if (!/^\+?[\d\s()-]{10,18}$/.test(venue.managerPhone.trim()))

@@ -13,7 +13,10 @@ import {
   TimeIcon,
 } from '@c1rcle/icons';
 
+import { useDebouncedValue } from '@/lib/use-debounce';
+
 import styles from '../venue/screens/VenueFinance.module.css';
+
 
 export interface PartnerFinanceHistoryRow {
   readonly id: string;
@@ -70,8 +73,9 @@ export function PartnerFinanceScreen({
   readonly secondarySections?: readonly PartnerFinanceSecondarySection[];
 }) {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const filteredHistory = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('en-IN');
+    const normalized = debouncedQuery.trim().toLocaleLowerCase('en-IN');
     return normalized
       ? history.filter((row) =>
           `${row.date} ${row.event ?? ''} ${row.status} ${row.amount}`
@@ -79,7 +83,7 @@ export function PartnerFinanceScreen({
             .includes(normalized),
         )
       : history;
-  }, [history, query]);
+  }, [history, debouncedQuery]);
   const hasEvents = history.some((row) => row.event);
 
   return (

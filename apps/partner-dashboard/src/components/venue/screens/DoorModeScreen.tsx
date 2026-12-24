@@ -5,12 +5,14 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import { Icon } from '../Icon';
 import { useOverlayFocus } from '../useOverlayFocus';
 import { doorModeModel, filterDoorGuests, formatDoorCurrency } from '../venue-door-model';
 
 import styles from './DoorMode.module.css';
+
 
 import type {
   DoorGuest,
@@ -286,6 +288,7 @@ function GuestList({
   readonly canManage: boolean;
 }) {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [filter, setFilter] = useState<DoorGuestFilter>('all');
   const [selected, setSelected] = useState<DoorGuest | null>(null);
   const [confirm, setConfirm] = useState<{
@@ -302,10 +305,10 @@ function GuestList({
           ...guest,
           checkedIn: overrides[guest.id] ?? guest.checkedIn,
         })),
-        query,
+        debouncedQuery,
         filter,
       ),
-    [filter, overrides, query],
+    [filter, overrides, debouncedQuery],
   );
 
   const perform = async () => {

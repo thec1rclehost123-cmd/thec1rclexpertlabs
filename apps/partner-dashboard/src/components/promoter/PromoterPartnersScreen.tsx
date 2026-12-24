@@ -13,8 +13,10 @@ import {
   PartnerTableHeader,
 } from '@/components/partner-shell/PartnerDirectoryUi';
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from '../venue/screens/VenuePartners.module.css';
+
 
 import type { PromoterPartner } from '@/lib/partner/contracts';
 
@@ -38,6 +40,7 @@ export function PromoterPartnersScreen({
   );
 
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [city, setCity] = useState('All cities');
   const [subTab, setSubTab] = useState<'incoming' | 'sent'>('incoming');
   const [selected, setSelected] = useState<PromoterPartner | null>(null);
@@ -46,21 +49,21 @@ export function PromoterPartnersScreen({
   const kind = tab === 'hosts' ? 'host' : 'venue';
 
   const myPartners = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     const base = partners.filter((p) => p.kind === kind && p.status === 'partnered');
     if (!q) return base;
     return base.filter((p) => `${p.name} ${p.city} ${p.category}`.toLowerCase().includes(q));
-  }, [kind, partners, query]);
+  }, [kind, partners, debouncedQuery]);
 
   const findPartners = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     const base = partners.filter((p) => p.kind === kind && p.status !== 'partnered');
     return base.filter((p) => {
       if (q && !`${p.name} ${p.city} ${p.category}`.toLowerCase().includes(q)) return false;
       if (city !== 'All cities' && p.city !== city) return false;
       return true;
     });
-  }, [kind, partners, query, city]);
+  }, [kind, partners, debouncedQuery, city]);
 
   const cities = ['All cities', ...new Set(partners.map((p) => p.city))];
 

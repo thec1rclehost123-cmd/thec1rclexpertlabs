@@ -6,8 +6,10 @@ import { useMemo, useState } from 'react';
 import { BackIcon, OrderIcon, RowActionsIcon, SearchIcon } from '@c1rcle/icons';
 
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from '../venue/screens/VenueOrders.module.css';
+
 
 export interface PartnerOrdersRow {
   readonly id: string;
@@ -36,6 +38,7 @@ export function PartnerOrdersScreen({
   readonly kind: 'host' | 'promoter';
 }) {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [status, setStatus] = useState('All statuses');
 
   const statusOptions = useMemo(
@@ -43,7 +46,7 @@ export function PartnerOrdersScreen({
     [rows],
   );
   const visibleRows = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('en-IN');
+    const normalized = debouncedQuery.trim().toLocaleLowerCase('en-IN');
     return rows.filter((row) => {
       const matchesStatus = status === 'All statuses' || row.status === status;
       const matchesQuery =
@@ -53,7 +56,7 @@ export function PartnerOrdersScreen({
         );
       return matchesStatus && matchesQuery;
     });
-  }, [query, rows, status]);
+  }, [debouncedQuery, rows, status]);
 
   return (
     <section className={styles['page']}>

@@ -44,6 +44,7 @@ import {
   EventPreviewOverlay,
   EventPromoterSelector,
   EventReview,
+  EventEndTimeHint,
   FieldErrorText,
   invalidFieldProps,
   TicketTierEditor,
@@ -1044,6 +1045,13 @@ function VenueStep({
                   }}
                 />
                 <FieldErrorText issues={issues} field="external-end" />
+                <EventEndTimeHint
+                  date={draft.date}
+                  time={draft.time}
+                  endTime={draft.endTime}
+                  issues={issues}
+                  field="external-end"
+                />
               </div>
             </div>
             <div className={styles['cardTitle']}>Venue manager contact</div>
@@ -1181,7 +1189,12 @@ function validateDraft(draft: EventEditorDraft, host: boolean, requireCopy = fal
   if (host && draft.externalVenue) issues.push(...externalVenueIssues(draft, rejectPastDates));
   else if (host && !draft.venueId)
     issues.push({ field: HOST_VENUE_FIELD, message: 'Choose a venue.' });
-  issues.push(...scheduleIssues(draft, rejectPastDates), ...ticketDraftIssues(draft));
+  issues.push(
+    // External-venue timing is checked by externalVenueIssues; the partnered-venue
+    // Host flow uses the slot timeline. Only the Venue's typed times need it here.
+    ...scheduleIssues(draft, rejectPastDates, !host),
+    ...ticketDraftIssues(draft),
+  );
   return issueMessages(issues);
 }
 
@@ -1204,7 +1217,7 @@ function stepIssues(
       ? externalVenueIssues(draft, context.requireCopy)
       : partneredVenueIssues(draft, context.selectedSlot, context.requireCopy);
   if (step === 'basics') return basicsIssues(draft, context.requireCopy);
-  if (step === 'schedule') return scheduleIssues(draft, context.requireCopy);
+  if (step === 'schedule') return scheduleIssues(draft, context.requireCopy, !context.host);
   if (step === 'tickets') return ticketDraftIssues(draft);
   if (step === 'media') return eventMediaIssues(draft);
   if (step === 'advanced') return promoDraftIssues(draft);

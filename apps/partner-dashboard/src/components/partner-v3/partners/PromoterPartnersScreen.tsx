@@ -173,6 +173,7 @@ export function PromoterPartnersScreen({
             <input type="hidden" name="filter" value={filter} />
             <SearchInput
               name="search"
+              key={search}
               defaultValue={search}
               placeholder="Search venues & hosts..."
               aria-label="Search venues and hosts"

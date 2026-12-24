@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
+import { CloseIcon } from '@c1rcle/icons';
 
-import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { describeApiError } from '@/lib/api/describe-error';
 import {
@@ -20,8 +22,10 @@ import {
 } from '@/lib/events/venue-event-repository';
 import { loadSlotRequestsData } from '@/lib/slot-requests/slot-request-repository';
 
+import styles from './event-edit-dialog.module.css';
+
 import type { EventEntryRulesDto, EventOperationsDto, TicketTierDto } from '@c1rcle/contracts';
-import type { SyntheticEvent } from 'react';
+import type { ReactNode, SyntheticEvent } from 'react';
 
 interface Draft {
   readonly title: string;
@@ -32,6 +36,11 @@ interface Draft {
   readonly entryRules: EventEntryRulesDto;
   readonly refundPolicy: NonNullable<EventOperationsDto['refundPolicy']>;
 }
+
+const FORM_ID = 'event-edit-form';
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const emptyEntryRules: EventEntryRulesDto = {
   doorsOpenAt: null,
@@ -122,6 +131,54 @@ export function ConnectedEventEditScreen({
   const [externalContact, setExternalContact] = useState({ managerName: '', phone: '', email: '' });
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
+  const router = useRouter();
+  const detailHref = `/partner/${studio}/events/${encodeURIComponent(event.id)}`;
+
+  const close = useCallback(() => {
+    router.push(detailHref);
+  }, [router, detailHref]);
+
+  // Render into <body> once on the client so the workspace's blur layers
+  // cannot become the dialog's containing block.
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
+    const previousFocus = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    panelRef.current?.focus();
+    const onKeyDown = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.defaultPrevented) return;
+      if (keyEvent.key === 'Escape') {
+        close();
+        return;
+      }
+      if (keyEvent.key !== 'Tab' || !panelRef.current) return;
+      const items = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const first = items[0];
+      const last = items.at(-1);
+      if (!first || !last) return;
+      const active = document.activeElement;
+      if (keyEvent.shiftKey && (active === first || active === panelRef.current)) {
+        keyEvent.preventDefault();
+        last.focus();
+      } else if (!keyEvent.shiftKey && active === last) {
+        keyEvent.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
+  }, [mounted, close]);
 
   useEffect(() => {
     if (studio !== 'host') return;
@@ -235,6 +292,8 @@ export function ConnectedEventEditScreen({
       setScheduleStartAt(isoInstantToProductLocalInput(updated.startAt));
       setScheduleEndAt(updated.endAt ? isoInstantToProductLocalInput(updated.endAt) : '');
       setMessage('Event details saved.');
+      close();
+      router.refresh();
     } catch (caught) {
       setError(describeApiError(caught, 'The event details could not be saved.'));
     } finally {
@@ -340,6 +399,7 @@ export function ConnectedEventEditScreen({
         [tier.id]: String(updated.priceInPaise / 100),
       }));
       tierLimitIntentKeys.current.delete(tier.id);
+      router.refresh();
       setMessage(
         changes.quantity !== undefined || changes.priceInPaise !== undefined
           ? `${tier.name} ticket settings saved.`
@@ -355,46 +415,78 @@ export function ConnectedEventEditScreen({
     }
   };
 
-  return (
-    <PageContainer>
-      <main className="mx-auto max-w-4xl py-7 text-stone-100">
-        <section
-          aria-labelledby="event-edit-title"
-          className="rounded-2xl border border-white/15 bg-neutral-950 p-5"
-        >
-          <h1 id="event-edit-title" className="mb-3 text-2xl font-bold tracking-tight">
-            Edit event details
-          </h1>
+  const visibilityHint =
+    draft.visibilityMode === 'unlisted'
+      ? 'Hidden from discovery. Anyone with the link can view and share event details.'
+      : draft.visibilityMode === 'code' || draft.visibilityMode === 'invited'
+        ? 'Only guests you give access to can see the details and buy tickets. Set up access codes or invites from the Access tab.'
+        : 'Anyone can find this event in C1RCLE discovery.';
+
+  if (!mounted) return null;
+
+  return createPortal(
+    <div className={styles['root']} role="presentation">
+      <button
+        type="button"
+        tabIndex={-1}
+        className={styles['scrim']}
+        aria-label="Close edit event details"
+        onClick={close}
+      />
+      <section
+        ref={panelRef}
+        tabIndex={-1}
+        className={styles['panel']}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="event-edit-title"
+      >
+        <header className={styles['header']}>
+          <div className={styles['headerText']}>
+            <span className={styles['kicker']}>Edit event</span>
+            <h1 id="event-edit-title" className={styles['title']}>
+              Edit event details
+            </h1>
+            <p className={styles['subtitle']}>{savedDraft.title}</p>
+          </div>
+          <button
+            type="button"
+            className={styles['closeButton']}
+            aria-label="Close edit event details"
+            onClick={close}
+          >
+            <CloseIcon size={16} aria-hidden="true" />
+          </button>
+        </header>
+
+        <div className={styles['body']}>
           {studio === 'host' &&
           event.externalVenueReviewStatus === 'rejected' &&
           event.externalLocation ? (
-            <section
-              aria-labelledby="external-location-resubmit"
-              className="mb-5 rounded-xl border border-amber-500/30 p-4"
-            >
-              <h2 id="external-location-resubmit" className="font-semibold">
-                Resubmit external venue
-              </h2>
-              <p className="mt-1 text-sm text-stone-400">
-                C1RCLE requested changes to {event.externalLocation.name}. Confirm the public
-                location and re-enter the private manager contact to request another review.
-              </p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <label className="grid gap-1 text-sm">
-                  Manager name
+            <section aria-labelledby="external-location-resubmit" className={styles['callout']}>
+              <div>
+                <h2 id="external-location-resubmit">Resubmit external venue</h2>
+                <p>
+                  C1RCLE asked for changes to {event.externalLocation.name}. Re-enter the venue
+                  manager&apos;s contact (kept private) and send it for review again.
+                </p>
+              </div>
+              <div className={styles['grid2']}>
+                <Field id="external-manager-name" label="Manager name">
                   <input
-                    className="rounded-lg border border-white/20 bg-black px-3 py-2"
+                    id="external-manager-name"
+                    className={styles['input']}
                     placeholder="e.g. Rahul Sharma"
                     value={externalContact.managerName}
                     onChange={(e) => {
                       setExternalContact((v) => ({ ...v, managerName: e.target.value }));
                     }}
                   />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Manager phone
+                </Field>
+                <Field id="external-manager-phone" label="Manager phone">
                   <input
-                    className="rounded-lg border border-white/20 bg-black px-3 py-2"
+                    id="external-manager-phone"
+                    className={styles['input']}
                     type="tel"
                     placeholder="e.g. +91 98765 43210"
                     value={externalContact.phone}
@@ -402,357 +494,260 @@ export function ConnectedEventEditScreen({
                       setExternalContact((v) => ({ ...v, phone: e.target.value }));
                     }}
                   />
-                </label>
-                <label className="grid gap-1 text-sm sm:col-span-2">
-                  Manager email (optional)
+                </Field>
+                <Field
+                  id="external-manager-email"
+                  label="Manager email (optional)"
+                  className={styles['span2']}
+                >
                   <input
+                    id="external-manager-email"
                     type="email"
-                    className="rounded-lg border border-white/20 bg-black px-3 py-2"
+                    className={styles['input']}
                     placeholder="e.g. manager@venue.com"
                     value={externalContact.email}
                     onChange={(e) => {
                       setExternalContact((v) => ({ ...v, email: e.target.value }));
                     }}
                   />
-                </label>
+                </Field>
               </div>
-              <button
-                className="mt-3 rounded-lg border border-white/20 px-4 py-2 text-sm disabled:opacity-50"
-                type="button"
-                disabled={
-                  resubmittingLocation ||
-                  !externalContact.managerName.trim() ||
-                  !externalContact.phone.trim()
-                }
-                onClick={() => void resubmitLocation()}
-              >
-                {resubmittingLocation ? 'Submitting…' : 'Resubmit for review'}
-              </button>
-            </section>
-          ) : null}
-          {studio === 'host' ? (
-            <div className="mt-4 rounded-xl border border-white/10 p-4">
-              <h2 className="font-semibold">Venue-approved reschedule</h2>
-              <p className="mt-1 text-sm text-stone-400">
-                Choose an approved Venue slot and keep the event interval within it.
-              </p>
-              <Link
-                href={`/partner/host/calendar?event=${encodeURIComponent(event.id)}`}
-                className="mt-3 inline-flex rounded-lg border border-white/20 px-3 py-2 text-sm text-white no-underline"
-              >
-                Request another Venue slot
-              </Link>
-              <div className="mt-4 grid min-w-0 grid-cols-1 gap-2 text-sm">
-                <label htmlFor="event-edit-slot-request">Accepted Venue slot request</label>
-                <ThemedSelect
-                  id="event-edit-slot-request"
-                  value={slotRequestId}
-                  onChange={(nextId) => {
-                    const request = slotRequests.find((item) => item.id === nextId);
-                    setSlotRequestId(nextId);
-                    if (request?.slotStartTime)
-                      setScheduleStartAt(isoInstantToProductLocalInput(request.slotStartTime));
-                    if (request?.slotEndTime)
-                      setScheduleEndAt(isoInstantToProductLocalInput(request.slotEndTime));
-                  }}
-                  options={[
-                    { value: '', label: 'No schedule change' },
-                    ...slotRequests
-                      .filter((request) => request.status === 'approved')
-                      .map((request) => ({
-                        value: request.id,
-                        label: `${request.partnerName.trim() || 'Venue'} · ${formatAcceptedSlot(request)}`,
-                      })),
-                  ]}
-                />
-              </div>
-              {slotRequestId ? (
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <label className="grid gap-2 text-sm">
-                    Event start (IST)
-                    <input
-                      type="datetime-local"
-                      className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
-                      value={scheduleStartAt}
-                      onChange={(change) => {
-                        setScheduleStartAt(change.target.value);
-                      }}
-                    />
-                  </label>
-                  <label className="grid gap-2 text-sm">
-                    Event end (IST)
-                    <input
-                      type="datetime-local"
-                      className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
-                      value={scheduleEndAt}
-                      onChange={(change) => {
-                        setScheduleEndAt(change.target.value);
-                      }}
-                    />
-                  </label>
-                </div>
-              ) : null}
-              {slotRequestsError ? (
-                <p role="alert" className="mt-2 text-sm text-red-300">
-                  {slotRequestsError}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-          {studio === 'host' ? (
-            <section
-              aria-labelledby="event-ticket-limits-title"
-              className="mt-5 rounded-xl border border-white/10 p-4"
-            >
-              <h2 id="event-ticket-limits-title" className="font-semibold">
-                Ticket inventory, prices and purchase limits
-              </h2>
-              <p className="mt-1 text-sm text-stone-400">
-                Inventory is independent for each tier. Existing purchases keep their original
-                price. Inventory cannot be reduced below sold and actively held tickets. Free RSVP
-                is limited to one per order.
-              </p>
-              <div className="mt-4 grid gap-3">
-                {tiers.map((tier) => {
-                  const value =
-                    tierLimitInputs[tier.id] ??
-                    String(tier.maxPerOrder ?? (tier.accessType === 'RSVP' ? 1 : 10));
-                  const parsedValue = Number(value);
-                  const valid =
-                    Number.isInteger(parsedValue) && parsedValue >= 1 && parsedValue <= 10;
-                  const quantityValue = tierQuantityInputs[tier.id] ?? String(tier.quantity);
-                  const priceValue = tierPriceInputs[tier.id] ?? String(tier.priceInPaise / 100);
-                  const quantityChanged = Number(quantityValue) !== tier.quantity;
-                  const priceChanged =
-                    tier.accessType !== 'RSVP' &&
-                    Math.round(Number(priceValue) * 100) !== tier.priceInPaise;
-                  const changed =
-                    valid && (tier.maxPerOrder !== parsedValue || quantityChanged || priceChanged);
-                  return (
-                    <div
-                      key={tier.id}
-                      className="grid gap-3 border-t border-white/10 py-4 sm:grid-cols-2 lg:grid-cols-4 sm:items-end"
-                    >
-                      <div>
-                        <div className="font-medium">{tier.name}</div>
-                        <div className="text-sm text-stone-400">
-                          {tier.accessType === 'RSVP'
-                            ? 'Free RSVP'
-                            : `₹${(tier.priceInPaise / 100).toLocaleString('en-IN')} paid ticket`}
-                        </div>
-                      </div>
-                      <label className="grid gap-1 text-sm">
-                        Total inventory
-                        <input
-                          aria-label={`${tier.name} total inventory`}
-                          type="number"
-                          min="0"
-                          step="1"
-                          value={quantityValue}
-                          onChange={(change) => {
-                            setTierQuantityInputs((current) => ({
-                              ...current,
-                              [tier.id]: change.target.value,
-                            }));
-                          }}
-                          className="rounded-lg border border-white/20 bg-black px-3 py-2 text-white"
-                        />
-                      </label>
-                      {tier.accessType !== 'RSVP' ? (
-                        <label className="grid gap-1 text-sm">
-                          Future price (₹)
-                          <input
-                            aria-label={`${tier.name} future price`}
-                            type="number"
-                            min="0.01"
-                            step="0.01"
-                            value={priceValue}
-                            onChange={(change) => {
-                              setTierPriceInputs((current) => ({
-                                ...current,
-                                [tier.id]: change.target.value,
-                              }));
-                            }}
-                            className="rounded-lg border border-white/20 bg-black px-3 py-2 text-white"
-                          />
-                        </label>
-                      ) : null}
-                      <label className="grid gap-1 text-sm">
-                        Maximum per order
-                        <input
-                          aria-label={`${tier.name} maximum per order`}
-                          type="number"
-                          min="1"
-                          max="10"
-                          step="1"
-                          value={value}
-                          disabled={tier.accessType === 'RSVP'}
-                          onChange={(change) => {
-                            setTierLimitInputs((current) => ({
-                              ...current,
-                              [tier.id]: change.target.value,
-                            }));
-                            setTierLimitErrors((current) => ({ ...current, [tier.id]: '' }));
-                          }}
-                          className="rounded-lg border border-white/20 bg-black px-3 py-2 text-white disabled:opacity-70"
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        disabled={savingTierId !== null || !valid || !changed}
-                        onClick={() => void saveTierLimit(tier)}
-                        className="rounded-lg border border-white/20 px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {savingTierId === tier.id
-                          ? 'Saving…'
-                          : changed
-                            ? quantityChanged || priceChanged
-                              ? 'Save ticket settings'
-                              : 'Save limit'
-                            : 'Saved'}
-                      </button>
-                      {tierLimitErrors[tier.id] ? (
-                        <p role="alert" className="text-sm text-red-300 sm:col-span-3">
-                          {tierLimitErrors[tier.id]}
-                        </p>
-                      ) : null}
-                    </div>
-                  );
-                })}
-                {!tiers.length ? (
-                  <p className="text-sm text-stone-400">No ticket tiers found.</p>
-                ) : null}
+              <div>
+                <button
+                  className={styles['button']}
+                  type="button"
+                  disabled={
+                    resubmittingLocation ||
+                    !externalContact.managerName.trim() ||
+                    !externalContact.phone.trim()
+                  }
+                  onClick={() => void resubmitLocation()}
+                >
+                  {resubmittingLocation ? 'Submitting…' : 'Resubmit for review'}
+                </button>
               </div>
             </section>
           ) : null}
-          <form
-            className="mt-7 grid min-w-0 grid-cols-1 gap-5 [&_fieldset]:min-w-0 [&_input]:min-w-0 [&_select]:min-w-0 [&_textarea]:min-w-0"
-            onSubmit={(form) => void submit(form)}
-          >
-            <div className="grid gap-2 border-t border-white/10 pt-4">
-              <label htmlFor="event-refund-policy" className="text-sm font-medium">
-                Refund request policy
-              </label>
-              <ThemedSelect
-                id="event-refund-policy"
-                value={draft.refundPolicy.kind}
-                onChange={(kind) => {
-                  update({
-                    refundPolicy:
-                      kind === 'until_cutoff'
-                        ? { kind, cutoffAt: '' }
-                        : { kind: kind === 'no_refunds' ? 'no_refunds' : 'organizer_reviewed' },
-                  });
-                }}
-                options={[
-                  { value: 'organizer_reviewed', label: 'Organizer-reviewed requests' },
-                  { value: 'until_cutoff', label: 'Requests until a deadline' },
-                  { value: 'no_refunds', label: 'No refund requests' },
-                ]}
-              />
-              {draft.refundPolicy.kind === 'until_cutoff' ? (
-                <label className="grid gap-2 text-sm">
-                  Refund request deadline (IST)
-                  <input
-                    type="datetime-local"
-                    required
-                    value={isoInstantToProductLocalInput(draft.refundPolicy.cutoffAt)}
-                    onChange={(change) => {
-                      update({
-                        refundPolicy: {
-                          kind: 'until_cutoff',
-                          cutoffAt: productLocalInputToIsoInstant(change.target.value) ?? '',
-                        },
-                      });
-                    }}
-                    className="rounded-lg border border-white/20 bg-black px-3 py-2"
-                  />
-                </label>
-              ) : null}
-              <p className="text-sm text-stone-400">
-                Cancellation, postponement and material event changes preserve the purchaser’s right
-                to request a refund. Requests never issue an instant refund.
-              </p>
-            </div>
 
-            <div className="grid gap-2">
-              <label htmlFor="event-edit-title-input" className="text-sm font-medium">
-                Event title
-              </label>
-              <input
-                id="event-edit-title-input"
-                placeholder="e.g. Saturday Night Live: Techno Edition"
-                value={draft.title}
-                maxLength={200}
-                required
-                onChange={(change) => {
-                  update({ title: change.target.value });
-                }}
-                className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
-              />
-            </div>
-            <fieldset className="grid gap-4 rounded-xl border border-white/10 p-4">
-              <legend className="px-2 text-sm font-semibold">Entry information</legend>
-              <p className="m-0 text-sm leading-5 text-stone-400">
-                These facts are shown to Guests. Enter times in IST; leave a field unspecified when
-                the Venue has not confirmed it.
-              </p>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="grid gap-2 text-sm">
-                  Doors open (IST)
+          <form id={FORM_ID} className={styles['form']} onSubmit={(form) => void submit(form)}>
+            <section className={styles['section']} aria-labelledby="event-edit-basics">
+              <SectionHeader id="event-edit-basics" title="Basics">
+                The name and description guests see on the event page.
+              </SectionHeader>
+              <Field id="event-edit-title-input" label="Event title">
+                <input
+                  id="event-edit-title-input"
+                  className={styles['input']}
+                  placeholder="e.g. Saturday Night Live: Techno Edition"
+                  value={draft.title}
+                  maxLength={200}
+                  required
+                  onChange={(change) => {
+                    update({ title: change.target.value });
+                  }}
+                />
+              </Field>
+              <Field
+                id="event-edit-summary"
+                label="Short summary"
+                hint="One or two lines shown first, before the full description."
+              >
+                <textarea
+                  id="event-edit-summary"
+                  aria-describedby="event-edit-summary-hint"
+                  className={styles['textarea']}
+                  placeholder="e.g. An all-night techno session with three resident DJs"
+                  value={draft.summary}
+                  maxLength={1000}
+                  rows={2}
+                  onChange={(change) => {
+                    update({ summary: change.target.value });
+                  }}
+                />
+              </Field>
+              <Field id="event-edit-description" label="Event description">
+                <textarea
+                  id="event-edit-description"
+                  className={styles['textarea']}
+                  placeholder="Describe the lineup, music, vibe and anything guests should know"
+                  value={draft.description}
+                  maxLength={20_000}
+                  rows={6}
+                  onChange={(change) => {
+                    update({ description: change.target.value });
+                  }}
+                />
+              </Field>
+            </section>
+
+            <section className={styles['section']} aria-labelledby="event-edit-privacy">
+              <SectionHeader id="event-edit-privacy" title="Visibility">
+                Decide who can find this event and when they see the address.
+              </SectionHeader>
+              <div className={styles['grid2']}>
+                <Field
+                  id="event-edit-visibility"
+                  label="Who can find this event?"
+                  hint={visibilityHint}
+                >
+                  <ThemedSelect
+                    id="event-edit-visibility"
+                    aria-describedby="event-edit-visibility-hint"
+                    value={draft.visibilityMode}
+                    onChange={(visibilityMode) => {
+                      update({ visibilityMode });
+                    }}
+                    options={[
+                      { value: 'public', label: 'Public · listed in discovery' },
+                      { value: 'unlisted', label: 'Unlisted · direct link only' },
+                      { value: 'code', label: 'Private · access code required' },
+                      { value: 'invited', label: 'Private · named invitation required' },
+                    ]}
+                  />
+                </Field>
+                <Field
+                  id="event-edit-address-disclosure"
+                  label="Full venue address"
+                  hint="For private events, keep the address hidden or show it only after access is granted."
+                >
+                  <ThemedSelect
+                    id="event-edit-address-disclosure"
+                    aria-describedby="event-edit-address-disclosure-hint"
+                    value={draft.addressDisclosure}
+                    onChange={(addressDisclosure) => {
+                      update({ addressDisclosure });
+                    }}
+                    options={[
+                      { value: 'public', label: 'Visible on event detail' },
+                      { value: 'after_grant', label: 'After private event access is granted' },
+                      { value: 'hidden', label: 'Hidden' },
+                    ]}
+                  />
+                </Field>
+              </div>
+            </section>
+
+            {studio === 'host' ? (
+              <section className={styles['section']} aria-labelledby="event-edit-schedule">
+                <SectionHeader id="event-edit-schedule" title="Change date or venue">
+                  To move this event, pick a time slot a Venue has already approved.
+                </SectionHeader>
+                <Field id="event-edit-slot-request" label="Accepted Venue slot request">
+                  <ThemedSelect
+                    id="event-edit-slot-request"
+                    value={slotRequestId}
+                    onChange={(nextId) => {
+                      const request = slotRequests.find((item) => item.id === nextId);
+                      setSlotRequestId(nextId);
+                      if (request?.slotStartTime)
+                        setScheduleStartAt(isoInstantToProductLocalInput(request.slotStartTime));
+                      if (request?.slotEndTime)
+                        setScheduleEndAt(isoInstantToProductLocalInput(request.slotEndTime));
+                    }}
+                    options={[
+                      { value: '', label: 'Keep current date and venue' },
+                      ...slotRequests
+                        .filter((request) => request.status === 'approved')
+                        .map((request) => ({
+                          value: request.id,
+                          label: `${request.partnerName.trim() || 'Venue'} · ${formatAcceptedSlot(request)}`,
+                        })),
+                    ]}
+                  />
+                </Field>
+                {slotRequestId ? (
+                  <div className={styles['grid2']}>
+                    <Field
+                      id="event-edit-start"
+                      label="Event start (IST)"
+                      hint="Must stay inside the approved slot."
+                    >
+                      <input
+                        id="event-edit-start"
+                        aria-describedby="event-edit-start-hint"
+                        type="datetime-local"
+                        className={styles['input']}
+                        value={scheduleStartAt}
+                        onChange={(change) => {
+                          setScheduleStartAt(change.target.value);
+                        }}
+                      />
+                    </Field>
+                    <Field id="event-edit-end" label="Event end (IST)">
+                      <input
+                        id="event-edit-end"
+                        type="datetime-local"
+                        className={styles['input']}
+                        value={scheduleEndAt}
+                        onChange={(change) => {
+                          setScheduleEndAt(change.target.value);
+                        }}
+                      />
+                    </Field>
+                  </div>
+                ) : null}
+                {slotRequestsError ? (
+                  <p role="alert" className={styles['error']}>
+                    {slotRequestsError}
+                  </p>
+                ) : null}
+                <div>
+                  <Link
+                    href={`/partner/host/calendar?event=${encodeURIComponent(event.id)}`}
+                    className={[styles['button'], styles['smallButton']].join(' ')}
+                  >
+                    Request another Venue slot
+                  </Link>
+                </div>
+              </section>
+            ) : null}
+
+            <section className={styles['section']} aria-labelledby="event-edit-entry">
+              <SectionHeader id="event-edit-entry" title="Entry rules">
+                Shown to guests before they arrive. Leave a field blank if the Venue hasn&apos;t
+                confirmed it yet.
+              </SectionHeader>
+              <div className={styles['grid2']}>
+                <Field id="event-edit-doors-open" label="Doors open (IST)">
                   <input
+                    id="event-edit-doors-open"
                     type="datetime-local"
-                    className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
+                    className={styles['input']}
                     value={isoInstantToProductLocalInput(draft.entryRules.doorsOpenAt ?? '')}
                     onChange={(change) => {
                       const value = change.target.value
                         ? productLocalInputToIsoInstant(change.target.value)
                         : null;
-                      update({
-                        entryRules: {
-                          ...draft.entryRules,
-                          doorsOpenAt: value,
-                        },
-                      });
+                      update({ entryRules: { ...draft.entryRules, doorsOpenAt: value } });
                     }}
                   />
-                </label>
-                <label className="grid gap-2 text-sm">
-                  Last entry (IST)
+                </Field>
+                <Field id="event-edit-last-entry" label="Last entry (IST)">
                   <input
+                    id="event-edit-last-entry"
                     type="datetime-local"
-                    className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
+                    className={styles['input']}
                     value={isoInstantToProductLocalInput(draft.entryRules.lastEntryAt ?? '')}
                     onChange={(change) => {
                       const value = change.target.value
                         ? productLocalInputToIsoInstant(change.target.value)
                         : null;
-                      update({
-                        entryRules: {
-                          ...draft.entryRules,
-                          lastEntryAt: value,
-                        },
-                      });
+                      update({ entryRules: { ...draft.entryRules, lastEntryAt: value } });
                     }}
                   />
-                </label>
-                <div className="grid gap-2 text-sm">
-                  <label htmlFor="event-edit-reentry">Re-entry</label>
-                  <ThemedSelect
-                    id="event-edit-reentry"
-                    disabled
-                    value="false"
-                    onChange={() => undefined}
-                    options={[{ value: 'false', label: 'Not allowed' }]}
-                  />
-                </div>
-                <label className="grid gap-2 text-sm">
-                  Minimum age
+                </Field>
+                <Field
+                  id="event-edit-minimum-age"
+                  label="Minimum age"
+                  hint="Leave blank for no age limit."
+                >
                   <input
+                    id="event-edit-minimum-age"
+                    aria-describedby="event-edit-minimum-age-hint"
                     type="number"
                     min={0}
                     max={100}
-                    className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
+                    className={styles['input']}
                     placeholder="e.g. 21"
                     value={draft.entryRules.minimumAge ?? ''}
                     onChange={(change) => {
@@ -765,9 +760,8 @@ export function ConnectedEventEditScreen({
                       });
                     }}
                   />
-                </label>
-                <div className="grid gap-2 text-sm">
-                  <label htmlFor="event-edit-id-required">Photo ID requirement</label>
+                </Field>
+                <Field id="event-edit-id-required" label="Photo ID requirement">
                   <ThemedSelect
                     id="event-edit-id-required"
                     value={
@@ -784,18 +778,32 @@ export function ConnectedEventEditScreen({
                       });
                     }}
                     options={[
-                      { value: '', label: 'Unspecified' },
+                      { value: '', label: 'Not specified' },
                       { value: 'true', label: 'Required' },
                       { value: 'false', label: 'Not required' },
                     ]}
                   />
-                </div>
-                <label className="grid gap-2 text-sm">
-                  Dress code
+                </Field>
+                <Field
+                  id="event-edit-reentry"
+                  label="Re-entry"
+                  hint="Guests can't re-enter once they leave."
+                >
+                  <ThemedSelect
+                    id="event-edit-reentry"
+                    aria-describedby="event-edit-reentry-hint"
+                    disabled
+                    value="false"
+                    onChange={() => undefined}
+                    options={[{ value: 'false', label: 'Not allowed' }]}
+                  />
+                </Field>
+                <Field id="event-edit-dress-code" label="Dress code">
                   <input
-                    className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
+                    id="event-edit-dress-code"
+                    className={styles['input']}
                     maxLength={500}
-                    placeholder="e.g. Smart casual, no shorts or flip-flops"
+                    placeholder="e.g. Smart casual, no shorts"
                     value={draft.entryRules.dressCode ?? ''}
                     onChange={(change) => {
                       update({
@@ -803,190 +811,345 @@ export function ConnectedEventEditScreen({
                       });
                     }}
                   />
-                </label>
+                </Field>
+                <Field
+                  id="event-edit-prohibited"
+                  label="Prohibited items (one per line)"
+                  className={styles['span2']}
+                >
+                  <textarea
+                    id="event-edit-prohibited"
+                    className={styles['textarea']}
+                    maxLength={5000}
+                    rows={3}
+                    placeholder={'e.g.\nOutside food and drinks\nProfessional cameras'}
+                    value={draft.entryRules.prohibitedItems.join('\n')}
+                    onChange={(change) => {
+                      update({
+                        entryRules: {
+                          ...draft.entryRules,
+                          prohibitedItems: change.target.value
+                            .split('\n')
+                            .map((item) => item.trim())
+                            .filter(Boolean)
+                            .slice(0, 50),
+                        },
+                      });
+                    }}
+                  />
+                </Field>
+                <Field id="event-edit-alcohol" label="Alcohol policy">
+                  <textarea
+                    id="event-edit-alcohol"
+                    className={styles['textarea']}
+                    maxLength={1000}
+                    rows={2}
+                    placeholder="e.g. Served to guests 25+ only, ID checked at the bar"
+                    value={draft.entryRules.alcoholPolicy ?? ''}
+                    onChange={(change) => {
+                      update({
+                        entryRules: {
+                          ...draft.entryRules,
+                          alcoholPolicy: change.target.value || null,
+                        },
+                      });
+                    }}
+                  />
+                </Field>
+                <Field id="event-edit-accessibility" label="Accessibility information">
+                  <textarea
+                    id="event-edit-accessibility"
+                    className={styles['textarea']}
+                    maxLength={2000}
+                    rows={2}
+                    placeholder="e.g. Step-free entrance and restrooms on the ground floor"
+                    value={draft.entryRules.accessibilityNotes ?? ''}
+                    onChange={(change) => {
+                      update({
+                        entryRules: {
+                          ...draft.entryRules,
+                          accessibilityNotes: change.target.value || null,
+                        },
+                      });
+                    }}
+                  />
+                </Field>
+                <Field
+                  id="event-edit-support"
+                  label="Guest support contact"
+                  hint="Where guests can reach you on the day."
+                  className={styles['span2']}
+                >
+                  <input
+                    id="event-edit-support"
+                    aria-describedby="event-edit-support-hint"
+                    className={styles['input']}
+                    maxLength={500}
+                    placeholder="e.g. Call +91 98765 43210 or email help@venue.com"
+                    value={draft.entryRules.supportDetails ?? ''}
+                    onChange={(change) => {
+                      update({
+                        entryRules: {
+                          ...draft.entryRules,
+                          supportDetails: change.target.value || null,
+                        },
+                      });
+                    }}
+                  />
+                </Field>
               </div>
-              <label className="grid gap-2 text-sm">
-                Accessibility information
-                <textarea
-                  className="resize-y rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
-                  maxLength={2000}
-                  rows={2}
-                  placeholder="e.g. Wheelchair-accessible entrance and restrooms on the ground floor"
-                  value={draft.entryRules.accessibilityNotes ?? ''}
-                  onChange={(change) => {
-                    update({
-                      entryRules: {
-                        ...draft.entryRules,
-                        accessibilityNotes: change.target.value || null,
-                      },
-                    });
-                  }}
-                />
-              </label>
-              <label className="grid gap-2 text-sm">
-                Alcohol policy
-                <textarea
-                  className="resize-y rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
-                  maxLength={1000}
-                  rows={2}
-                  placeholder="e.g. Alcohol served to guests 25+ only, valid ID required at the bar"
-                  value={draft.entryRules.alcoholPolicy ?? ''}
-                  onChange={(change) => {
-                    update({
-                      entryRules: {
-                        ...draft.entryRules,
-                        alcoholPolicy: change.target.value || null,
-                      },
-                    });
-                  }}
-                />
-              </label>
-              <label className="grid gap-2 text-sm">
-                Prohibited items (one per line)
-                <textarea
-                  className="resize-y rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
-                  maxLength={5000}
-                  rows={3}
-                  placeholder={'e.g.\nOutside food and drinks\nProfessional cameras\nSharp objects'}
-                  value={draft.entryRules.prohibitedItems.join('\n')}
-                  onChange={(change) => {
-                    update({
-                      entryRules: {
-                        ...draft.entryRules,
-                        prohibitedItems: change.target.value
-                          .split('\n')
-                          .map((item) => item.trim())
-                          .filter(Boolean)
-                          .slice(0, 50),
-                      },
-                    });
-                  }}
-                />
-              </label>
-              <label className="grid gap-2 text-sm">
-                Guest support details
-                <input
-                  className="rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
-                  maxLength={500}
-                  placeholder="e.g. Call +91 98765 43210 or email help@venue.com"
-                  value={draft.entryRules.supportDetails ?? ''}
-                  onChange={(change) => {
-                    update({
-                      entryRules: {
-                        ...draft.entryRules,
-                        supportDetails: change.target.value || null,
-                      },
-                    });
-                  }}
-                />
-              </label>
-            </fieldset>
-            <div className="grid gap-2">
-              <label htmlFor="event-edit-visibility" className="text-sm font-medium">
-                Who can find this event?
-              </label>
-              <ThemedSelect
-                id="event-edit-visibility"
-                value={draft.visibilityMode}
-                onChange={(visibilityMode) => {
-                  update({ visibilityMode });
-                }}
-                options={[
-                  { value: 'public', label: 'Public · listed in discovery' },
-                  { value: 'unlisted', label: 'Unlisted · direct link only' },
-                  { value: 'code', label: 'Private · access code required' },
-                  { value: 'invited', label: 'Private · named invitation required' },
-                ]}
-              />
-              <p className="m-0 text-sm leading-5 text-stone-400">
-                {draft.visibilityMode === 'unlisted'
-                  ? 'Unlisted events do not appear in discovery. Anyone with the link can view and share event details.'
-                  : draft.visibilityMode === 'code' || draft.visibilityMode === 'invited'
-                    ? 'Private event details and checkout require a verified event-scoped grant. Configure the grant from event access.'
-                    : 'Public events can appear in C1RCLE discovery.'}
+            </section>
+
+            <section className={styles['section']} aria-labelledby="event-edit-refunds">
+              <SectionHeader id="event-edit-refunds" title="Refunds">
+                Choose when guests can ask for a refund. You review every request. Nothing is
+                refunded automatically.
+              </SectionHeader>
+              <div className={styles['grid2']}>
+                <Field id="event-refund-policy" label="Refund request policy">
+                  <ThemedSelect
+                    id="event-refund-policy"
+                    value={draft.refundPolicy.kind}
+                    onChange={(kind) => {
+                      update({
+                        refundPolicy:
+                          kind === 'until_cutoff'
+                            ? { kind, cutoffAt: '' }
+                            : { kind: kind === 'no_refunds' ? 'no_refunds' : 'organizer_reviewed' },
+                      });
+                    }}
+                    options={[
+                      { value: 'organizer_reviewed', label: 'Organizer-reviewed requests' },
+                      { value: 'until_cutoff', label: 'Requests until a deadline' },
+                      { value: 'no_refunds', label: 'No refund requests' },
+                    ]}
+                  />
+                </Field>
+                {draft.refundPolicy.kind === 'until_cutoff' ? (
+                  <Field id="event-refund-cutoff" label="Refund request deadline (IST)">
+                    <input
+                      id="event-refund-cutoff"
+                      type="datetime-local"
+                      required
+                      className={styles['input']}
+                      value={isoInstantToProductLocalInput(draft.refundPolicy.cutoffAt)}
+                      onChange={(change) => {
+                        update({
+                          refundPolicy: {
+                            kind: 'until_cutoff',
+                            cutoffAt: productLocalInputToIsoInstant(change.target.value) ?? '',
+                          },
+                        });
+                      }}
+                    />
+                  </Field>
+                ) : null}
+              </div>
+              <p className={styles['note']}>
+                Whatever you choose, guests can still request a refund if the event is cancelled,
+                postponed or changes in a big way.
               </p>
-            </div>
-            <div className="grid gap-2">
-              <label htmlFor="event-edit-address-disclosure" className="text-sm font-medium">
-                Full venue address
-              </label>
-              <ThemedSelect
-                id="event-edit-address-disclosure"
-                value={draft.addressDisclosure}
-                onChange={(addressDisclosure) => {
-                  update({ addressDisclosure });
-                }}
-                options={[
-                  { value: 'public', label: 'Visible on event detail' },
-                  { value: 'after_grant', label: 'After private event access is granted' },
-                  { value: 'hidden', label: 'Hidden' },
-                ]}
-              />
-              <p className="m-0 text-sm leading-5 text-stone-400">
-                Private events default to hidden. An after-grant address is shown only after the
-                authenticated guest receives an event-scoped grant.
-              </p>
-            </div>
-            <div className="grid gap-2">
-              <label htmlFor="event-edit-summary" className="text-sm font-medium">
-                Guest-facing summary
-              </label>
-              <textarea
-                id="event-edit-summary"
-                placeholder="A short one or two line pitch guests see first"
-                value={draft.summary}
-                maxLength={1000}
-                rows={3}
-                onChange={(change) => {
-                  update({ summary: change.target.value });
-                }}
-                className="resize-y rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
-              />
-            </div>
-            <div className="grid gap-2">
-              <label htmlFor="event-edit-description" className="text-sm font-medium">
-                Event description
-              </label>
-              <textarea
-                id="event-edit-description"
-                placeholder="Describe the lineup, music, vibe and anything guests should know"
-                value={draft.description}
-                maxLength={20_000}
-                rows={7}
-                onChange={(change) => {
-                  update({ description: change.target.value });
-                }}
-                className="resize-y rounded-xl border border-white/20 bg-black px-4 py-3 text-white"
-              />
-            </div>
+            </section>
+          </form>
+
+          {studio === 'host' ? (
+            <section className={styles['section']} aria-labelledby="event-ticket-limits-title">
+              <SectionHeader id="event-ticket-limits-title" title="Tickets">
+                Each ticket type is saved on its own with its Save button. A new price applies only
+                to new purchases, and stock can&apos;t go below tickets already sold or on hold.
+              </SectionHeader>
+              <div className={styles['tierList']}>
+                {tiers.map((tier) => {
+                  const value =
+                    tierLimitInputs[tier.id] ??
+                    String(tier.maxPerOrder ?? (tier.accessType === 'RSVP' ? 1 : 10));
+                  const parsedValue = Number(value);
+                  const valid =
+                    Number.isInteger(parsedValue) && parsedValue >= 1 && parsedValue <= 10;
+                  const quantityValue = tierQuantityInputs[tier.id] ?? String(tier.quantity);
+                  const priceValue = tierPriceInputs[tier.id] ?? String(tier.priceInPaise / 100);
+                  const quantityChanged = Number(quantityValue) !== tier.quantity;
+                  const priceChanged =
+                    tier.accessType !== 'RSVP' &&
+                    Math.round(Number(priceValue) * 100) !== tier.priceInPaise;
+                  const changed =
+                    valid && (tier.maxPerOrder !== parsedValue || quantityChanged || priceChanged);
+                  return (
+                    <div key={tier.id} className={styles['tier']}>
+                      <div className={styles['tierHead']}>
+                        <div>
+                          <div className={styles['tierName']}>{tier.name}</div>
+                          <div className={styles['tierMeta']}>
+                            {tier.accessType === 'RSVP'
+                              ? 'Free RSVP · 1 per order'
+                              : `₹${(tier.priceInPaise / 100).toLocaleString('en-IN')} paid ticket`}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={savingTierId !== null || !valid || !changed}
+                          onClick={() => void saveTierLimit(tier)}
+                          className={[
+                            changed ? styles['primaryButton'] : styles['button'],
+                            styles['smallButton'],
+                          ].join(' ')}
+                        >
+                          {savingTierId === tier.id
+                            ? 'Saving…'
+                            : changed
+                              ? quantityChanged || priceChanged
+                                ? 'Save ticket settings'
+                                : 'Save limit'
+                              : 'Saved'}
+                        </button>
+                      </div>
+                      <div className={styles['tierFields']}>
+                        <label className={styles['field']}>
+                          <span className={styles['label']}>Total tickets</span>
+                          <input
+                            aria-label={`${tier.name} total inventory`}
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={quantityValue}
+                            onChange={(change) => {
+                              setTierQuantityInputs((current) => ({
+                                ...current,
+                                [tier.id]: change.target.value,
+                              }));
+                            }}
+                            className={styles['input']}
+                          />
+                        </label>
+                        {tier.accessType !== 'RSVP' ? (
+                          <label className={styles['field']}>
+                            <span className={styles['label']}>Price for new buyers (₹)</span>
+                            <input
+                              aria-label={`${tier.name} future price`}
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              value={priceValue}
+                              onChange={(change) => {
+                                setTierPriceInputs((current) => ({
+                                  ...current,
+                                  [tier.id]: change.target.value,
+                                }));
+                              }}
+                              className={styles['input']}
+                            />
+                          </label>
+                        ) : null}
+                        <label className={styles['field']}>
+                          <span className={styles['label']}>Max per order (1–10)</span>
+                          <input
+                            aria-label={`${tier.name} maximum per order`}
+                            type="number"
+                            min="1"
+                            max="10"
+                            step="1"
+                            value={value}
+                            disabled={tier.accessType === 'RSVP'}
+                            onChange={(change) => {
+                              setTierLimitInputs((current) => ({
+                                ...current,
+                                [tier.id]: change.target.value,
+                              }));
+                              setTierLimitErrors((current) => ({ ...current, [tier.id]: '' }));
+                            }}
+                            className={styles['input']}
+                          />
+                        </label>
+                      </div>
+                      {tierLimitErrors[tier.id] ? (
+                        <p role="alert" className={styles['error']}>
+                          {tierLimitErrors[tier.id]}
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                })}
+                {!tiers.length ? <p className={styles['hint']}>No ticket types found.</p> : null}
+              </div>
+            </section>
+          ) : null}
+        </div>
+
+        <footer className={styles['footer']}>
+          <div className={styles['footerStatus']}>
             {error ? (
-              <p role="alert" className="m-0 text-sm text-red-300">
+              <p role="alert" className={styles['error']}>
                 {error}
               </p>
-            ) : null}
-            {message ? (
-              <p role="status" aria-live="polite" className="m-0 text-sm text-emerald-300">
+            ) : message ? (
+              <p role="status" aria-live="polite" className={styles['success']}>
                 {message}
               </p>
+            ) : hasChanges ? (
+              'You have unsaved changes.'
             ) : null}
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="submit"
-                disabled={saving || !hasChanges || !draft.title.trim()}
-                className="rounded-xl bg-[#FF4400] px-6 py-3 text-xs font-black uppercase tracking-widest text-white disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? 'Saving…' : 'Save details'}
-              </button>
-              <Link
-                href={`/partner/${studio}/events/${encodeURIComponent(event.id)}`}
-                className="rounded-xl border border-white/20 px-6 py-3 text-xs font-black uppercase tracking-widest text-white no-underline"
-              >
-                Cancel
-              </Link>
-            </div>
-          </form>
-        </section>
-      </main>
-    </PageContainer>
+          </div>
+          <div className={styles['footerActions']}>
+            <Link href={detailHref} className={styles['button']}>
+              Cancel
+            </Link>
+            <button
+              type="submit"
+              form={FORM_ID}
+              disabled={saving || !hasChanges || !draft.title.trim()}
+              className={styles['primaryButton']}
+            >
+              {saving ? 'Saving…' : 'Save details'}
+            </button>
+          </div>
+        </footer>
+      </section>
+    </div>,
+    document.body,
+  );
+}
+
+function SectionHeader({
+  id,
+  title,
+  children,
+}: {
+  readonly id: string;
+  readonly title: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className={styles['sectionHeader']}>
+      <h2 id={id}>{title}</h2>
+      <p>{children}</p>
+    </div>
+  );
+}
+
+function Field({
+  id,
+  label,
+  hint,
+  className,
+  children,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly hint?: string | undefined;
+  readonly className?: string | undefined;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className={[styles['field'], className].filter(Boolean).join(' ')}>
+      <label htmlFor={id} className={styles['label']}>
+        {label}
+      </label>
+      {children}
+      {hint ? (
+        <p id={`${id}-hint`} className={styles['hint']}>
+          {hint}
+        </p>
+      ) : null}
+    </div>
   );
 }

@@ -5,9 +5,11 @@ import { useMemo, useState } from 'react';
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { IPhonePreview } from '@/components/venue/screens/MarketingScreen';
 import styles from '@/components/venue/screens/VenueMarketing.module.css';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import { hostCampaigns } from './host-studio-model';
 import { HostPage, HostStatus, HostTable, HostUnavailable } from './HostStudioUi';
+
 
 import type { MarketingChannel } from '@/components/venue/venue-marketing-model';
 
@@ -181,8 +183,9 @@ function HostCompose() {
 
 function HostCampaignHistory() {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [channel, setChannel] = useState('All channels');
-  const normalized = query.trim().toLocaleLowerCase('en-IN');
+  const normalized = debouncedQuery.trim().toLocaleLowerCase('en-IN');
   const campaigns = useMemo(
     () =>
       hostCampaigns.filter((campaign) => {

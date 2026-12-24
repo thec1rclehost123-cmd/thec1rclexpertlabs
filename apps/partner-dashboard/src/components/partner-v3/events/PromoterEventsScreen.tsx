@@ -16,10 +16,12 @@ import {
 import { FixtureBadge } from '@/components/partner-v3/FixtureBadge';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { useDebouncedCallback, useDebouncedValue } from '@/lib/use-debounce';
 
 import { EventEmptyState } from './EventEmptyState';
 import { EventPoster } from './EventPoster';
 import styles from './events.module.css';
+
 
 import type { ThemedSelectOption } from '@/components/partner-v3/ThemedSelect';
 import type { PromoterEventsData } from '@/data/partner-data-source';
@@ -52,14 +54,15 @@ export function PromoterEventsScreen({
   const [city, setCity] = useState<PromoterCity>(
     cityOptions.includes(initialCity as PromoterCity) ? (initialCity as PromoterCity) : 'all',
   );
+  const debouncedQuery = useDebouncedValue(query);
 
   const visibleDiscoverEvents = useMemo(
-    () => filterEvents(data.discoverEvents, query, data.dataStatus === 'fixture' ? city : 'all'),
-    [city, data.dataStatus, data.discoverEvents, query],
+    () => filterEvents(data.discoverEvents, debouncedQuery, data.dataStatus === 'fixture' ? city : 'all'),
+    [city, data.dataStatus, data.discoverEvents, debouncedQuery],
   );
   const visibleLinkedEvents = useMemo(
-    () => filterEvents(data.linkedEvents, query, data.dataStatus === 'fixture' ? city : 'all'),
-    [city, data.dataStatus, data.linkedEvents, query],
+    () => filterEvents(data.linkedEvents, debouncedQuery, data.dataStatus === 'fixture' ? city : 'all'),
+    [city, data.dataStatus, data.linkedEvents, debouncedQuery],
   );
   const eventHref = (eventId: string) => `${pathname}/${eventId}`;
 
@@ -83,15 +86,18 @@ export function PromoterEventsScreen({
     setTab(nextTab);
     updateUrl({ tab: nextTab });
   };
+  const updateQueryUrl = useDebouncedCallback((value: string) => {
+    updateUrl({ query: value });
+  });
   const onQueryChange = (value: string) => {
     setQuery(value);
-    updateUrl({ query: value });
+    updateQueryUrl(value);
   };
   const onCityChange = (value: PromoterCity) => {
     setCity(value);
     updateUrl({ city: value });
   };
-  const visibleInvitations = filterEvents(data.invitations, query, 'all');
+  const visibleInvitations = filterEvents(data.invitations, debouncedQuery, 'all');
   const visibleEvents =
     tab === 'discover'
       ? visibleDiscoverEvents

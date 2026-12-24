@@ -3,7 +3,12 @@ import { Fragment, useRef, useState } from 'react';
 
 import { EVENT_GENRE_OPTIONS } from '@/lib/events/event-editor-data';
 import { PROMO_CODES_FIELD, promoField } from '@/lib/events/event-promo-codes';
-import { toTimeInputValue } from '@/lib/events/event-time';
+import {
+  eventTimingHint,
+  eventTimingIssue,
+  eventTimingSummary,
+  toTimeInputValue,
+} from '@/lib/events/event-time';
 import { fieldErrorId, issueFor, issuesWithPrefix } from '@/lib/events/field-issues';
 import { shouldBypassEventImageOptimizer } from '@/lib/events/image-optimization';
 
@@ -139,6 +144,51 @@ const SALARY_PERIOD_OPTIONS: readonly ThemedSelectOption[] = [
 ];
 
 /** Accessibility props that tie a control to its error text. */
+/**
+ * Live line under an end-time input: "Ends next day · Thu, 24 Dec · 4 hr event"
+ * for a valid pair, or the timing problem while the user is still typing. Hidden
+ * once a submitted error for the field is already shown, so it never doubles up.
+ */
+export function EventEndTimeHint({
+  date,
+  time,
+  endTime,
+  issues,
+  field,
+}: {
+  readonly date: string;
+  readonly time: string;
+  readonly endTime: string | undefined;
+  readonly issues: readonly FieldIssue[];
+  readonly field: string;
+}) {
+  if (issueFor(issues, field)) return null;
+  const draft = { date, time, ...(endTime !== undefined ? { endTime } : {}) };
+  const problem = eventTimingIssue(draft);
+  if (problem)
+    return (
+      <span className={styles['fieldErrorText']} role="status" data-testid="end-time-hint">
+        {problem}
+      </span>
+    );
+  const hint = eventTimingHint(eventTimingSummary(draft));
+  if (!hint) return null;
+  return (
+    <span
+      className={[
+        styles['fieldHint'],
+        hint.startsWith('Ends next day') ? styles['fieldHintNextDay'] : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      role="status"
+      data-testid="end-time-hint"
+    >
+      {hint}
+    </span>
+  );
+}
+
 export function invalidFieldProps(issues: readonly FieldIssue[], field: string) {
   return issueFor(issues, field)
     ? ({ 'aria-invalid': true, 'aria-describedby': fieldErrorId(field) } as const)
@@ -411,6 +461,13 @@ export function EventBasicDetails({
                   update({ endTime: event.target.value });
                 }}
                 disabled={editMode}
+              />
+              <EventEndTimeHint
+                date={draft.date}
+                time={draft.time}
+                endTime={draft.endTime}
+                issues={NO_ISSUES}
+                field={EVENT_END_TIME_FIELD}
               />
             </div>
           </div>
@@ -758,6 +815,13 @@ export function EventDateTimeSection({
               {...invalidFieldProps(issues, EVENT_END_TIME_FIELD)}
             />
             <FieldErrorText issues={issues} field={EVENT_END_TIME_FIELD} />
+            <EventEndTimeHint
+              date={selectedDate}
+              time={time ?? ''}
+              endTime={endTime}
+              issues={issues}
+              field={EVENT_END_TIME_FIELD}
+            />
           </div>
         </div>
       ) : null}
@@ -803,6 +867,7 @@ export function TicketTierEditor({
     tiers.length ? (tiers.every((tier) => tier.accessType === 'RSVP') ? 'rsvp' : 'paid') : null,
   );
   const savedModes = useRef<Partial<Record<'rsvp' | 'paid', readonly EventEditorTicketTier[]>>>({});
+  const [editingTier, setEditingTier] = useState<EventEditorTicketTier | null>(null);
   const newTier = (mode: 'rsvp' | 'paid'): EventEditorTicketTier => ({
     id: `tier-${crypto.randomUUID()}`,
     name: mode === 'rsvp' ? 'Free RSVP' : 'General Entry',
@@ -816,7 +881,15 @@ export function TicketTierEditor({
     if (ticketMode === mode) return;
     if (ticketMode) savedModes.current[ticketMode] = tiers;
     setTicketMode(mode);
-    onChange(savedModes.current[mode] ?? [newTier(mode)]);
+    const saved = savedModes.current[mode];
+    if (mode === 'rsvp' || saved?.length) {
+      onChange(saved ?? [newTier(mode)]);
+      return;
+    }
+    // A paid tier needs a price, so open the first one in the editor instead of
+    // listing an unpriced placeholder that "+ Add ticket tier" would duplicate.
+    onChange([]);
+    setEditingTier(newTier(mode));
   };
   const modeChoice = (
     <fieldset className={styles['ticketModeChoice']}>
@@ -849,7 +922,6 @@ export function TicketTierEditor({
       </div>
     </fieldset>
   );
-  const [editingTier, setEditingTier] = useState<EventEditorTicketTier | null>(null);
   const [benefitInputs, setBenefitInputs] = useState<Record<string, string>>({});
   const purchasableUnits = (tier: EventEditorTicketTier) =>
     tier.admissionMode === 'per_person'

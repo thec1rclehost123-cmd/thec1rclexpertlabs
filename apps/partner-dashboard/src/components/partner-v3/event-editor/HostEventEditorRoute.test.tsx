@@ -105,6 +105,29 @@ describe('HostEventEditorRoute', () => {
     expect(screen.queryByLabelText('Event name')).not.toBeInTheDocument();
   });
 
+  it('explains that a pending request is still waiting for Venue approval', async () => {
+    const request = mocks.requests[0];
+    if (!request) throw new Error('Expected an approved test request');
+    mocks.requests = [{ ...request, status: 'pending' }];
+
+    render(
+      <HostEventEditorRoute
+        organizationId="host-test-org"
+        data={createEmptyEventEditorData('host')}
+        acceptedRequestId="accepted-request-m3"
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Waiting for Venue approval' }),
+    ).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Back to slot requests' })).toHaveAttribute(
+      'href',
+      '/partner/host/slot-requests',
+    );
+    expect(screen.queryByLabelText('Event name')).not.toBeInTheDocument();
+  });
+
   it('loads a rejected proposal into the editor while keeping its rejection reason visible', async () => {
     const availability = mocks.availability as {
       venues: {

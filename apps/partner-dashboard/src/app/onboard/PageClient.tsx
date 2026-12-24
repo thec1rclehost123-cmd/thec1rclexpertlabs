@@ -91,6 +91,7 @@ import {
   type KycIdType,
 } from '@/lib/onboarding/validation';
 import { routeAfterAuth } from '@/lib/org/route-after-auth';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import type {
   OnboardingDocumentLabel,
@@ -2269,12 +2270,13 @@ function CityPicker({
   onChange: (value: string) => void;
 }) {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const listId = 'city-picker-listbox';
 
-  const matches: readonly CityEntry[] = open ? searchCities(query, 8) : [];
+  const matches: readonly CityEntry[] = open ? searchCities(debouncedQuery, 8) : [];
 
   // The listbox is absolutely positioned inside a `relative` wrapper, so any
   // click outside the wrapper dismisses it without a document listener.

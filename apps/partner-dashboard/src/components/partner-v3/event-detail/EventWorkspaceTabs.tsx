@@ -19,7 +19,12 @@ export function EventWorkspaceTabs({
   const pathname = usePathname();
   const matches = (href: string) =>
     pathname === href || (href !== baseHref && pathname.startsWith(`${href}/`));
-  const active = tabs.find((tab) => (tab.children ?? [tab]).some((item) => matches(item.href)));
+  // A tab's own href wins over another tab's child link: `/guests` is both the
+  // "Who's coming" primary href and the Sales › Crowd child, and the primary
+  // owner must be the one highlighted.
+  const active =
+    tabs.find((tab) => matches(tab.href)) ??
+    tabs.find((tab) => (tab.children ?? []).some((item) => matches(item.href)));
   return (
     <>
       {level !== 'secondary' ? (

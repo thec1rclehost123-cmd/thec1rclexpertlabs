@@ -30,11 +30,13 @@ import {
   listPromoterConnections,
   resolvePromoterConnection,
 } from '@/lib/partner/promoter-connection-repository';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import { useOverlayFocus } from '../useOverlayFocus';
 
 import styles from './VenuePartners.module.css';
 import { VenueSharePanel } from './VenueSharePanel';
+
 
 import type {
   DiscoverablePartner,
@@ -466,6 +468,7 @@ function DiscoverPartners({
   readonly live: LivePartnerships;
 }) {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [city, setCity] = useState('All cities');
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [selected, setSelected] = useState<DiscoverablePartner | null>(null);
@@ -484,7 +487,7 @@ function DiscoverPartners({
   );
 
   const filtered = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('en-IN');
+    const normalized = debouncedQuery.trim().toLocaleLowerCase('en-IN');
     return partners.filter((item) => {
       if (
         normalized &&
@@ -495,7 +498,7 @@ function DiscoverPartners({
       if (verifiedOnly && !item.verified) return false;
       return true;
     });
-  }, [partners, query, city, verifiedOnly]);
+  }, [partners, debouncedQuery, city, verifiedOnly]);
 
   if (discovered.mode === 'no-org') {
     return <p className={styles['muted']}>Sign in to discover new partners.</p>;
@@ -983,6 +986,7 @@ function ConnectedPartners({
   readonly live: LivePartnerships;
 }) {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [selected, setSelected] = useState<VenuePartner | null>(null);
   const [selectedTarget, setSelectedTarget] = useState<LiveTarget | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1032,11 +1036,11 @@ function ConnectedPartners({
       ? { organizationId: live.organizationId, target: selectedTarget }
       : null;
   const filtered = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('en-IN');
+    const normalized = debouncedQuery.trim().toLocaleLowerCase('en-IN');
     return normalized
       ? partners.filter((item) => item.name.toLocaleLowerCase('en-IN').includes(normalized))
       : partners;
-  }, [partners, query]);
+  }, [partners, debouncedQuery]);
 
   if (live.mode === 'no-org') {
     return <p className={styles['muted']}>Sign in to see its connected partners.</p>;

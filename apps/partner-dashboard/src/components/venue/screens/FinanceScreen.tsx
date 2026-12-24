@@ -17,27 +17,30 @@ import {
 
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import { venueFinanceModel } from '../venue-finance-model';
 
 import styles from './VenueFinance.module.css';
 
+
 export function FinanceScreen() {
   const auth = useDashboardAuth();
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const canView =
     auth.grantedPermissions.length === 0 ||
     auth.grantedPermissions.includes('*') ||
     auth.hasPermission('VIEW_FINANCIALS');
   const canRequestPayout = auth.canDo('canManageFinance');
   const payouts = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('en-IN');
+    const normalized = debouncedQuery.trim().toLocaleLowerCase('en-IN');
     return normalized
       ? venueFinanceModel.payoutHistory.filter((item) =>
           item.events.toLocaleLowerCase('en-IN').includes(normalized),
         )
       : venueFinanceModel.payoutHistory;
-  }, [query]);
+  }, [debouncedQuery]);
 
   if (!canView) {
     return (

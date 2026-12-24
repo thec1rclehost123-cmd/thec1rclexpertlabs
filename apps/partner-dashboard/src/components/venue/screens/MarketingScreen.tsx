@@ -7,6 +7,7 @@ import { ExportIcon, SearchIcon } from '@c1rcle/icons';
 
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import {
   campaignResultLabel,
@@ -17,6 +18,7 @@ import {
 } from '../venue-marketing-model';
 
 import styles from './VenueMarketing.module.css';
+
 
 import type { MarketingChannel } from '../venue-marketing-model';
 
@@ -845,9 +847,10 @@ function CheckChecks() {
 
 function CampaignHistory() {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [channel, setChannel] = useState('All channels');
   const filtered = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('en-IN');
+    const normalized = debouncedQuery.trim().toLocaleLowerCase('en-IN');
     return venueCampaigns.filter(
       (campaign) =>
         (!normalized ||
@@ -856,7 +859,7 @@ function CampaignHistory() {
             .includes(normalized)) &&
         (channel === 'All channels' || campaign.channel === channel),
     );
-  }, [channel, query]);
+  }, [channel, debouncedQuery]);
   return (
     <section className={styles['history']}>
       <div className={styles['historyActions']}>
