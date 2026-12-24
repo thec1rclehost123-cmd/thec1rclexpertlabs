@@ -1,4 +1,5 @@
 import {
+  ConflictError,
   VenueNotFoundError,
   SlotRequestNotFoundError,
   NotFoundError,
@@ -11,7 +12,9 @@ import {
   createTicketTier,
   createPromoCode,
   createPromoterAssignment,
+  repeatedTierName,
 } from '../../domain/models/event-catalog.js';
+import { eventEffectiveEndIso } from '../../domain/models/event-policy.js';
 import { createEvent, isPublicStatus, postponeEvent } from '../../domain/models/event.js';
 import { createSupportTicket, linkTicket } from '../../domain/models/support-ticket.js';
 import {
@@ -324,7 +327,7 @@ export class VenueCalendarService {
           event.status !== 'archived' &&
           doSlotRangesOverlap(
             event.startAt,
-            event.endAt ?? event.startAt,
+            eventEffectiveEndIso(event),
             slot.startTime,
             slot.endTime,
           ),
@@ -397,15 +400,14 @@ export class VenueCalendarService {
         (event) =>
           event.status !== 'cancelled' &&
           event.status !== 'archived' &&
-          event.endAt &&
-          doSlotRangesOverlap(event.startAt, event.endAt, from, to),
+          doSlotRangesOverlap(event.startAt, eventEffectiveEndIso(event), from, to),
       )
       .map((event) => ({
         id: `event-${event.id}`,
         venueId,
         label: 'Unavailable',
         startTime: event.startAt,
-        endTime: event.endAt ?? event.startAt,
+        endTime: eventEffectiveEndIso(event),
         recurring: false,
         status: 'booked',
         capacityFor: null,
@@ -480,6 +482,12 @@ async function fetchVenueReadableByOwnerOrPartner(
   return venue;
 }
 
+function repeatedDraftTierName(draft: NonNullable<SlotRequest['eventDraft']>): string | null {
+  return repeatedTierName(
+    draft.tiers.map(({ command }) => (typeof command.name === 'string' ? command.name : '')),
+  );
+}
+
 export class VenueSlotRequestService {
   constructor(private deps: ServiceDeps) {}
 
@@ -509,6 +517,12 @@ export class VenueSlotRequestService {
     }
     let eventDraft = command.eventDraft;
     if (eventDraft) {
+      const repeated = repeatedDraftTierName(eventDraft);
+      if (repeated !== null) {
+        throw new InvalidOperationError(
+          `This request has more than one ticket tier named '${repeated}'.`,
+        );
+      }
       const catalog = new EventCatalogService(this.deps);
       const proposedPromoters = eventDraft.promoters;
       if (!Array.isArray(proposedPromoters)) {
@@ -638,7 +652,7 @@ export class VenueSlotRequestService {
           event.status !== 'archived' &&
           doSlotRangesOverlap(
             event.startAt,
-            event.endAt ?? event.startAt,
+            eventEffectiveEndIso(event),
             requestedStartAt,
             requestedEndAt,
           ),
@@ -658,7 +672,7 @@ export class VenueSlotRequestService {
           event.id !== linkedEvent?.id &&
           doSlotRangesOverlap(
             event.startAt,
-            event.endAt ?? event.startAt,
+            eventEffectiveEndIso(event),
             requestedStartAt,
             requestedEndAt,
           ),
@@ -813,6 +827,15 @@ export class VenueSlotRequestService {
       throw new InvalidOperationError('Only a pending slot request can be accepted');
     }
     const newlyAccepted = request.status === 'pending';
+    // Requests sent before tier names had to be unique can still repeat one.
+    // Already accepted requests are left alone so their event can be recovered.
+    const repeated =
+      newlyAccepted && request.eventDraft ? repeatedDraftTierName(request.eventDraft) : null;
+    if (repeated !== null) {
+      throw new ConflictError(
+        `This request has more than one ticket tier named '${repeated}'. Ask the Host to send a new request with different names.`,
+      );
+    }
     if (request.eventDraft) await this.validateDraftPromoters(actor, request);
     const updated = newlyAccepted
       ? transitionSlotRequest(request, 'accepted', this.deps.config.clock.now())

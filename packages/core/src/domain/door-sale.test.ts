@@ -31,6 +31,13 @@ function input(overrides: Partial<DoorSaleCreateInput> = {}): DoorSaleCreateInpu
 }
 
 describe('createDoorSale', () => {
+  it('keeps its id within the 64-character wire limit for an approved venue', () => {
+    const venueId = 'onboarding_venue_5e042d09-1e77-4993-bcd7-63b66085d360';
+    const sale = createDoorSale(input({ venueId }));
+    expect(sale.id).toMatch(/^DS-[A-Za-z0-9-]+$/);
+    expect(sale.id.length).toBeLessThanOrEqual(64);
+  });
+
   it('defaults to an active, fully-collected sale with no void/refund state', () => {
     const sale = createDoorSale(input());
     expect(sale.status).toBe('active');
@@ -54,14 +61,10 @@ describe('createDoorSale', () => {
     expect(sale.idempotencyKey).toBe('idem-1');
   });
 
-  it('scopes the id to the venue when one is given', () => {
+  it('keeps the venue on the sale itself, not inside the id', () => {
     const sale = createDoorSale(input({ venueId: 'ven_42' }));
-    expect(sale.id).toMatch(/^DS-ven_42-/);
-  });
-
-  it('falls back to "unknown" in the id when venueId is null', () => {
-    const sale = createDoorSale(input({ venueId: null }));
-    expect(sale.id).toMatch(/^DS-unknown-/);
-    expect(sale.venueId).toBeNull();
+    expect(sale.venueId).toBe('ven_42');
+    expect(sale.id).not.toContain('ven_42');
+    expect(createDoorSale(input({ venueId: null })).venueId).toBeNull();
   });
 });

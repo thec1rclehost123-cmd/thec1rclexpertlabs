@@ -469,10 +469,12 @@ describe('creating referral links', () => {
     const { org, eventId } = await seed(server);
     const event = await services.repos().events.getById(eventId);
     if (!event) throw new Error('Expected seeded event');
+    // Relative to now: checkout closes online sales once the event has ended.
+    const startsAt = Date.now() + 30 * 86_400_000;
     await services.repos().events.save({
       ...event,
-      startAt: '2026-12-01T18:00:00.000Z',
-      endAt: '2026-12-01T22:00:00.000Z',
+      startAt: new Date(startsAt).toISOString(),
+      endAt: new Date(startsAt + 4 * 3_600_000).toISOString(),
       version: event.version + 1,
       updatedAt: '2026-11-05T12:00:00.000Z',
     });

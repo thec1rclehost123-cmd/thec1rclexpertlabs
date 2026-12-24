@@ -1016,6 +1016,77 @@ describe('V2 partners venues slice — slot requests', () => {
     await server.close();
   });
 
+  const draftWithTiers = (venueId: string, names: string[]) => ({
+    event: {
+      venueId,
+      title: 'Tier names',
+      startAt: '2030-11-04T12:30:00.000Z',
+      endAt: '2030-11-04T16:30:00.000Z',
+      summary: 'A concise guest-facing summary.',
+      description: 'A complete guest-facing description.',
+    },
+    tiers: names.map((name, index) => ({
+      localId: `tier-names-${String(venueSeq)}-${String(index)}`,
+      command: { name, priceInPaise: 50_000, quantity: 50 },
+    })),
+    promotions: [],
+    promoters: [],
+  });
+
+  it('rejects a slot request whose draft repeats a ticket tier name', async () => {
+    const server = await buildSlotRequestServer();
+    const fixture = await createHostSlotRequestFixture(server);
+    const response = await server.inject({
+      method: 'POST',
+      url: `/venues/${fixture.venueId}/slot-requests`,
+      headers: {
+        'x-organization-id': fixture.hostOrganizationId,
+        'idempotency-key': nextVenueKey(),
+      },
+      payload: {
+        slotId: fixture.slot.id,
+        eventDraft: draftWithTiers(fixture.venueId, ['General Entry', 'VIP', ' general  entry ']),
+      },
+    });
+    expect(response.statusCode).toBe(422);
+    expect(response.json().fieldErrors).toEqual({
+      'eventDraft.tiers.2.command.name': ['Ticket tier name must be unique.'],
+    });
+    await server.close();
+  });
+
+  it('still lists an older request with repeated tier names, but does not accept it', async () => {
+    const server = await buildSlotRequestServer();
+    const fixture = await createHostSlotRequestFixture(server, false, (venueId) =>
+      draftWithTiers(venueId, ['General Entry', 'VIP']),
+    );
+    const requests = services.repos().slotRequests;
+    const stored = await requests.getById(fixture.request.id);
+    if (!stored?.eventDraft) throw new Error('Expected the stored draft');
+    const [first, second] = stored.eventDraft.tiers;
+    if (!first || !second) throw new Error('Expected two tiers');
+    second.command = { ...second.command, name: 'general entry' };
+    await requests.save({ ...stored, version: stored.version + 1 });
+
+    const listed = await server.inject({
+      method: 'GET',
+      url: `/venues/${fixture.venueId}/slot-requests?limit=10`,
+      headers: READ_HEADERS,
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json().items).toHaveLength(1);
+
+    const accepted = await server.inject({
+      method: 'POST',
+      url: `/venues/slot-requests/${fixture.request.id}/accept`,
+      headers: { ...READ_HEADERS, 'idempotency-key': nextVenueKey() },
+    });
+    expect(accepted.statusCode, accepted.body).toBe(409);
+    expect(accepted.json().message).toContain("more than one ticket tier named 'General Entry'");
+    expect((await requests.getById(fixture.request.id))?.status).toBe('pending');
+    await server.close();
+  });
+
   it('rejects an ineligible Promoter when the Host submits a Venue request', async () => {
     const server = await buildSlotRequestServer();
     const fixture = await createHostSlotRequestFixture(server);

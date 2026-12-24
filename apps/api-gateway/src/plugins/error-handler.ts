@@ -73,6 +73,10 @@ export function errorHandler(
       code: mapped.code,
       message: error.message,
       requestId,
+      ...((error instanceof InvalidOperationError || error instanceof ConflictError) &&
+      error.fieldErrors
+        ? { fieldErrors: error.fieldErrors }
+        : {}),
     });
     // 5xx must never leak the internal message to clients.
     if (mapped.status >= 500) {

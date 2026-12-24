@@ -1,4 +1,4 @@
-import { InvalidOperationError } from '../errors.js';
+import { ConflictError, InvalidOperationError } from '../errors.js';
 import { newVersionedEntity, bumpVersion } from '../identity.js';
 
 import type { EntityId, VersionedEntity } from '../identity.js';
@@ -231,6 +231,47 @@ export interface CreateTicketTierInput {
   tableConfig?: TicketTier['tableConfig'];
   commissionEligible?: boolean;
   now?: Date;
+}
+
+/**
+ * How tier names are compared within an event: ignoring case and extra spaces.
+ * `createSlotRequestSchema` in `@c1rcle/contracts` applies the same rule.
+ */
+export function ticketTierNameKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * Tier names are unique within an event, whatever their price, quantity,
+ * audience or status. Run this inside the transaction that saves `tier`: a check
+ * made earlier lets two simultaneous creates through.
+ */
+export function assertTierNameAvailable(
+  tier: Pick<TicketTier, 'id' | 'name'>,
+  eventTiers: readonly Pick<TicketTier, 'id' | 'name'>[],
+): void {
+  const key = ticketTierNameKey(tier.name);
+  const taken = eventTiers.find(
+    (other) => other.id !== tier.id && ticketTierNameKey(other.name) === key,
+  );
+  if (taken) {
+    throw new ConflictError(
+      `A ticket tier named '${taken.name.trim()}' already exists for this event.`,
+      { name: ['Ticket tier name must be unique.'] },
+    );
+  }
+}
+
+/** The first name that repeats an earlier one, as first written; null when all differ. */
+export function repeatedTierName(names: readonly string[]): string | null {
+  const seen = new Map<string, string>();
+  for (const name of names) {
+    const key = ticketTierNameKey(name);
+    const first = seen.get(key);
+    if (first !== undefined) return first.trim();
+    seen.set(key, name);
+  }
+  return null;
 }
 
 export function createTicketTier(input: CreateTicketTierInput): TicketTier {

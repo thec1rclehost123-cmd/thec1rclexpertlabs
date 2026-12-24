@@ -131,6 +131,14 @@ describe('API reference (/docs)', () => {
     await app.close();
   });
 
+  it('sends the bare server address to the reference', async () => {
+    const app = await buildApp({ config: testConfig() });
+    const root = await app.inject('/');
+    expect(root.statusCode).toBe(302);
+    expect(root.headers.location).toBe('/docs');
+    await app.close();
+  });
+
   it('rejects unknown categories and is off in production unless enabled', async () => {
     const app = await buildApp({ config: testConfig() });
     expect((await app.inject('/docs/nope')).statusCode).toBe(404);
@@ -139,6 +147,7 @@ describe('API reference (/docs)', () => {
 
     const disabled = await buildApp({ config: testConfig({ API_DOCS_ENABLED: 'false' }) });
     expect((await disabled.inject('/docs')).statusCode).toBe(404);
+    expect((await disabled.inject('/')).statusCode).toBe(404);
     await disabled.close();
   });
 });

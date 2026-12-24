@@ -3,12 +3,14 @@ import {
   SlotRequestNotFoundError,
   VersionConflictError,
 } from '../../domain/errors.js';
+import { eventEffectiveEndAt } from '../../domain/models/event-policy.js';
 import { setVenueSlotRequestState } from '../../domain/models/venue.js';
 
 import { compareAndSet } from './compare-and-set.js';
 import { paginateQuery } from './pagination.js';
 
 import type { EntityId } from '../../domain/identity.js';
+import type { Event } from '../../domain/models/event.js';
 import type { SlotRequest, VenueSlot } from '../../domain/models/venue.js';
 import type {
   AcceptedEventBundle,
@@ -88,7 +90,7 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
               event.status !== 'cancelled' &&
               event.status !== 'archived' &&
               Date.parse(event.startAt as string) < Date.parse(slot.endTime) &&
-              Date.parse((event.endAt ?? event.startAt) as string) > Date.parse(slot.startTime)
+              eventEffectiveEndAt(eventTimes(event)) > Date.parse(slot.startTime)
             );
           })
         )
@@ -256,7 +258,7 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
             existing.status !== 'cancelled' &&
             existing.status !== 'archived' &&
             Date.parse(existing.startAt as string) < end &&
-            Date.parse((existing.endAt ?? existing.startAt) as string) > start
+            eventEffectiveEndAt(eventTimes(existing)) > start
           );
         })
       )
@@ -420,4 +422,8 @@ function toSlotRequest(data: DocumentData): SlotRequest {
     createdAt: data.createdAt as string,
     updatedAt: data.updatedAt as string,
   };
+}
+
+function eventTimes(data: DocumentData): Pick<Event, 'startAt' | 'endAt'> {
+  return { startAt: data.startAt as string, endAt: (data.endAt as string | null) ?? null };
 }

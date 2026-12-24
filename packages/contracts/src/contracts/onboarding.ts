@@ -92,6 +92,38 @@ export const onboardingProfileSchema = z
   .strict();
 export type OnboardingProfileDto = z.infer<typeof onboardingProfileSchema>;
 
+/** The Partner onboarding form has its own copy of these limits; keep the two in step. */
+const MIN_VENUE_CAPACITY = 1;
+const MAX_VENUE_CAPACITY = 100_000_000;
+
+/**
+ * Capacity as an applicant types it. The messages are shown to the applicant.
+ *
+ * The range checks run before `.int()` and abort: `.int()` also fails for whole
+ * numbers past `Number.MAX_SAFE_INTEGER`, which would tell someone who typed
+ * too many digits that their whole number is not a whole number.
+ */
+const venueCapacityInputSchema = z
+  .number({ error: 'Capacity must be a number, for example 500.' })
+  .max(MAX_VENUE_CAPACITY, {
+    error: `Capacity is too large. Enter a number up to ${MAX_VENUE_CAPACITY.toLocaleString('en-IN')}.`,
+    abort: true,
+  })
+  .min(MIN_VENUE_CAPACITY, {
+    error: `Capacity must be at least ${String(MIN_VENUE_CAPACITY)}.`,
+    abort: true,
+  })
+  .int({ error: 'Capacity must be a whole number, without decimals.' });
+
+/**
+ * The profile as a request body. Kept apart from `onboardingProfileSchema`,
+ * which also validates responses: a limit there would make an application saved
+ * before the limit existed unreadable.
+ */
+const onboardingProfileInputSchema = onboardingProfileSchema.extend({
+  capacity: venueCapacityInputSchema.nullable().optional(),
+});
+
 export const onboardingDocumentStatusSchema = z.enum(['pending', 'verified', 'rejected']);
 
 export const onboardingDocumentSchema = z.object({
@@ -162,7 +194,7 @@ export const startOnboardingSchema = z
   .object({
     requestedType: z.enum(['venue', 'host', 'promoter']),
     plan: onboardingPlanSchema,
-    profile: onboardingProfileSchema,
+    profile: onboardingProfileInputSchema,
   })
   .strict();
 export type StartOnboardingRequest = z.infer<typeof startOnboardingSchema>;
@@ -172,7 +204,7 @@ export type StartOnboardingRequest = z.infer<typeof startOnboardingSchema>;
  * still `.strict()`, so an unknown key is a 422 rather than something the
  * server silently ignores — the applicant should know their data was dropped.
  */
-export const saveOnboardingProgressSchema = onboardingProfileSchema.partial().strict();
+export const saveOnboardingProgressSchema = onboardingProfileInputSchema.partial().strict();
 export type SaveOnboardingProgressRequest = z.infer<typeof saveOnboardingProgressSchema>;
 
 export const addOnboardingDocumentSchema = z

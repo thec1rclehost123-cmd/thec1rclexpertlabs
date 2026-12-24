@@ -2,10 +2,20 @@
  * ─── Gateway entrypoint ───────────────────────────────────────────────────────
  * Reads env once (via config), builds the app, listens on :8080 (or PORT).
  */
+import { networkInterfaces } from 'node:os';
+
 import { createPlatformAdmin } from '@c1rcle/core/domain';
 
 import { buildApp } from './app.js';
-import { getGatewayConfig } from './config/index.js';
+import { apiDocsEnabled, getGatewayConfig } from './config/index.js';
+import {
+  createDevLogStream,
+  findPortOwner,
+  renderDevBanner,
+  renderDevStarting,
+  renderPortInUse,
+  usesDevConsole,
+} from './lib/dev-console.js';
 import { createGatewayRuntimeState } from './lib/runtime-state.js';
 import { createShutdownController } from './lib/shutdown.js';
 import { createV2Services } from './lib/v2-services.js';
@@ -38,7 +48,13 @@ async function seedDevAdmin(config: ReturnType<typeof getGatewayConfig>): Promis
 async function main(): Promise<void> {
   const config = getGatewayConfig();
   const runtimeState = createGatewayRuntimeState();
-  const app = await buildApp({ config, runtimeState });
+  const devConsole = usesDevConsole(config, process.stdout.isTTY);
+  if (devConsole) process.stdout.write(renderDevStarting());
+  const app = await buildApp({
+    config,
+    runtimeState,
+    ...(devConsole ? { logStream: createDevLogStream(process.stdout) } : {}),
+  });
   await seedDevAdmin(config);
 
   const shutdown = createShutdownController(app, runtimeState, app.log);
@@ -52,9 +68,23 @@ async function main(): Promise<void> {
 
   const address = await app.listen({ port: config.PORT, host: config.HOST });
   app.log.info({ address }, 'api-gateway listening');
+  if (devConsole) {
+    process.stdout.write(
+      renderDevBanner(config, networkInterfaces(), apiDocsEnabled(config), process.uptime()),
+    );
+  }
 }
 
 void main().catch((error: unknown) => {
-  console.error('Fatal startup error:', error);
   process.exitCode = 1;
+  const { code, port } = error as { code?: string; port?: number };
+  if (
+    code === 'EADDRINUSE' &&
+    port !== undefined &&
+    usesDevConsole(getGatewayConfig(), process.stdout.isTTY)
+  ) {
+    process.stderr.write(renderPortInUse(port, findPortOwner(port)));
+    return;
+  }
+  console.error('Fatal startup error:', error);
 });

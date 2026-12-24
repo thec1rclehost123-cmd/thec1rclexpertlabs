@@ -19,7 +19,9 @@ import {
   restoreEntitlementAfterUpgradeRefund,
   supersedeEntitlementForUpgrade,
 } from '../../domain/models/entitlement.js';
+import { assertTierNameAvailable } from '../../domain/models/event-catalog.js';
 import {
+  eventEffectiveEndAt,
   eventAdmissionUnavailableReason,
   eventTransferUnavailableReason,
 } from '../../domain/models/event-policy.js';
@@ -179,6 +181,13 @@ export class MemoryEventRepository implements EventRepository {
       .filter((e) => e.isPublic && e.startAt >= startAtOrAfter)
       .sort((a, b) => a.startAt.localeCompare(b.startAt));
     return all.slice(0, limit);
+  }
+
+  async listStartedPublic(from: string, before: string, limit: number): Promise<Event[]> {
+    return [...this.events.values()]
+      .filter((e) => e.isPublic && e.startAt >= from && e.startAt < before)
+      .sort((a, b) => a.startAt.localeCompare(b.startAt))
+      .slice(0, limit);
   }
 
   async save(event: Event, _tx?: TxContext | null, _outboxEvent?: DomainEvent): Promise<void> {
@@ -491,7 +500,7 @@ export class MemorySlotRequestRepository implements SlotRequestRepository {
           existing.status !== 'cancelled' &&
           existing.status !== 'archived' &&
           Date.parse(existing.startAt) < end &&
-          Date.parse(existing.endAt ?? existing.startAt) > start,
+          eventEffectiveEndAt(existing) > start,
       )
     )
       throw new InvalidOperationError('The accepted Venue slot conflicts with another event');
@@ -676,6 +685,15 @@ export class MemoryEventCatalogRepository implements EventCatalogRepository {
       [...this.tiers.values()].find((t) => t.eventId === eventId && t.entryType === 'dinein') ??
       null
     );
+  }
+
+  async createTier(tier: TicketTier): Promise<void> {
+    // No await between the check and the write, so nothing can slip in between.
+    assertTierNameAvailable(
+      tier,
+      [...this.tiers.values()].filter((other) => other.eventId === tier.eventId),
+    );
+    casSet(this.tiers, tier);
   }
 
   async saveTier(tier: TicketTier, _tx?: TxContext | null): Promise<void> {

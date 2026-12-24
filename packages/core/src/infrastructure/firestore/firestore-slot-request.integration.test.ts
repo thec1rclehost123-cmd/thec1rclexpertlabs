@@ -12,6 +12,7 @@ import {
   transitionSlotRequest,
 } from '../../domain/models/venue.js';
 
+import { FirestoreEventRepository } from './firestore-event-repository.js';
 import { FirestoreSlotRequestRepository } from './firestore-slot-request-repository.js';
 
 const EMULATOR = process.env.FIRESTORE_EMULATOR_HOST;
@@ -94,6 +95,37 @@ describe.runIf(EMULATOR)('Implicit Venue booking transactions (emulator)', () =>
     const next = booking(venueId, '2099-11-16T18:30:00Z', '2099-11-16T20:30:00Z');
     await repository.createForOpenSlot(first.request, first.slot);
     await expect(repository.createForOpenSlot(next.request, next.slot)).resolves.toBeUndefined();
+  }, 45_000);
+
+  it('blocks 6 hours for an event without an end time, and lists it as started', async () => {
+    const venueId = randomUUID();
+    const event = {
+      ...createEvent({
+        id: randomUUID(),
+        organizationId: randomUUID(),
+        venueId,
+        title: 'No end time',
+        startAt: '2099-11-16T15:30:00.000Z', // 9 PM IST, so it runs to 3 AM
+      }),
+      status: 'published' as const,
+      isPublic: true,
+    };
+    documents.push(['v2_events', event.id]);
+    const events = new FirestoreEventRepository(db);
+    await events.save(event);
+
+    const repository = new FirestoreSlotRequestRepository(db);
+    const clash = booking(venueId, '2099-11-16T21:00:00Z', '2099-11-16T23:00:00Z');
+    await expect(repository.createForOpenSlot(clash.request, clash.slot)).rejects.toThrow(
+      'The selected time overlaps a Venue event',
+    );
+    const after = booking(venueId, '2099-11-16T21:30:00Z', '2099-11-16T23:00:00Z');
+    await expect(repository.createForOpenSlot(after.request, after.slot)).resolves.toBeUndefined();
+
+    const started = async (before: string) =>
+      (await events.listStartedPublic('2099-11-15T00:00:00.000Z', before, 10)).map(({ id }) => id);
+    expect(await started('2099-11-16T19:00:00.000Z')).toContain(event.id);
+    expect(await started(event.startAt)).not.toContain(event.id);
   }, 45_000);
 
   it('rolls back injected mid-transaction failure and replay converges atomically', async () => {

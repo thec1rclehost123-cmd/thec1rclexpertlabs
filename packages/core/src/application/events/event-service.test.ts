@@ -574,7 +574,7 @@ describe('Host event rescheduling', () => {
       instance.update(hostActor, {
         eventId: hostEvent.id,
         expectedVersion: null,
-        changes: { startAt: '2026-11-29T02:00:00.000Z' },
+        changes: { startAt: '2026-11-29T02:00:00.000Z', endAt: '2026-11-29T05:00:00.000Z' },
       }),
     ).rejects.toThrow('Host event timing must remain within its Venue-approved slot');
     expect(save).not.toHaveBeenCalled();

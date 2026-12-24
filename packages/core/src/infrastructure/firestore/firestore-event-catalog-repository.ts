@@ -1,4 +1,5 @@
 import { InvalidOperationError, VersionConflictError } from '../../domain/errors.js';
+import { assertTierNameAvailable } from '../../domain/models/event-catalog.js';
 import { committedTierQuantity } from '../../domain/models/tier-inventory.js';
 
 import { compareAndSet } from './compare-and-set.js';
@@ -55,6 +56,18 @@ function toAssignment(data: DocumentData): PromoterAssignment {
   };
 }
 
+/** Free RSVP tiers are stored without any price fields. */
+function toTierDoc(tier: TicketTier): DocumentData {
+  const data = { ...tier } as Record<string, unknown>;
+  if (tier.accessType === 'RSVP') {
+    delete data.priceInPaise;
+    delete data.pricingPhases;
+    delete data.doorPriceInPaise;
+    delete data.commissionEligible;
+  }
+  return data;
+}
+
 /** Firestore adapter for `EventCatalogRepository` (B12) — tiers/promos/tables/promoter-assignments. */
 export class FirestoreEventCatalogRepository implements EventCatalogRepository {
   constructor(private readonly db: Firestore) {}
@@ -109,24 +122,33 @@ export class FirestoreEventCatalogRepository implements EventCatalogRepository {
     if (!doc) return null;
     return doc.exists ? fromTierDoc(doc.data()) : null;
   }
+  async createTier(tier: TicketTier): Promise<void> {
+    const ref = this.db.collection(TIERS).doc(tier.id);
+    const sequenceRef = this.db.collection('v2_hold_sequences').doc(tier.eventId);
+    await this.db.runTransaction(async (tx) => {
+      const [eventTiers, sequenceSnap] = await Promise.all([
+        tx.get(this.db.collection(TIERS).where('eventId', '==', tier.eventId)),
+        tx.get(sequenceRef),
+      ]);
+      assertTierNameAvailable(
+        tier,
+        eventTiers.docs.map((doc) => fromTierDoc(doc.data())),
+      );
+      // Every create for this event writes the same document (as updateTier
+      // does), so simultaneous creates run one after the other and the second
+      // one sees the first one's name.
+      tx.set(sequenceRef, {
+        ...sequenceSnap.data(),
+        eventId: tier.eventId,
+        last: Number(sequenceSnap.data()?.last ?? 0),
+      });
+      tx.set(ref, toTierDoc(tier));
+    });
+  }
   async saveTier(tier: TicketTier, _tx?: TxContext | null): Promise<void> {
-    const data = { ...tier } as Record<string, unknown>;
-    if (tier.accessType === 'RSVP') {
-      delete data.priceInPaise;
-      delete data.pricingPhases;
-      delete data.doorPriceInPaise;
-      delete data.commissionEligible;
-    }
-    await this.db.collection(TIERS).doc(tier.id).set(data);
+    await this.db.collection(TIERS).doc(tier.id).set(toTierDoc(tier));
   }
   async updateTier(tier: TicketTier, options?: { now: Date }): Promise<void> {
-    const data = { ...tier } as Record<string, unknown>;
-    if (tier.accessType === 'RSVP') {
-      delete data.priceInPaise;
-      delete data.pricingPhases;
-      delete data.doorPriceInPaise;
-      delete data.commissionEligible;
-    }
     const ref = this.db.collection(TIERS).doc(tier.id);
     const sequenceRef = this.db.collection('v2_hold_sequences').doc(tier.eventId);
     await this.db.runTransaction(async (tx) => {
@@ -169,7 +191,7 @@ export class FirestoreEventCatalogRepository implements EventCatalogRepository {
         eventId: tier.eventId,
         last: Number(sequenceSnap.data()?.last ?? 0),
       });
-      tx.set(ref, data);
+      tx.set(ref, toTierDoc(tier));
     });
   }
 

@@ -393,6 +393,8 @@ export interface EventRepository {
   listPublic(query: PaginationQuery, includeHistorical?: boolean): Promise<Page<Event>>;
   /** Upcoming public events, ordered by start time and bounded at the query. */
   listUpcomingPublic(startAtOrAfter: string, limit: number): Promise<Event[]>;
+  /** Public events that started in `[from, before)`; the caller decides which are still on. */
+  listStartedPublic(from: string, before: string, limit: number): Promise<Event[]>;
   save(event: Event, tx?: TxContext | null, outboxEvent?: DomainEvent): Promise<void>;
   delete(eventId: EntityId, tx?: TxContext | null): Promise<void>;
 }
@@ -415,8 +417,11 @@ export interface EventCatalogRepository {
   listTiers(eventId: EntityId): Promise<TicketTier[]>;
   findWalkInTier(eventId: EntityId): Promise<TicketTier | null>;
   findDineInTier(eventId: EntityId): Promise<TicketTier | null>;
+  /** Adds a tier, rejecting a name the event already has. Check and write are one atomic step. */
+  createTier(tier: TicketTier): Promise<void>;
+  /** Unchecked write for fixtures and migrations; new tiers go through createTier. */
   saveTier(tier: TicketTier, tx?: TxContext | null): Promise<void>;
-  /** Compare-and-set update; creation remains on saveTier. */
+  /** Compare-and-set update of an existing tier. */
   updateTier(tier: TicketTier, options?: { now: Date }): Promise<void>;
   // Promo codes
   getPromoById(promoId: EntityId): Promise<PromoCode | null>;

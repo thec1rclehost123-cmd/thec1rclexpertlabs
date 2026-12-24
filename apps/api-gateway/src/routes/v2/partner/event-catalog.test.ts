@@ -86,6 +86,100 @@ async function seed(server: Server): Promise<{ org: string; eventId: string }> {
   return { org, eventId };
 }
 
+describe('unique ticket tier names within an event', () => {
+  const addTier = (
+    server: Server,
+    { org, eventId }: { org: string; eventId: string },
+    name: string,
+    options: { price?: number; headers?: Record<string, string> } = {},
+  ) =>
+    server.inject({
+      method: 'POST',
+      url: `/events/${eventId}/ticket-tiers`,
+      headers: options.headers ?? write(org),
+      payload: { name, priceInPaise: options.price ?? 50_000, quantity: 50 },
+    });
+  const tierNames = async (eventId: string) =>
+    (await services.repos().catalog.listTiers(eventId)).map((tier) => tier.name);
+
+  it('rejects the same name again, ignoring case, spacing and price', async () => {
+    const server = await buildServer();
+    const event = await seed(server);
+    expect((await addTier(server, event, 'General Entry')).statusCode).toBe(201);
+    for (const name of ['General Entry', 'general entry', ' General  Entry ', 'GENERAL\tENTRY']) {
+      const response = await addTier(server, event, name, { price: 99_900 });
+      expect(response.statusCode, name).toBe(409);
+      expect(response.json()).toMatchObject({
+        code: 'conflict',
+        message: "A ticket tier named 'General Entry' already exists for this event.",
+        fieldErrors: { name: ['Ticket tier name must be unique.'] },
+      });
+    }
+    expect(await tierNames(event.eventId)).toEqual(['General Entry']);
+    await server.close();
+  });
+
+  it('accepts other names, and the same name on another event', async () => {
+    const server = await buildServer();
+    const first = await seed(server);
+    const second = await seed(server);
+    for (const name of ['General Entry', 'VIP', 'Early Bird Stag', 'Stag']) {
+      expect((await addTier(server, first, name)).statusCode, name).toBe(201);
+    }
+    expect((await addTier(server, second, 'General Entry')).statusCode).toBe(201);
+    await server.close();
+  });
+
+  it('counts paused and sold-out tiers', async () => {
+    const server = await buildServer();
+    const event = await seed(server);
+    const tier = (await addTier(server, event, 'VIP')).json();
+    const catalog = services.repos().catalog;
+    const stored = await catalog.getTierById(tier.id);
+    if (!stored) throw new Error('Expected the stored tier');
+    await catalog.saveTier({ ...stored, status: 'paused', quantity: 0, version: 2 });
+    expect((await addTier(server, event, 'vip')).statusCode).toBe(409);
+    await server.close();
+  });
+
+  it('keeps one tier when two identical creates arrive together', async () => {
+    const server = await buildServer();
+    const event = await seed(server);
+    const responses = await Promise.all([
+      addTier(server, event, 'Couple'),
+      addTier(server, event, 'couple'),
+    ]);
+    expect(responses.map((response) => response.statusCode).sort()).toEqual([201, 409]);
+    expect(await tierNames(event.eventId)).toHaveLength(1);
+    await server.close();
+  });
+
+  it('needs a new Idempotency-Key after a duplicate-name error', async () => {
+    const server = await buildServer();
+    const event = await seed(server);
+    await addTier(server, event, 'VIP');
+    const headers = write(event.org);
+    expect((await addTier(server, event, 'VIP', { headers })).statusCode).toBe(409);
+    const reused = await addTier(server, event, 'VIP Gold', { headers });
+    expect(reused.statusCode).toBe(409);
+    expect(reused.json()).not.toHaveProperty('fieldErrors');
+    expect((await addTier(server, event, 'VIP Gold')).statusCode).toBe(201);
+    await server.close();
+  });
+
+  it('replays the original tier for a retry with the same Idempotency-Key', async () => {
+    const server = await buildServer();
+    const event = await seed(server);
+    const headers = write(event.org);
+    const first = await addTier(server, event, 'Free Female', { headers });
+    const retry = await addTier(server, event, 'Free Female', { headers });
+    expect(retry.statusCode).toBe(201);
+    expect(retry.json()).toEqual(first.json());
+    expect(await tierNames(event.eventId)).toHaveLength(1);
+    await server.close();
+  });
+});
+
 async function seedApprovedPromoter(
   targetId: string,
   promoterId: string,

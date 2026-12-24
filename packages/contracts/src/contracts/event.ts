@@ -349,6 +349,14 @@ export const createEventSchema = createEventBaseSchema.superRefine((event, ctx) 
       message: 'External locations cannot use Venue slot requests.',
     });
   }
+  // Order only, never length: overnight and multi-day events are valid.
+  if (event.endAt && Date.parse(event.endAt) <= Date.parse(event.startAt)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['endAt'],
+      message: 'End time must be after the start time.',
+    });
+  }
 });
 export type CreateEventInput = z.infer<typeof createEventSchema>;
 

@@ -1,4 +1,5 @@
 import { opaqueIdSchema, partnerPublicProfileDtoSchema } from '@c1rcle/contracts/client';
+import { hasEventEnded } from '@c1rcle/core/domain';
 import { z } from 'zod';
 
 import type { Event } from '@c1rcle/core/domain';
@@ -157,7 +158,7 @@ export default async function partnerProfileRoutes(fastify: FastifyInstance) {
       const upcoming = profile.events
         .filter(
           (event) =>
-            event.startAt >= new Date().toISOString() &&
+            !hasEventEnded(event, new Date()) &&
             event.status !== 'cancelled' &&
             event.status !== 'archived' &&
             event.isPublic &&

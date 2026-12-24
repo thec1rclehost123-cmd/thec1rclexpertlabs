@@ -10,6 +10,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "pnpm --filter @c1rcle/contracts build && pnpm --filter api-gateway dev",
+    "dev:local": "node scripts/dev-local.mjs",
     "dev:staging": "pnpm --filter @c1rcle/contracts build && pnpm --filter api-gateway dev:staging",
     "start": "pnpm --filter @c1rcle/contracts build && pnpm --filter api-gateway start",
     "start:staging": "pnpm --filter @c1rcle/contracts build && pnpm --filter api-gateway start:staging",

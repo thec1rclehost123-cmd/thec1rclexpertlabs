@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { FinancialPostingService } from '@c1rcle/core/application';
 import {
   applyProviderPaymentEvent,
@@ -96,6 +98,16 @@ async function seedOrganization(_server: Server): Promise<string> {
   const created = await seedApprovedPartnerOrganization({
     name: 'Finance Test Org',
     slug: `finance-org-${++keySeq}`,
+  });
+  return created.id;
+}
+
+/** Same id shape admin approval gives a partner: `onboarding_<uuid>`, 47 characters. */
+async function seedOnboardedOrganization(): Promise<string> {
+  const created = await seedApprovedPartnerOrganization({
+    id: `onboarding_${randomUUID()}`,
+    name: 'Onboarded Venue',
+    slug: `onboarded-venue-${++keySeq}`,
   });
   return created.id;
 }
@@ -578,6 +590,30 @@ describe('bank account read + lifecycle', () => {
     expect(body.items[0].maskedAccountNumber).toBe('••7890');
   });
 
+  it('adds and lists bank accounts for a partner approved through onboarding', async () => {
+    const server = await buildServer();
+    const org = await seedOnboardedOrganization();
+    const added = await server.inject({
+      method: 'POST',
+      url: `/organizations/${org}/bank-accounts`,
+      headers: write(org),
+      payload: {
+        bankName: 'HDFC Bank',
+        accountHolder: 'Onboarded Venue',
+        accountNumber: '00001234567890',
+        ifscCode: 'HDFC0001234',
+      },
+    });
+    expect(added.statusCode, added.body).toBe(201);
+    const list = await server.inject({
+      method: 'GET',
+      url: `/organizations/${org}/bank-accounts`,
+      headers: { 'x-organization-id': org },
+    });
+    expect(list.statusCode, list.body).toBe(200);
+    expect(list.json().items).toEqual([added.json()]);
+  });
+
   it('sets an account as default via the endpoint', async () => {
     const server = await buildServer();
     const org = await seedOrganization(server);
@@ -675,6 +711,18 @@ describe('bank account read + lifecycle', () => {
 });
 
 describe('disputes', () => {
+  it('raises a dispute for a partner approved through onboarding', async () => {
+    const server = await buildServer();
+    const org = await seedOnboardedOrganization();
+    const raised = await server.inject({
+      method: 'POST',
+      url: `/organizations/${org}/disputes`,
+      headers: write(org),
+      payload: { orderId: 'order_1', reason: 'Payout amount mismatch', amountPaise: 5_000 },
+    });
+    expect(raised.statusCode, raised.body).toBe(201);
+  });
+
   it('raises, reviews, and resolves a dispute', async () => {
     const server = await buildServer();
     const org = await seedOrganization(server);

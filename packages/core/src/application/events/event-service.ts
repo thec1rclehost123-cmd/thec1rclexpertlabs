@@ -5,7 +5,13 @@ import {
   InvalidOperationError,
 } from '../../domain/errors.js';
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
-import { isMaterialEventChange } from '../../domain/models/event-policy.js';
+import {
+  assertEventEndsAfterStart,
+  eventEffectiveEndAt,
+  eventEffectiveEndIso,
+  isEventInProgress,
+  isMaterialEventChange,
+} from '../../domain/models/event-policy.js';
 import {
   createEvent,
   transitionEvent,
@@ -213,6 +219,7 @@ export class EventService {
 
   async create(actor: ActorContext, command: CreateEventCommand): Promise<Event> {
     assertGuestReachablePosterUrl(command.imageUrl);
+    assertEventEndsAfterStart(command.startAt, command.endAt ?? null);
     const visibilityMode = command.visibilityMode ?? 'public';
     if (
       (visibilityMode === 'code' || visibilityMode === 'invited') &&
@@ -320,8 +327,7 @@ export class EventService {
         overlappingEvents.items.some(
           (event) =>
             event.status !== 'cancelled' &&
-            event.endAt &&
-            start < Date.parse(event.endAt) &&
+            start < eventEffectiveEndAt(event) &&
             end > Date.parse(event.startAt),
         )
       ) {
@@ -330,11 +336,11 @@ export class EventService {
     } else if (!isHost && command.slotRequestId) {
       throw new InvalidOperationError('Only a Host can create an event from a Host slot request');
     }
-    if (command.endAt && command.venueId) {
+    if (command.venueId) {
       const overlappingSlots = await this.deps.repositories.venueSlots.listOverlappingSlots(
         command.venueId,
         command.startAt,
-        command.endAt,
+        eventEffectiveEndIso({ startAt: command.startAt, endAt: command.endAt ?? null }),
       );
       const conflictingSlot = overlappingSlots.find(
         (slot) =>
@@ -674,7 +680,11 @@ export class EventService {
     const countable = readModel.items.filter((item) =>
       VENUE_COUNTABLE_EVENT_STATUSES.has(item.event.status),
     );
-    const tonight = countable.filter((item) => productDateKey(item.event.startAt) === today);
+    // An overnight event belongs to the day it starts, but stays "tonight" until it ends.
+    const inProgress = (event: Event) => isEventInProgress(event, now);
+    const tonight = countable.filter(
+      (item) => productDateKey(item.event.startAt) === today || inProgress(item.event),
+    );
     const upcoming = countable
       .filter(
         (item) =>
@@ -682,7 +692,9 @@ export class EventService {
           Date.parse(item.event.startAt) >= now.getTime(),
       )
       .sort((left, right) => left.event.startAt.localeCompare(right.event.startAt));
-    const operatingSoon = countable.filter((item) => productDateKey(item.event.startAt) >= today);
+    const operatingSoon = countable.filter(
+      (item) => productDateKey(item.event.startAt) >= today || inProgress(item.event),
+    );
     const physicalCapacity = operatingSoon.reduce(
       (sum, item) => sum + (item.venueCapacity ?? 0),
       0,
@@ -856,15 +868,9 @@ export class EventService {
     const nextEndAt = Object.hasOwn(command.changes, 'endAt')
       ? (command.changes.endAt ?? null)
       : event.endAt;
-    if (
-      !actor.capabilities.includes('host') &&
-      (command.changes.startAt !== undefined || Object.hasOwn(command.changes, 'endAt')) &&
-      (!Number.isFinite(Date.parse(nextStartAt)) ||
-        (nextEndAt !== null &&
-          (!Number.isFinite(Date.parse(nextEndAt)) ||
-            Date.parse(nextEndAt) <= Date.parse(nextStartAt))))
-    ) {
-      throw new InvalidOperationError('Event end must be after a valid event start');
+    // Checked against the merged values: moving only the start past a stored end is invalid too.
+    if (command.changes.startAt !== undefined || Object.hasOwn(command.changes, 'endAt')) {
+      assertEventEndsAfterStart(nextStartAt, nextEndAt);
     }
     const nextVenueId = requestedChanges.venueId ?? event.venueId;
     const scheduleChange =
@@ -877,13 +883,6 @@ export class EventService {
       if (event.externalLocation) {
         if (slotRequestId !== undefined || nextVenueId !== null)
           throw new InvalidOperationError('External-location events cannot use Venue slots');
-        if (
-          !Number.isFinite(Date.parse(nextStartAt)) ||
-          (nextEndAt !== null &&
-            (!Number.isFinite(Date.parse(nextEndAt)) ||
-              Date.parse(nextEndAt) <= Date.parse(nextStartAt)))
-        )
-          throw new InvalidOperationError('Event end must be after a valid event start');
       } else {
         approvedRequest = await this.assertHostRescheduleFitsAcceptedSlot(
           actor,

@@ -627,6 +627,11 @@ const validatedEnvSchema = envSchema.superRefine((value, ctx) => {
 
 export type GatewayConfig = z.infer<typeof envSchema>;
 
+/** `/docs` is on outside production unless API_DOCS_ENABLED decides explicitly. */
+export function apiDocsEnabled(config: GatewayConfig): boolean {
+  return config.API_DOCS_ENABLED ?? config.NODE_ENV !== 'production';
+}
+
 export function getAllowedOrigins(config: GatewayConfig): string[] {
   return validateOrigins(config.ALLOWED_ORIGINS, 'ALLOWED_ORIGINS');
 }

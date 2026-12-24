@@ -271,7 +271,7 @@ export class EventCatalogService {
       commissionEligible: command.commissionEligible,
       now: this.deps.config.clock.now(),
     });
-    await this.repo.saveTier(tier);
+    await this.repo.createTier(tier);
     return tier;
   }
 

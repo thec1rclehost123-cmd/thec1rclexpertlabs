@@ -304,6 +304,29 @@ describe('auth routes — login failure is not an account-existence oracle', () 
     await app.close();
   });
 
+  it('reports a database failure as 503, not as wrong credentials', async () => {
+    const app = await buildTestApp(
+      fakeAuth({
+        signInEmail: () =>
+          Promise.reject(
+            Object.assign(new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.'), { code: 8 }),
+          ),
+      }),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/login',
+      payload: { email: 'partner@example.com', password: 'correct-1' },
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({
+      code: 'server',
+      message: 'Sign-in is temporarily unavailable. Please try again shortly.',
+    });
+    expect(res.body).not.toContain('Quota');
+    await app.close();
+  });
+
   it('still forwards the provider message on signup (the genericization is login-only)', async () => {
     const app = await buildTestApp(
       fakeAuth({
@@ -321,7 +344,13 @@ describe('auth routes — login failure is not an account-existence oracle', () 
     await app.close();
   });
 
-  it('maps Better Auth duplicate-email signup to the conflict status expected by onboarding', async () => {
+  it.each([
+    ['/signup', 'Email already registered.'],
+    [
+      '/partner/signup',
+      'This email is already registered. Log in with the same password, or use Forgot password to set one.',
+    ],
+  ])('answers a duplicate email on %s with 409 and what to do next', async (path, message) => {
     const app = await buildTestApp(
       fakeAuth({
         signUpEmail: () =>
@@ -335,11 +364,11 @@ describe('auth routes — login failure is not an account-existence oracle', () 
     );
     const res = await app.inject({
       method: 'POST',
-      url: '/api/v2/auth/partner/signup',
+      url: `/api/v2/auth${path}`,
       payload: { email: 'taken@example.com', password: 'longenough1', displayName: 'Taken' },
     });
     expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ code: 'conflict', message: 'Email already registered.' });
+    expect(res.json()).toMatchObject({ code: 'conflict', message });
     await app.close();
   });
 });
@@ -446,6 +475,93 @@ describe('auth routes — first-login password rotation', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json().user.mustChangePassword).toBe(true);
+    await app.close();
+  });
+});
+
+describe('auth routes — refusals', () => {
+  it.each([
+    ['GET', '/session', undefined, 401],
+    ['POST', '/refresh', undefined, 401],
+    ['POST', '/change-password', { currentPassword: 'old-pass-1', newPassword: 'new-pass-1' }, 401],
+    ['POST', '/phone/otp/send', { phoneNumber: '+919876543210' }, 401],
+    ['POST', '/reset-password', { newPassword: 'new-pass-1', token: 'bad' }, 400],
+  ] as const)('%s %s answers once', async (method, path, payload, status) => {
+    const app = await buildTestApp(
+      fakeAuth({ resetPassword: () => Promise.reject(new Error('Invalid token')) }),
+    );
+    // Async like the cache plugin's: the reply is still open when the handler returns.
+    const sends = vi.fn();
+    app.addHook('onSend', async (_request, _reply, body) => {
+      sends();
+      await new Promise((resolve) => setImmediate(resolve));
+      return body;
+    });
+    const res = await app.inject({
+      method,
+      url: `/api/v2/auth${path}`,
+      ...(payload ? { payload } : {}),
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(res.statusCode).toBe(status);
+    expect(sends).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+});
+
+describe('auth routes — an old bearer token on the request', () => {
+  /** Like Better Auth's bearer plugin: an Authorization header beats the session cookie. */
+  const bearerFirstAuth = (afterSignIn: () => ReturnType<typeof sessionFor> | null) => {
+    let signedIn = false;
+    return fakeAuth({
+      getSession: (options) => {
+        if (options?.headers?.has('authorization')) {
+          return Promise.resolve(signedIn ? afterSignIn() : sessionFor('old_user'));
+        }
+        return Promise.resolve(
+          options?.headers?.get('cookie')?.includes('fresh') ? sessionFor('new_user') : null,
+        );
+      },
+      signInEmail: () => {
+        signedIn = true;
+        return Promise.resolve(
+          new Response('{}', {
+            status: 200,
+            headers: {
+              'set-cookie': 'better-auth.session_token=fresh; Path=/; HttpOnly',
+              'set-auth-token': 'tok_fresh',
+            },
+          }),
+        );
+      },
+    });
+  };
+  const headers = { authorization: 'Bearer old-token' };
+
+  it('returns the account that just logged in, not the previous one', async () => {
+    const app = await buildTestApp(bearerFirstAuth(() => sessionFor('old_user')));
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/login',
+      headers,
+      payload: { email: 'staff@example.com', password: 'correct-1' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().user.id).toBe('new_user');
+    expect(res.json().accessToken).toBe('tok_fresh');
+    await app.close();
+  });
+
+  it('reports a password change as successful after the old token is revoked', async () => {
+    const app = await buildTestApp(bearerFirstAuth(() => null));
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/change-password',
+      headers,
+      payload: { currentPassword: 'TempPass12345678', newPassword: 'brand-new-password-1' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().accessToken).toBe('tok_fresh');
     await app.close();
   });
 });

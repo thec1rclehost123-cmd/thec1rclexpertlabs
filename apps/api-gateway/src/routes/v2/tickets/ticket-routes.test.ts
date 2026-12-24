@@ -70,7 +70,12 @@ async function seedTicket(server: Server): Promise<string> {
     method: 'POST',
     url: `/organizations/${org}/events`,
     headers: write(org),
-    payload: { title: 'Sky Night', venueId, startAt: '2026-12-01T18:00:00Z' },
+    payload: {
+      title: 'Sky Night',
+      venueId,
+      // Relative to now: checkout closes online sales once the event has ended.
+      startAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    },
   });
   const eventId: string = event.json().id;
   await publishEventForTest(eventId);

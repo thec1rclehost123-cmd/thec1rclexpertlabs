@@ -35,7 +35,7 @@ export default fp<ApiDocsOptions>(async (fastify: FastifyInstance, options) => {
   const routes: CollectedRoute[] = [];
 
   fastify.addHook('onRoute', (route) => {
-    if (route.url.startsWith(DOCS_PREFIX) || route.url === '*') return;
+    if (route.url.startsWith(DOCS_PREFIX) || route.url === '/' || route.url === '*') return;
     const preHandlers = [route.preHandler ?? []].flat();
     const schemas: V2ValidationSchemas = {};
     for (const handler of preHandlers) Object.assign(schemas, getV2ValidationSchemas(handler));
@@ -73,6 +73,9 @@ export default fp<ApiDocsOptions>(async (fastify: FastifyInstance, options) => {
     );
 
   const preHandler = [fastify.rateLimit('PUBLIC_READ')];
+
+  // Opening the bare server address in a browser lands on the reference.
+  fastify.get('/', { preHandler }, (_request, reply) => reply.redirect(DOCS_PREFIX));
 
   fastify.get(DOCS_PREFIX, { preHandler }, (_request, reply) =>
     sendHtml(

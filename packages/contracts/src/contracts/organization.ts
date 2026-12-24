@@ -308,7 +308,24 @@ export const createSlotRequestSchema = z
     message: z.string().max(2000).optional(),
     eventDraft: slotRequestEventDraftSchema.optional(),
   })
-  .strict();
+  .strict()
+  // Checked on new requests only. `slotRequestEventDraftSchema` also describes
+  // stored requests, and an older one with repeated names must stay readable.
+  .superRefine((request, ctx) => {
+    const seen = new Set<string>();
+    request.eventDraft?.tiers.forEach(({ command }, index) => {
+      // Same comparison as `ticketTierNameKey` in `@c1rcle/core`.
+      const key = command.name.trim().replace(/\s+/g, ' ').toLowerCase();
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['eventDraft', 'tiers', index, 'command', 'name'],
+          message: 'Ticket tier name must be unique.',
+        });
+      }
+      seen.add(key);
+    });
+  });
 export type CreateSlotRequestInput = z.infer<typeof createSlotRequestSchema>;
 
 export const rejectSlotRequestSchema = z

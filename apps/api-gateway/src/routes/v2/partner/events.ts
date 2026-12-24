@@ -1101,6 +1101,7 @@ export function mapDomainError(
   const known = error as {
     code?: string;
     message?: string;
+    fieldErrors?: Record<string, string[]>;
     expectedVersion?: number;
     currentVersion?: number;
   };
@@ -1211,6 +1212,7 @@ export function mapDomainError(
         message: known.message ?? 'Conflict',
         code: 'conflict',
         requestId: request.id,
+        ...(known.fieldErrors ? { fieldErrors: known.fieldErrors } : {}),
       }),
     );
     return undefined;
@@ -1270,6 +1272,7 @@ export function mapDomainError(
         message: known.message ?? 'Invalid operation',
         code: 'validation',
         requestId: request.id,
+        ...(known.fieldErrors ? { fieldErrors: known.fieldErrors } : {}),
       }),
     );
     return undefined;

@@ -240,16 +240,15 @@ the route→service→domain layering pattern the rest of this codebase follows,
 putting business rules in the infrastructure layer instead of the
 application layer.
 
-### 6.3 Two id schemes don't match the rest of the family
+### 6.3 One id scheme doesn't match the rest of the family
 
 Every other id in this data model (`ScannerDevice`, `ScanLedger`,
 `EventCode`, `ScannerSession`, `Entitlement`) is SHA-256-hash-derived or
 CSPRNG-random specifically to avoid a real, previously-hit 64-char
-opaque-id-cap bug. `DoorSale` (`` `DS-${venueId}-${Date.now()}-${random36}` ``)
-and `CoverWalletTxn` (`` `txn-${walletId}-${Date.now()}` ``, no random
-component at all) don't follow it. See `sota-architecture.md` SOTA-9 for
-the full detail and the collision risk this specifically creates for
-`CoverWalletTxn`.
+opaque-id-cap bug. `DoorSale` now uses a timestamp plus a UUID
+(`timeOrderedId`). `CoverWalletTxn` (`` `txn-${walletId}-${Date.now()}` ``, no
+random component at all) still doesn't follow it. See `sota-architecture.md`
+SOTA-9 for the full detail and the collision risk this creates.
 
 ### 6.4 No committed `firestore.indexes.json`
 

@@ -28,7 +28,7 @@
 | SOTA-6 | **Drive the UI from `permissions`, never from a role string.** The session response's `{canScan, canDoorEntry, canWalkIn, canCharge}` is the only legitimate gate for showing a tab — the server enforces it regardless, so a hidden button is a usability hint, never a permission. | contract §5; `SessionPermissions` |
 | SOTA-7 | **One entitlement per ticket unit, not per admitted person.** A couple ticket is one `Entitlement` with `scanCountAllowed: 2`, never two entitlements — otherwise the pair could split and enter at different gates. | `entitlement.ts` module doc |
 | SOTA-8 | **Every scan attempt is recorded, successful or denied — a deny never skips the ledger.** `ScanLedger` is append-only per *attempt*, not per admission; the ledger and the entitlement are two different aggregates that must never be conflated. | `scan-ledger.ts`; §7 below |
-| SOTA-9 | **Every id in this family is hash-derived or CSPRNG-random, never a raw concatenation.** A readable `ENT-{orderId}-{tierId}-{index}` scheme once overflowed the platform's 64-char opaque-id cap on the *third* fulfilled order in one process — fixed by hashing. Two models (`DoorSale`, `CoverWalletTxn`) still don't follow this and are flagged as a live inconsistency, not corrected silently — see §5. | `entitlement.ts`, `scanner-device.ts`, `scan-ledger.ts` module comments |
+| SOTA-9 | **Every id in this family is hash-derived or CSPRNG-random, never a raw concatenation.** A readable `ENT-{orderId}-{tierId}-{index}` scheme once overflowed the platform's 64-char opaque-id cap on the *third* fulfilled order in one process — fixed by hashing. One model (`CoverWalletTxn`) still doesn't follow this and is flagged as a live inconsistency, not corrected silently — see §5. | `entitlement.ts`, `scanner-device.ts`, `scan-ledger.ts` module comments |
 | SOTA-10 | **The client never names a price.** Cover-wallet charges use only server-defined `presetItems`; a client-supplied `amountPaise` is never trusted. | `CoverWalletRules.presetItems`; threat-model §6 |
 
 ---
@@ -324,10 +324,8 @@ code sitting in a database.
 ### 4.7 `DoorSale`
 
 Collection: `v2_door_sales` + `v2_door_sale_idempotency`. Doc id:
-`` `DS-${venueId}-${Date.now()}-${random36}` `` — **also flagged**
-alongside `CoverWalletTxn` as not following the hash/CSPRNG id family
-(SOTA-9), though it does at least include a random component unlike the
-wallet-txn id.
+`` `DS-${Date.now()}-${uuid}` `` (`timeOrderedId`). It used to embed `venueId`,
+which passed the 64-character id limit for venues approved through onboarding.
 
 | Field | Type | Purpose |
 |---|---|---|
@@ -755,10 +753,9 @@ phase's screens look like, not what order the phases happen in.
   entry against the exact 8-index list in §4.2 / threat-model §3.7 — a
   partially-wrong index file is worse than the current documented gap,
   because it looks authoritative.
-- **Never treat `DoorSale`/`CoverWalletTxn`'s id scheme as the pattern to
-  copy** for a new model — they are the two known outliers (SOTA-9), not
-  the convention; every other id in this document is hash/CSPRNG-derived
-  on purpose.
+- **Don't copy `CoverWalletTxn`'s id scheme for a new model** — it is the
+  one known outlier (SOTA-9), not the convention; every other id in this
+  document is hash/CSPRNG-derived on purpose.
 - **Don't build a 5-state entitlement diagram.** `EntitlementStatus` is
   `valid | redeemed | void`. The `ScanLedgerStatus` 7-state enum belongs to
   a different aggregate (the attempt, not the ticket) — confirm which one a

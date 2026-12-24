@@ -194,9 +194,8 @@ authorized at read time.
 ### 4.6 `DoorSale`
 
 Collections `v2_door_sales` + `v2_door_sale_idempotency`. Doc id
-`` `DS-${venueId}-${Date.now()}-${random36}` `` — **flagged alongside
-`CoverWalletTxn`** as not following the hash/CSPRNG family (README §6.3),
-though it does include a random component unlike the wallet-txn id.
+`` `DS-${Date.now()}-${uuid}` `` (`timeOrderedId`). It used to embed `venueId`,
+which passed the 64-character id limit for venues approved through onboarding.
 
 | Field | Type | Purpose |
 |---|---|---|

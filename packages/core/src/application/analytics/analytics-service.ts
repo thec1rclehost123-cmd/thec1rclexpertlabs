@@ -1,4 +1,5 @@
 import { EventNotFoundError } from '../../domain/errors.js';
+import { hasEventEnded } from '../../domain/models/event-policy.js';
 import { isPublicStatus } from '../../domain/models/event.js';
 import { requireOrgAccess } from '../context.js';
 
@@ -46,6 +47,12 @@ const MAX_TREND_BUCKETS = 400;
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
+
+/** `YYYY-MM-DD` in IST, or '' for an unreadable instant. */
+function istDayOf(instant: string): string {
+  const at = Date.parse(instant);
+  return Number.isFinite(at) ? dayOf(new Date(at + 330 * 60_000).toISOString()) : '';
+}
 
 /** `YYYY-MM-DD` for an instant. */
 function dayOf(instant: string): string {
@@ -728,16 +735,17 @@ export class AnalyticsService {
       orders.listByOrganization(actor.organizationId, q),
     );
 
-    // "Upcoming" is purely temporal. Filtering on `isPublicStatus` here would
+    // "Upcoming" is purely temporal, and runs until the event ends rather than
+    // until it starts, so tonight's event stays on the dashboard. Filtering on `isPublicStatus` here would
     // hide a partner's own *draft* from their dashboard, which is the one event
     // they most want to see sell-through on before publishing — and these cards
     // are tenant-scoped, never guest-facing, so publication is irrelevant.
     // `cancelled` and `archived` are still excluded: those are not "next up".
-    const now = new Date().toISOString();
+    const now = new Date();
     const upcoming = eventList
       .filter(
         (event) =>
-          event.startAt >= now && event.status !== 'cancelled' && event.status !== 'archived',
+          !hasEventEnded(event, now) && !['cancelled', 'archived', 'ended'].includes(event.status),
       )
       .sort((left, right) => left.startAt.localeCompare(right.startAt))
       .slice(0, limit);
@@ -800,8 +808,11 @@ export class AnalyticsService {
       // `archived` and `cancelled` events are not "something happening" — they
       // would render as a strike on the calendar the user can click into.
       if (event.status === 'archived' || event.status === 'cancelled') continue;
-      if (!event.startAt.startsWith(month)) continue;
-      const day = Number(event.startAt.slice(8, 10));
+      // An event belongs to its start date in IST: a 1 AM start is still the
+      // previous date in UTC.
+      const startDay = istDayOf(event.startAt);
+      if (!startDay.startsWith(month)) continue;
+      const day = Number(startDay.slice(8, 10));
       // Guards a malformed `startAt` (e.g. `2026-02-31T…`) that would
       // otherwise scatter onto the wrong index or past the end of the array.
       if (!Number.isInteger(day) || day < 1 || day > daysInMonth) continue;
@@ -1000,7 +1011,7 @@ export class AnalyticsService {
       // A no-show is only knowable after the event's declared end. A future or
       // in-progress event must not count every unscanned ticket as a no-show.
       noShowRate:
-        event.endAt && Date.parse(event.endAt) <= Date.now() && ticketsSold > 0
+        hasEventEnded(event, new Date()) && ticketsSold > 0
           ? Math.min(1, Math.max(0, (ticketsSold - totalCheckIns) / ticketsSold))
           : null,
       repeatGuests: repeatGuests.size,

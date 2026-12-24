@@ -1,5 +1,5 @@
 import { InvalidOperationError } from '../errors.js';
-import { bumpVersion, newVersionedEntity } from '../identity.js';
+import { bumpVersion, newVersionedEntity, timeOrderedId } from '../identity.js';
 
 import type { EntityId, VersionedEntity } from '../identity.js';
 
@@ -61,7 +61,7 @@ export function createDispute(input: DisputeCreateInput): Dispute {
   }
   const now = input.now ?? new Date();
   return {
-    id: `dispute-${input.organizationId}-${Date.now()}`,
+    id: timeOrderedId('dispute'),
     organizationId: input.organizationId,
     orderId: input.orderId,
     ledgerEntryId: input.ledgerEntryId ?? null,

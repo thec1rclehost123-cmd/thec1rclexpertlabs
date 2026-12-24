@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 /**
  * ─── Shared domain identity + versioning ──────────────────────────────────────
  * Every mutable aggregate carries `version` + `updatedAt` for optimistic
@@ -26,4 +28,14 @@ export function newVersionedEntity(
 /** Bumps `version` and `updatedAt` on a versioned entity. */
 export function bumpVersion<T extends VersionedEntity>(entity: T, now: Date): T {
   return { ...entity, version: entity.version + 1, updatedAt: now.toISOString() };
+}
+
+/**
+ * Id for a new record: `<prefix>-<ms timestamp>-<uuid>`, so ids sort by creation
+ * time. Never build an id from another record's id: an approved partner's
+ * organization id is already 47 characters, and the wire contract
+ * (`opaqueIdSchema`) rejects ids over 64.
+ */
+export function timeOrderedId(prefix: string): EntityId {
+  return `${prefix}-${Date.now()}-${randomUUID()}`;
 }

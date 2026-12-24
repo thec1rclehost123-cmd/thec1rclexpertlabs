@@ -1,6 +1,7 @@
 import { ForbiddenError, InvalidOperationError, NotFoundError } from '../../domain/errors.js';
 import { currentEntitlementHolderId } from '../../domain/models/entitlement.js';
 import { canSessionCharge } from '../../domain/models/event-code.js';
+import { isEventInProgress } from '../../domain/models/event-policy.js';
 import { requireOrgAccess } from '../context.js';
 
 import type { DoorStats, DoorStatsService } from './door-stats-service.js';
@@ -378,7 +379,11 @@ export function createDoorOpsService(deps: DoorOpsServiceDeps): DoorOpsService {
   }
 
   async function listEvents(dateSpec: string, actor: ActorContext): Promise<DoorEventSummary[]> {
-    const day = resolveDoorDate(dateSpec);
+    const now = new Date();
+    const day = resolveDoorDate(dateSpec, now);
+    // After midnight, "today" still includes last night's event until it ends.
+    const isTonight = (event: Event) =>
+      istDateKey(event.startAt) === day || (dateSpec === 'today' && isEventInProgress(event, now));
     const collected: Event[] = [];
     let cursor: string | null = null;
     let pages = 0;
@@ -394,7 +399,7 @@ export function createDoorOpsService(deps: DoorOpsServiceDeps): DoorOpsService {
 
     return (
       collected
-        .filter((event) => istDateKey(event.startAt) === day)
+        .filter(isTonight)
         // Drafts are not doors. A draft has no tickets sold against it, so
         // opening a shift on one could only ever produce denials.
         .filter((event) => event.status !== 'draft' && event.status !== 'cancelled')

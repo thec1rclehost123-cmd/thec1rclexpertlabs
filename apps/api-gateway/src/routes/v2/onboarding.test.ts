@@ -300,6 +300,75 @@ describe('applicant onboarding', () => {
     expect(clean.json().profile.city).toBe('Pune');
   });
 
+  it.each([
+    // The reported value: a whole number, but past Number.MAX_SAFE_INTEGER.
+    ['40652003232321321', 'Capacity is too large. Enter a number up to 10,00,00,000.'],
+    ['100000001', 'Capacity is too large. Enter a number up to 10,00,00,000.'],
+    ['0', 'Capacity must be at least 1.'],
+    ['-5', 'Capacity must be at least 1.'],
+    ['12.5', 'Capacity must be a whole number, without decimals.'],
+    ['"500"', 'Capacity must be a number, for example 500.'],
+  ])('explains in plain words why capacity %s is refused', async (capacity, message) => {
+    const created = await startApplication('user_a');
+    const headers = { ...asUser('user_a'), 'content-type': 'application/json' };
+    // Raw JSON, so the digits reach the server exactly as a browser sends them.
+    const autosave = await server.inject({
+      method: 'PATCH',
+      url: `/onboarding/applications/${created.id}`,
+      headers,
+      payload: `{"capacity":${capacity}}`,
+    });
+    expect(autosave.statusCode).toBe(422);
+    expect(autosave.json().fieldErrors).toEqual({ capacity: [message] });
+
+    const profile = JSON.stringify(FULL_PROFILE).replace(/}$/, `,"capacity":${capacity}}`);
+    const start = await server.inject({
+      method: 'POST',
+      url: '/onboarding/applications',
+      headers: { ...asUser('user_b'), 'content-type': 'application/json' },
+      payload: `{"requestedType":"venue","plan":"basic","profile":${profile}}`,
+    });
+    expect(start.statusCode).toBe(422);
+    expect(start.json().fieldErrors).toEqual({ 'profile.capacity': [message] });
+  });
+
+  it.each([1, 500, 100_000_000, null])('saves a capacity of %s', async (capacity) => {
+    const created = await startApplication('user_a');
+    const response = await server.inject({
+      method: 'PATCH',
+      url: `/onboarding/applications/${created.id}`,
+      headers: asUser('user_a'),
+      payload: { capacity },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().profile.capacity).toBe(capacity);
+  });
+
+  it('still reads an application saved before the capacity limit existed', async () => {
+    await services.repos().onboarding.save(
+      createOnboardingRequest({
+        id: 'legacy_capacity',
+        userId: 'user_a',
+        requestedType: 'venue',
+        plan: 'basic',
+        profile: {
+          legalName: 'Legacy Venue',
+          contactPerson: 'A. Applicant',
+          phone: '9876543210',
+          city: 'Pune',
+          capacity: 1_000_000_000,
+        },
+      }),
+    );
+    const response = await server.inject({
+      method: 'GET',
+      url: '/onboarding/me?requestedType=venue',
+      headers: asUser('user_a'),
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().request.profile.capacity).toBe(1_000_000_000);
+  });
+
   it("reads another applicant's application as not-found, not forbidden", async () => {
     const created = await startApplication('user_a');
     const response = await server.inject({

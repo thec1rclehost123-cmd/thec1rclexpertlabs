@@ -1360,13 +1360,28 @@ describe('GET /organizations/:organizationId/analytics/calendar', () => {
   it('counts events on their start day', async () => {
     const server = await buildServer();
     const org = await seedOrganization(server);
+    await seedEvent(server, org, '2026-09-14T14:00:00Z');
     await seedEvent(server, org, '2026-09-14T18:00:00Z');
-    await seedEvent(server, org, '2026-09-14T21:00:00Z');
 
     const body = (await calendar(server, org, '2026-09')).json();
 
     // Two events on the same day — a date-truncated match, not a day-1 bucket.
     expect(body.days[13]).toEqual({ day: 14, eventCount: 2 });
+    await server.close();
+  });
+
+  it('uses the start date in IST, including across a month end', async () => {
+    const server = await buildServer();
+    const org = await seedOrganization(server);
+    // 14 Sep 21:00 UTC is 15 Sep 2:30 AM in IST; 30 Sep 20:00 UTC is 1 Oct 1:30 AM.
+    await seedEvent(server, org, '2026-09-14T21:00:00Z');
+    await seedEvent(server, org, '2026-09-30T20:00:00Z');
+
+    const september = (await calendar(server, org, '2026-09')).json();
+    expect(september.days[13].eventCount).toBe(0);
+    expect(september.days[14].eventCount).toBe(1);
+    expect(september.days[29].eventCount).toBe(0);
+    expect((await calendar(server, org, '2026-10')).json().days[0].eventCount).toBe(1);
     await server.close();
   });
 

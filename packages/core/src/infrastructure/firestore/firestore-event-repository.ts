@@ -78,6 +78,17 @@ export class FirestoreEventRepository implements EventRepository {
     return snap.docs.map((doc) => toEvent(doc.data()));
   }
 
+  async listStartedPublic(from: string, before: string, limit: number): Promise<Event[]> {
+    const snap = await this.collection
+      .where('isPublic', '==', true)
+      .where('startAt', '>=', from)
+      .where('startAt', '<', before)
+      .orderBy('startAt', 'asc')
+      .limit(limit)
+      .get();
+    return snap.docs.map((doc) => toEvent(doc.data()));
+  }
+
   async save(event: Event, _tx?: TxContext | null, outboxEvent?: DomainEvent): Promise<void> {
     if (!outboxEvent) {
       await compareAndSet(this.db, this.collection, event, toDoc);

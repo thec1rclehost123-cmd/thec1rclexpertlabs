@@ -59,6 +59,15 @@ import type { z } from 'zod';
  * Not registered when `auth` is null (`STORAGE_DRIVER=memory`) — see
  * `docs/roadmap/phase-00-foundation.md`.
  */
+/**
+ * One email is one account across every panel, so a guest's email is already
+ * taken here. Guests who joined with a code, Google or Apple have no password;
+ * the reset email is how they prove the address is theirs and set one. The text
+ * is the same with or without a password, so it doesn't reveal which it is.
+ */
+const PARTNER_EMAIL_TAKEN_MESSAGE =
+  'This email is already registered. Log in with the same password, or use Forgot password to set one.';
+
 export default async function authRoutes(
   fastify: FastifyInstance,
   options: {
@@ -108,7 +117,11 @@ export default async function authRoutes(
       throw new ServiceUnavailableError('Account access unavailable');
     });
 
-  function registerSignup(path: '/signup' | '/partner/signup', role: 'guest' | 'partner') {
+  function registerSignup(
+    path: '/signup' | '/partner/signup',
+    role: 'guest' | 'partner',
+    duplicateEmailMessage?: string,
+  ) {
     fastify.post(
       path,
       {
@@ -147,7 +160,7 @@ export default async function authRoutes(
               headers: toWebHeaders(request.headers),
               asResponse: true,
             }),
-          { readRotationFlag },
+          { readRotationFlag, duplicateEmailMessage },
         );
         if (result === undefined) return reply;
         const validated = validateV2Response(reply, request, authBridgeResponseSchema, result);
@@ -160,7 +173,7 @@ export default async function authRoutes(
   // General/public signup is always least-privileged. Partner registration
   // has its own server-controlled classification; neither body accepts roles.
   registerSignup('/signup', 'guest');
-  registerSignup('/partner/signup', 'partner');
+  registerSignup('/partner/signup', 'partner', PARTNER_EMAIL_TAKEN_MESSAGE);
 
   fastify.post(
     '/login',
@@ -661,7 +674,7 @@ export default async function authRoutes(
           body.method === 'email'
             ? await emailTaken(context, target)
             : await phoneTaken(context, target);
-        if (taken) return sendSignupConflict(reply, request, body.method);
+        if (taken) return await sendSignupConflict(reply, request, body.method);
         codes = guestSignupCodes(context);
       } catch (error) {
         request.log.error({ err: error }, 'guest_signup_lookup_failed');
@@ -710,7 +723,9 @@ export default async function authRoutes(
       // Phone signups collect no email; the user record still needs a unique
       // address, so store a non-deliverable placeholder derived from the number.
       const email =
-        body.method === 'email' ? body.email.toLowerCase() : phonePlaceholderEmail(body.phoneNumber);
+        body.method === 'email'
+          ? body.email.toLowerCase()
+          : phonePlaceholderEmail(body.phoneNumber);
       let context: Awaited<BetterAuthInstance['$context']>;
       try {
         context = await auth.$context;
@@ -720,13 +735,13 @@ export default async function authRoutes(
           body.code,
         );
         if (check !== 'valid') {
-          return sendAuthError(reply, request, { status: 400 }, 'Invalid or expired code.');
+          return await sendAuthError(reply, request, { status: 400 }, 'Invalid or expired code.');
         }
         if (body.method === 'email' && (await emailTaken(context, email))) {
-          return sendSignupConflict(reply, request, 'email');
+          return await sendSignupConflict(reply, request, 'email');
         }
-        if (phoneNumber &&(await phoneTaken(context, phoneNumber))) {
-          return sendSignupConflict(reply, request, 'phone');
+        if (phoneNumber && (await phoneTaken(context, phoneNumber))) {
+          return await sendSignupConflict(reply, request, 'phone');
         }
         await context.internalAdapter.createUser(
           {
@@ -847,6 +862,7 @@ async function runAuthFlow(
   call: () => Promise<Response>,
   options: {
     genericClientErrorMessage?: string;
+    duplicateEmailMessage?: string | undefined;
     readRotationFlag?: (userId: string) => Promise<boolean>;
   } = {},
 ): Promise<{ user: unknown; accessToken: string; expiresAt: number } | undefined> {
@@ -854,10 +870,28 @@ async function runAuthFlow(
   try {
     response = await call();
   } catch (error) {
-    return sendAuthError(reply, request, error, options.genericClientErrorMessage);
+    // Better Auth rejects bad credentials with a 4xx. Anything else (e.g. the
+    // database is down or over quota) is our failure: say so, and log why,
+    // instead of telling the user their password is wrong.
+    if (apiErrorStatus(error) >= 500) {
+      request.log.error({ err: error }, 'auth_backend_failed');
+      sendAuthError(reply, request, {
+        status: 503,
+        message: 'Sign-in is temporarily unavailable. Please try again shortly.',
+      });
+      return undefined;
+    }
+    sendAuthError(reply, request, error, options.genericClientErrorMessage);
+    return undefined;
   }
   if (!response.ok) {
-    return forwardAuthErrorResponse(reply, request, response, options.genericClientErrorMessage);
+    return forwardAuthErrorResponse(
+      reply,
+      request,
+      response,
+      options.genericClientErrorMessage,
+      options.duplicateEmailMessage,
+    );
   }
 
   const accessToken = response.headers.get('set-auth-token');
@@ -867,9 +901,17 @@ async function runAuthFlow(
   // (loosely documented) body shape.
   const followUpHeaders = toWebHeaders(request.headers);
   const cookiePairs = latestResponseCookies(response).map((cookie) => cookie.split(';')[0]);
-  if (cookiePairs.length > 0) followUpHeaders.set('cookie', cookiePairs.join('; '));
+  if (cookiePairs.length > 0) {
+    followUpHeaders.set('cookie', cookiePairs.join('; '));
+    // Better Auth prefers a bearer token over the cookie. One sent with this
+    // request belongs to an earlier session: possibly revoked, or another user's.
+    followUpHeaders.delete('authorization');
+  }
   const session = await auth.api.getSession({ headers: followUpHeaders }).catch(() => null);
-  if (!session?.user) return sendUnauthorized(reply, request);
+  if (!session?.user) {
+    sendUnauthorized(reply, request);
+    return undefined;
+  }
 
   let mustChangePassword: boolean;
   try {
@@ -914,6 +956,7 @@ async function forwardAuthErrorResponse(
   request: FastifyRequest,
   response: Response,
   genericClientErrorMessage?: string,
+  duplicateEmailMessage = 'Email already registered.',
 ): Promise<undefined> {
   // 401 is preserved rather than collapsed into 400. A client has to be able to
   // tell "your password is wrong" (retry, same body) apart from "your payload is
@@ -951,7 +994,7 @@ async function forwardAuthErrorResponse(
       : response.status >= 500
         ? 500
         : 400;
-  let message = duplicateEmail ? 'Email already registered.' : 'Authentication request failed';
+  let message = duplicateEmail ? duplicateEmailMessage : 'Authentication request failed';
   if (genericClientErrorMessage !== undefined && status < 500) {
     // Login path: discard Better Auth's own message and return one constant for
     // every 4xx, so the response cannot distinguish "no such user" from "wrong
@@ -975,7 +1018,7 @@ function sendAuthError(
   request: FastifyRequest,
   error: unknown,
   genericClientErrorMessage?: string,
-): undefined {
+): FastifyReply {
   const known = error as { status?: number; message?: string };
   const status = typeof known?.status === 'number' ? known.status : 400;
   const message =
@@ -989,16 +1032,13 @@ function sendAuthError(
       requestId: request.id,
     }),
   );
-  return undefined;
+  return reply;
 }
 
 type AuthContext = Awaited<BetterAuthInstance['$context']>;
 
 function guestSignupCodes(context: AuthContext): GuestSignupCodes {
-  return new GuestSignupCodes(
-    context.internalAdapter,
-    context.secret,
-  );
+  return new GuestSignupCodes(context.internalAdapter, context.secret);
 }
 
 async function emailTaken(context: AuthContext, email: string): Promise<boolean> {
@@ -1025,7 +1065,7 @@ function sendSignupConflict(
   reply: FastifyReply,
   request: FastifyRequest,
   channel: 'email' | 'phone',
-): undefined {
+): FastifyReply {
   reply.status(409).send(
     buildV2ErrorResponse({
       status: 409,
@@ -1037,10 +1077,10 @@ function sendSignupConflict(
       requestId: request.id,
     }),
   );
-  return undefined;
+  return reply;
 }
 
-function sendUnauthorized(reply: FastifyReply, request: FastifyRequest): undefined {
+function sendUnauthorized(reply: FastifyReply, request: FastifyRequest): FastifyReply {
   reply.status(401).send(
     buildV2ErrorResponse({
       status: 401,
@@ -1049,10 +1089,10 @@ function sendUnauthorized(reply: FastifyReply, request: FastifyRequest): undefin
       requestId: request.id,
     }),
   );
-  return undefined;
+  return reply;
 }
 
-function sendAuthUnavailable(reply: FastifyReply, request: FastifyRequest): undefined {
+function sendAuthUnavailable(reply: FastifyReply, request: FastifyRequest): FastifyReply {
   // STORAGE_DRIVER=memory: no persistent store backs auth (see module doc).
   reply.status(503).send(
     buildV2ErrorResponse({
@@ -1062,7 +1102,7 @@ function sendAuthUnavailable(reply: FastifyReply, request: FastifyRequest): unde
       requestId: request.id,
     }),
   );
-  return undefined;
+  return reply;
 }
 
 /** HTTP status of a thrown Better Auth `APIError` (or our domain errors); 500 when unknown. */
@@ -1079,7 +1119,7 @@ function isGuest(user: object): boolean {
   return (user as { role?: unknown }).role === 'guest';
 }
 
-function sendGuestOnly(reply: FastifyReply, request: FastifyRequest): undefined {
+function sendGuestOnly(reply: FastifyReply, request: FastifyRequest): FastifyReply {
   reply.status(403).send(
     buildV2ErrorResponse({
       status: 403,
@@ -1088,14 +1128,14 @@ function sendGuestOnly(reply: FastifyReply, request: FastifyRequest): undefined 
       requestId: request.id,
     }),
   );
-  return undefined;
+  return reply;
 }
 
 function isPhoneVerified(user: object): boolean {
   return (user as { phoneNumberVerified?: unknown }).phoneNumberVerified === true;
 }
 
-function sendPhoneAlreadyVerified(reply: FastifyReply, request: FastifyRequest): undefined {
+function sendPhoneAlreadyVerified(reply: FastifyReply, request: FastifyRequest): FastifyReply {
   reply.status(409).send(
     buildV2ErrorResponse({
       status: 409,
@@ -1104,7 +1144,7 @@ function sendPhoneAlreadyVerified(reply: FastifyReply, request: FastifyRequest):
       requestId: request.id,
     }),
   );
-  return undefined;
+  return reply;
 }
 
 /**
@@ -1116,7 +1156,7 @@ function sendPhoneOtpError(
   reply: FastifyReply,
   request: FastifyRequest,
   error: unknown,
-): undefined {
+): FastifyReply {
   const status = apiErrorStatus(error);
   const code = (error as { body?: { code?: unknown } })?.body?.code;
   if (status === 503) {
@@ -1128,7 +1168,7 @@ function sendPhoneOtpError(
         requestId: request.id,
       }),
     );
-    return undefined;
+    return reply;
   }
   if (status >= 500) {
     request.log.error({ err: error }, 'phone_otp_failed');
@@ -1140,7 +1180,7 @@ function sendPhoneOtpError(
         requestId: request.id,
       }),
     );
-    return undefined;
+    return reply;
   }
   if (code === 'PHONE_NUMBER_EXIST') {
     reply.status(409).send(
@@ -1151,7 +1191,7 @@ function sendPhoneOtpError(
         requestId: request.id,
       }),
     );
-    return undefined;
+    return reply;
   }
   reply.status(400).send(
     buildV2ErrorResponse({
@@ -1162,7 +1202,7 @@ function sendPhoneOtpError(
       requestId: request.id,
     }),
   );
-  return undefined;
+  return reply;
 }
 
 function toUnixMs(value: unknown): number {

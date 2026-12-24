@@ -5,6 +5,7 @@ import Fastify, { LogController, type FastifyInstance } from 'fastify';
 
 import {
   allowedBrowserOrigins,
+  apiDocsEnabled,
   createTrustedProxyMatcher,
   getAllowedOrigins,
   getGatewayConfig,
@@ -33,6 +34,8 @@ import { registerV2Routes, type ReadinessChecks } from './routes/v2/route-manife
 export interface BuildAppOptions {
   config?: GatewayConfig;
   logger?: Logger;
+  /** Where log lines go; defaults to stdout as JSON. */
+  logStream?: { write(line: string): void };
   runtimeState?: GatewayRuntimeState;
   readinessChecks?: ReadinessChecks;
 }
@@ -75,6 +78,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     logger: {
       level: logLevel,
       redact: redactPaths,
+      ...(options.logStream ? { stream: options.logStream } : {}),
     },
   });
 
@@ -226,7 +230,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   // learns the routes from an `onRoute` hook. Off in production unless
   // API_DOCS_ENABLED=true, so a live deployment never advertises its surface
   // by default.
-  if (config.API_DOCS_ENABLED ?? config.NODE_ENV !== 'production') {
+  if (apiDocsEnabled(config)) {
     await app.register(apiDocsPlugin, {
       version: config.APP_VERSION,
       buildSha: config.BUILD_SHA,

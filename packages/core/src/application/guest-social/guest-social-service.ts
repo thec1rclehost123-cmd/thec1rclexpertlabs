@@ -1,5 +1,6 @@
 import { ForbiddenError, InvalidOperationError, NotFoundError } from '../../domain/errors.js';
 import { currentEntitlementHolderId } from '../../domain/models/entitlement.js';
+import { hasEventEnded } from '../../domain/models/event-policy.js';
 import { fulfilmentPending } from '../../domain/models/fulfilment.js';
 import { GUEST_INTERESTS } from '../../domain/models/guest-profile.js';
 import { PRIVATE_GUEST_SOCIAL } from '../../domain/models/guest-social.js';
@@ -85,12 +86,7 @@ export class GuestSocialService {
     );
   }
   private guestlistEvent(event: Event) {
-    const now = this.deps.config.clock.now().getTime();
-    return (
-      this.publicEvent(event) &&
-      (event.status === 'started' || Date.parse(event.startAt) > now) &&
-      (event.endAt === null || Date.parse(event.endAt) > now)
-    );
+    return this.publicEvent(event) && !hasEventEnded(event, this.deps.config.clock.now());
   }
   private async event(id: string) {
     const event = (await this.repos.events.getById(id)) ?? (await this.repos.events.getBySlug(id));

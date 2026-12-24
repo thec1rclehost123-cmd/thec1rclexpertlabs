@@ -1,4 +1,4 @@
-import { newVersionedEntity } from '../identity.js';
+import { newVersionedEntity, timeOrderedId } from '../identity.js';
 
 import type { EntityId, VersionedEntity } from '../identity.js';
 
@@ -98,7 +98,7 @@ export function createDoorSale(input: DoorSaleCreateInput): DoorSale {
   const now = input.now ?? new Date();
 
   return {
-    id: `DS-${input.venueId ?? 'unknown'}-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    id: timeOrderedId('DS'),
     eventId: input.eventId,
     organizationId: input.organizationId,
     venueId: input.venueId,

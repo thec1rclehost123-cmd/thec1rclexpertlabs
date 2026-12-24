@@ -145,8 +145,12 @@ export class PaymentRefundedError extends DomainError {
 }
 
 export class InvalidOperationError extends DomainError {
-  constructor(message: string) {
+  /** Set when one input field is at fault, so a form can show the message there. */
+  readonly fieldErrors: Record<string, string[]> | undefined;
+
+  constructor(message: string, fieldErrors?: Record<string, string[]>) {
     super(message, 'invalid_operation');
+    this.fieldErrors = fieldErrors;
   }
 }
 
@@ -157,8 +161,12 @@ export class InvalidOperationError extends DomainError {
  * (key reuse): this is a business-rule duplicate, not a concurrency accident.
  */
 export class ConflictError extends DomainError {
-  constructor(message: string) {
+  /** Set when one input field is at fault, so a form can show the message there. */
+  readonly fieldErrors: Record<string, string[]> | undefined;
+
+  constructor(message: string, fieldErrors?: Record<string, string[]>) {
     super(message, 'conflict');
+    this.fieldErrors = fieldErrors;
   }
 }
 

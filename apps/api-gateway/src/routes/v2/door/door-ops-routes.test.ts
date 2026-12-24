@@ -200,6 +200,26 @@ describe('GET /door/events', () => {
     expect(ids).not.toContain(OTHER_EVENT_ID);
   });
 
+  it('keeps last night’s event in today’s list after midnight, until it ends', async () => {
+    // 23 Dec 9 PM IST with no end time, so it runs until 24 Dec 3 AM IST.
+    await seedEvent('evt_ops_overnight', ORG_ID, '2026-12-23T15:30:00.000Z');
+    const listed = async (now: string, date = 'today') => {
+      vi.setSystemTime(new Date(now));
+      const events = await services.doorOps.listEvents(date, currentActor);
+      return events.some((event) => event.id === 'evt_ops_overnight');
+    };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      expect(await listed('2026-12-24T00:30:00+05:30')).toBe(true);
+      expect(await listed('2026-12-24T03:00:00+05:30')).toBe(false);
+      // A named date still means the date the event starts.
+      expect(await listed('2026-12-24T00:30:00+05:30', '2026-12-24')).toBe(false);
+      expect(await listed('2026-12-24T00:30:00+05:30', '2026-12-23')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('hides drafts — a draft door could only ever deny everyone', async () => {
     await seedEvent('evt_ops_draft', ORG_ID, new Date().toISOString());
     const draft = await services.repos().events.findById('evt_ops_draft');

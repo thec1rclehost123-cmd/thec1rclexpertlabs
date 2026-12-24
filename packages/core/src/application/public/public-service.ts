@@ -9,7 +9,10 @@ import {
   activeTicketPricingPhase,
   effectiveTierPricePaise,
 } from '../../domain/models/event-catalog.js';
-import { eventSalesUnavailableReason } from '../../domain/models/event-policy.js';
+import {
+  eventSalesUnavailableReason,
+  isEventInProgress,
+} from '../../domain/models/event-policy.js';
 import { isPublicStatus } from '../../domain/models/event.js';
 import { TicketAccessService } from '../tickets/ticket-access-service.js';
 
@@ -94,6 +97,15 @@ function isManagedPosterKeyForOrganization(key: string, organizationId: EntityId
 /** Upper bound for the curated feed — no distinct "featured" concept exists
  * yet (see `discovery()`), so this is also the aggregate's page size. */
 const DISCOVERY_LIMIT = 20;
+
+/**
+ * How far back `discovery()` looks for events that are still on. Not a limit on
+ * event length: a longer event stays valid and listed elsewhere, it only drops
+ * out of this feed. Firestore can't filter on the end-time fallback, so the
+ * window and scan cap keep the read bounded.
+ */
+const DISCOVERY_LIVE_LOOKBACK_MS = 3 * 24 * 60 * 60 * 1000;
+const DISCOVERY_LIVE_SCAN_LIMIT = 200;
 
 /** Upper bound for the naive search scan (see `search()`). */
 const SEARCH_SCAN_LIMIT = 100;
@@ -464,12 +476,22 @@ export class PublicService {
    */
   async discovery(): Promise<Event[]> {
     const now = this.deps.config.clock.now();
-    const events = await this.events.listUpcomingPublic(now.toISOString(), DISCOVERY_LIMIT);
-    return events.filter(
-      (event) =>
-        event.status !== 'ended' &&
-        eventSalesUnavailableReason(event, now) !== 'Online sales have ended.',
-    );
+    const [started, upcoming] = await Promise.all([
+      this.events.listStartedPublic(
+        new Date(now.getTime() - DISCOVERY_LIVE_LOOKBACK_MS).toISOString(),
+        now.toISOString(),
+        DISCOVERY_LIVE_SCAN_LIMIT,
+      ),
+      this.events.listUpcomingPublic(now.toISOString(), DISCOVERY_LIMIT),
+    ]);
+    // An event that started at 9 PM is still on at 12:30 AM, so it stays listed.
+    return [...started.filter((event) => isEventInProgress(event, now)), ...upcoming]
+      .filter(
+        (event) =>
+          event.status !== 'ended' &&
+          eventSalesUnavailableReason(event, now) !== 'Online sales have ended.',
+      )
+      .slice(0, DISCOVERY_LIMIT);
   }
 
   /**

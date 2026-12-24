@@ -15,6 +15,8 @@
     "test": "vitest run",
     "test:scenarios": "vitest run --config vitest.scenarios.config.mjs",
     "repair:fulfilment": "tsx --env-file-if-exists=.env.development src/scripts/repair-fulfilment.ts",
+    "report:duplicate-tiers": "tsx --env-file-if-exists=.env.development src/scripts/report-duplicate-tiers.ts",
+    "repair:bank-account-ids": "tsx --env-file-if-exists=.env.development src/scripts/repair-bank-account-ids.ts",
     "seed:admin": "tsx --env-file-if-exists=.env.development src/scripts/seed-platform-admin.ts",
     "backfill:analytics": "tsx --env-file-if-exists=.env.development src/scripts/backfill-analytics.ts",
     "configure:storage-cors": "tsx --env-file-if-exists=.env.development src/scripts/configure-storage-cors.ts",
