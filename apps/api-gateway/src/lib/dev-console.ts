@@ -62,6 +62,21 @@ export function networkUrls(
     .map(({ address }) => `http://${address}:${config.PORT}`);
 }
 
+/** Every address a browser can open this gateway at, as an `Origin` header value. */
+export function gatewayOrigins(
+  config: Pick<GatewayConfig, 'HOST' | 'NODE_ENV' | 'PORT' | 'PUBLIC_API_URL'>,
+  interfaces: NetworkInterfaces,
+): string[] {
+  const published = new URL(config.PUBLIC_API_URL).origin;
+  if (config.NODE_ENV === 'production') return [published];
+  return [
+    published,
+    `http://localhost:${config.PORT}`,
+    `http://127.0.0.1:${config.PORT}`,
+    ...networkUrls(config, interfaces),
+  ];
+}
+
 const link = (url: string) => styleText(['cyan', 'underline'], url);
 
 /** One labelled row; extra values line up under the first. */

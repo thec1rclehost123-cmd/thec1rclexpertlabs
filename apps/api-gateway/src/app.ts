@@ -1,3 +1,5 @@
+import { networkInterfaces } from 'node:os';
+
 import { buildV2ErrorResponse } from '@c1rcle/contracts';
 import { createLogger, refreshAnalyticsReadModel, type Logger } from '@c1rcle/core';
 import cors from '@fastify/cors';
@@ -12,6 +14,7 @@ import {
   getTrustedProxyCidrs,
   type GatewayConfig,
 } from './config/index.js';
+import { gatewayOrigins } from './lib/dev-console.js';
 import { redactPaths } from './lib/logger-config.js';
 import {
   createMemoryRateLimitStore,
@@ -167,11 +170,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   // CORS controls response visibility, not execution. Native auth server-API
   // calls also skip Better Auth's Request-based CSRF middleware. Reject unsafe
   // browser requests here; origin-less BFF/provider/native calls remain supported.
+  // The `/docs` pages call the gateway from its own address, which is not
+  // cross-origin. An exact list, never "matches the Host header": a hostile
+  // domain pointed at this machine would pass that.
+  const writeOrigins = new Set([
+    ...browserOrigins,
+    ...(apiDocsEnabled(config) ? gatewayOrigins(config, networkInterfaces()) : []),
+  ]);
   app.addHook('onRequest', async (request, reply) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return;
     const origin = request.headers.origin;
     if (
-      (origin !== undefined && !browserOrigins.has(origin)) ||
+      (origin !== undefined && !writeOrigins.has(origin)) ||
       (origin === undefined && request.headers['sec-fetch-site'] === 'cross-site')
     ) {
       return reply.status(403).send(

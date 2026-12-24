@@ -12,13 +12,18 @@ export interface ApiDocsCategory {
   slug: string;
   title: string;
   description: string;
-  /** Short glyph shown on the card. */
+  /** Outline drawn on the card: SVG path data in a 24×24 box. */
   icon: string;
-  /** Accent colour for the card and the Swagger page header. */
-  accent: string;
   /** Whether routes need a signed-in session unless listed as public. */
   authenticated: boolean;
   match: (path: string) => boolean;
+  /**
+   * Section → the paths it holds, in display order. The longest matching path
+   * wins, so `events/ticket-tiers` can leave the `events` section. Params are
+   * left out: `/events/:eventId/ticket-tiers` is `events/ticket-tiers`. A path
+   * listed nowhere gets a section named after its first word.
+   */
+  groups: Readonly<Record<string, readonly string[]>>;
 }
 
 const startsWithAny =
@@ -30,10 +35,8 @@ export const API_DOCS_CATEGORIES: readonly ApiDocsCategory[] = [
   {
     slug: 'guest',
     title: 'Guest',
-    description:
-      'Discovery, checkout, payments, RSVP, wallet, tickets and transfers, waitlist, social, saved events, notifications and support for guests.',
-    icon: 'G',
-    accent: '#7c3aed',
+    icon: 'M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4zM14 6v12',
+    description: 'Everything the guest app uses: find events, buy tickets and manage them.',
     authenticated: true,
     match: startsWithAny(
       '/public',
@@ -54,14 +57,27 @@ export const API_DOCS_CATEGORIES: readonly ApiDocsCategory[] = [
       '/support',
       '/leaderboard',
     ),
+    groups: {
+      'Browse events and venues': ['public'],
+      'Checkout and payments': ['checkout', 'payments', 'rsvp', 'orders'],
+      'Wallet and tickets': ['wallet', 'tickets', 'ticket-transfers'],
+      'Event cover': [
+        'event-cover',
+        'wallet/event-covers',
+        'wallet/event-cover-redemption-challenges',
+      ],
+      Waitlist: ['waitlist'],
+      'Profile and onboarding': ['profile'],
+      Social: ['social', 'follows', 'saved-events', 'leaderboard'],
+      Notifications: ['notifications'],
+      Support: ['support'],
+    },
   },
   {
     slug: 'partner',
     title: 'Partner',
-    description:
-      'Organizations, venues, events, ticket tiers, partnerships, promoters, referral links, analytics, finance, payouts and partner onboarding.',
-    icon: 'P',
-    accent: '#0ea5e9',
+    icon: 'M5 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M15 10h3a1 1 0 0 1 1 1v10M3 21h18M8 8h4M8 12h4M8 16h4',
+    description: 'For venues, hosts and promoters: events, tickets, partnerships and payouts.',
     authenticated: true,
     match: startsWithAny(
       '/organizations',
@@ -76,56 +92,153 @@ export const API_DOCS_CATEGORIES: readonly ApiDocsCategory[] = [
       '/invitations',
       '/onboarding',
     ),
+    groups: {
+      Onboarding: ['onboarding'],
+      'Organization and team': [
+        'organizations',
+        'access',
+        'members',
+        'invitations',
+        'partner-settings',
+        'partner-profile-media',
+        'search',
+      ],
+      Events: ['events', 'event-draft', 'social-events', 'poster'],
+      'Tickets and pricing': [
+        'events/ticket-tiers',
+        'events/ticket-addons',
+        'events/table-packages',
+        'events/tiers',
+        'events/cover-policy',
+      ],
+      'Event codes and invitations': [
+        'events/access-codes',
+        'events/access-invitations',
+        'events/promo-codes',
+        'events/door-codes',
+      ],
+      Venues: ['venues', 'venue-events', 'venue-overview', 'venue-analytics'],
+      'Venue calendar and slots': [
+        'venues/calendar',
+        'venues/availability',
+        'venues/slot-requests',
+        'slot-requests',
+      ],
+      Partnerships: ['partnerships', 'discover-partners', 'partner-profiles'],
+      Promoters: [
+        'promoters',
+        'promoter-candidates',
+        'promoter-connections',
+        'promoter-assignments',
+        'referral-links',
+        'events/promoters',
+        'events/promoter-assignments',
+        'events/promoter-candidates',
+        'events/promoter-analytics',
+        'events/referral-links',
+      ],
+      'Analytics and marketing': [
+        'analytics',
+        'events/analytics',
+        'events/comparison',
+        'leaderboard',
+        'marketing',
+      ],
+      'Finance and payouts': ['finance', 'payouts', 'bank-accounts', 'disputes'],
+      Notifications: ['notifications'],
+    },
   },
   {
     slug: 'admin',
     title: 'Admin',
-    description:
-      'Platform console: onboarding review, orders, refunds, reconciliation, payouts, disputes, support desk, moderation, settings and exports.',
-    icon: 'A',
-    accent: '#f97316',
+    icon: 'M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6zM9 12l2 2 4-4',
+    description: 'For the C1RCLE team: reviews, orders, refunds, payouts and support.',
     authenticated: true,
     match: startsWithAny('/admin'),
+    groups: {
+      'Onboarding review': ['onboarding'],
+      'Events and venues': [
+        'events',
+        'venues',
+        'hosts',
+        'organizations',
+        'external-venue-requests',
+      ],
+      'Orders and tickets': [
+        'orders',
+        'tickets',
+        'ticket-transfers',
+        'complimentary-allocations',
+        'complimentary-claims',
+        'events/complimentary-allocations',
+        'lookup',
+      ],
+      'Refunds and disputes': ['refunds', 'disputes', 'chargebacks'],
+      'Payouts and reconciliation': ['payouts', 'reconciliation'],
+      Promoters: ['promoters', 'promoter-links', 'promotions'],
+      'Support desk': ['support'],
+      Users: ['users'],
+      'Admins and approvals': ['admins', 'proposals'],
+      Platform: ['analytics', 'audit', 'settings', 'communications'],
+    },
   },
   {
     slug: 'door',
     title: 'Door & Scanner',
-    description:
-      'Door codes and sessions, scanner devices, check-ins, door sales, walk-ins, cover wallets, offline manifest and live door stats.',
-    icon: 'D',
-    accent: '#10b981',
+    icon: 'M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10',
+    description: 'For the scanner app: check guests in, sell at the door and work offline.',
     authenticated: true,
     match: startsWithAny('/door', '/door-codes', '/cover-wallets'),
+    groups: {
+      'Door codes, sessions and devices': [
+        'door-codes',
+        'sessions',
+        'devices',
+        'heartbeat',
+        'events',
+      ],
+      'Check-in': ['check-ins', 'guests', 'lookup', 'override', 'staff-deny'],
+      'Door sales': ['ticket-sale', 'walk-in', 'dine-in', 'sales', 'ticket-addons'],
+      'Cover wallets': ['cover-wallets', 'wallet-qr', 'wallet-charge'],
+      'Offline mode': ['offline-manifest', 'offline-sync'],
+      Reports: ['stats', 'attendance-report'],
+    },
   },
   {
     slug: 'auth',
     title: 'Auth',
-    description:
-      'Sign up, log in and out, sessions and refresh, password reset and change, OTP, guest email-code sign-in and one-time guest phone verification, and invitations addressed to the signed-in user.',
-    icon: 'K',
-    accent: '#e11d48',
+    icon: 'M14 10a4 4 0 1 1-4-4 4 4 0 0 1 4 4zM13 13l7 7M17 17l2-2',
+    description: 'Sign up, log in, reset a password and verify an email or phone.',
     authenticated: false,
     match: startsWithAny('/auth'),
+    groups: {
+      'Log in': ['login', 'google', 'apple', 'callback', 'email-otp'],
+      'Sign up': ['signup', 'partner', 'guest', 'otp'],
+      Session: ['session', 'refresh', 'logout'],
+      Password: ['change-password', 'forgot-password', 'reset-password'],
+      'Phone verification': ['phone'],
+      Invitations: ['invitations'],
+    },
   },
   {
     slug: 'system',
     title: 'System',
-    description: 'Health, version and readiness probes, and payment-provider webhooks.',
-    icon: 'S',
-    accent: '#64748b',
+    icon: 'M3 12h4l3 7 4-14 3 7h4',
+    description: 'Health checks and payment webhooks.',
     authenticated: false,
     match: startsWithAny('/internal', '/webhooks'),
+    groups: { Health: ['internal'], Webhooks: ['webhooks'] },
   },
 ];
 
 export const OTHER_CATEGORY: ApiDocsCategory = {
   slug: 'other',
   title: 'Other',
+  icon: 'M12 17h.01M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7',
   description: 'Routes not yet assigned to a category.',
-  icon: '?',
-  accent: '#a3a3a3',
   authenticated: true,
   match: () => true,
+  groups: {},
 };
 
 /**
@@ -142,17 +255,24 @@ const PUBLIC_PATHS = startsWithAny(
   '/auth/login',
   '/auth/forgot-password',
   '/auth/reset-password',
-  '/auth/refresh',
   '/auth/otp',
   '/auth/email-otp',
   '/auth/guest/signup',
 );
 
 /**
- * Routes inside a public category (Auth) that nevertheless need a session, so
- * the reference shows the lock and the 401/403 responses.
+ * Routes under a public prefix that nevertheless need a session, so the
+ * reference shows the lock and the 401/403 responses.
  */
-const SESSION_PATHS = startsWithAny('/auth/phone');
+const SESSION_PATHS = startsWithAny(
+  '/auth/phone',
+  '/auth/session',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/change-password',
+  '/auth/invitations',
+  '/public/ticket-access-codes',
+);
 
 export interface ApiDocsRouteNote {
   summary: string;
@@ -221,6 +341,27 @@ export function stripApiPrefix(url: string): string {
 export function categorize(url: string): ApiDocsCategory {
   const path = stripApiPrefix(url);
   return API_DOCS_CATEGORIES.find((category) => category.match(path)) ?? OTHER_CATEGORY;
+}
+
+/** The section of its category's page a route belongs to. */
+export function groupFor(url: string, category: ApiDocsCategory): string {
+  const segments = stripApiPrefix(url)
+    .split('/')
+    .filter((segment) => segment !== '' && !segment.startsWith(':'));
+  if (['admin', 'auth', 'door'].includes(segments[0] ?? '') && segments.length > 1) {
+    segments.shift();
+  }
+  // Most partner routes share the `/organizations/:organizationId` prefix.
+  if (category.slug === 'partner' && segments[0] === 'organizations' && segments.length > 1) {
+    segments.shift();
+  }
+  for (let length = segments.length; length > 0; length -= 1) {
+    const path = segments.slice(0, length).join('/');
+    const group = Object.entries(category.groups).find(([, paths]) => paths.includes(path));
+    if (group) return group[0];
+  }
+  const name = (segments[0] ?? category.title).replace(/[-_.]+/g, ' ');
+  return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 export function isPublicPath(url: string): boolean {
