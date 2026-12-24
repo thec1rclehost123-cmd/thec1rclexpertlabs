@@ -87,7 +87,18 @@ describe('Partner staff section', () => {
 
     const revoke = screen.getByRole('button', { name: 'Revoke' });
     fireEvent.click(revoke);
+    // Revoking asks for confirmation first.
+    expect(onRevokeInvite).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Revoke invite?' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Revoke invite?' })).not.toBeInTheDocument();
+    expect(onRevokeInvite).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke invite' }));
     expect(onRevokeInvite).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: 'Revoke invite?' })).not.toBeInTheDocument();
   });
 
   it('resends a pending invite and says the old temporary password no longer works', async () => {

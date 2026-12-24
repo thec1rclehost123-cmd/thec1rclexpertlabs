@@ -22,6 +22,11 @@ const loadSlotRequests = vi.hoisted(() => vi.fn());
 const updateTierLimit = vi.hoisted(() => vi.fn());
 const resubmitExternalVenue = vi.hoisted(() => vi.fn());
 const loadExternalVenueContact = vi.hoisted(() => vi.fn());
+const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => router,
+}));
 
 vi.mock('@/lib/events/venue-event-repository', () => ({
   updatePartnerEventDetails: updateEvent,
@@ -82,6 +87,8 @@ beforeEach(() => {
   resubmitExternalVenue.mockReset();
   loadExternalVenueContact.mockReset();
   loadSlotRequests.mockResolvedValue({ requests: [] });
+  router.push.mockReset();
+  router.refresh.mockReset();
 });
 
 describe('ConnectedEventEditScreen', () => {
@@ -287,7 +294,9 @@ describe('ConnectedEventEditScreen', () => {
     });
     expect(await screen.findByRole('status')).toHaveTextContent('Event details saved.');
     expect(screen.getByLabelText('Event title')).toHaveValue('M3 test event updated');
-    expect(screen.queryByText('Venue-approved reschedule')).not.toBeInTheDocument();
+    expect(screen.queryByText('Change date or venue')).not.toBeInTheDocument();
+    expect(router.push).toHaveBeenCalledWith('/partner/venue/events/evt_m3');
+    expect(router.refresh).toHaveBeenCalled();
   });
 
   it('saves unlisted visibility and explains that event details can be shared', async () => {
@@ -438,6 +447,27 @@ describe('ConnectedEventEditScreen', () => {
         endAt: '2027-01-15T17:30:00.000Z',
       }),
     );
+  });
+
+  it('opens as a modal dialog and closes back to the event on Escape or close', () => {
+    render(<ConnectedEventEditScreen event={event} organizationId="org_m3" studio="host" />);
+
+    expect(screen.getByRole('dialog', { name: 'Edit event details' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(router.push).toHaveBeenCalledWith('/partner/host/events/evt_m3');
+
+    router.push.mockReset();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close edit event details' })[0]!);
+    expect(router.push).toHaveBeenCalledWith('/partner/host/events/evt_m3');
+  });
+
+  it('keeps the dialog open when Escape only closes an open dropdown', () => {
+    render(<ConnectedEventEditScreen event={event} organizationId="org_m3" studio="venue" />);
+
+    const trigger = screen.getByLabelText('Who can find this event?');
+    fireEvent.click(trigger);
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it('disables save when the title contains no non-whitespace text', () => {

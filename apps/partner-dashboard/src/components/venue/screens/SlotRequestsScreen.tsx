@@ -5,12 +5,14 @@ import Link from 'next/link';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import { Icon } from '../Icon';
 import { useOverlayFocus } from '../useOverlayFocus';
 import { filterSlotRequests } from '../venue-slot-requests-model';
 
 import styles from './SlotRequests.module.css';
+
 
 import type {
   SlotRequestAdapters,
@@ -29,6 +31,7 @@ export function SlotRequestsScreen({
 }) {
   const auth = useDashboardAuth();
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [selected, setSelected] = useState<VenueSlotRequest | null>(null);
   const [action, setAction] = useState<Action | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -38,7 +41,7 @@ export function SlotRequestsScreen({
     auth.grantedPermissions.includes('*') ||
     auth.hasPermission('MANAGE_EVENTS');
   const canManage = auth.canDo('canEditEvent');
-  const shown = useMemo(() => filterSlotRequests(tab, query), [query, tab]);
+  const shown = useMemo(() => filterSlotRequests(tab, debouncedQuery), [debouncedQuery, tab]);
 
   if (!canView)
     return (

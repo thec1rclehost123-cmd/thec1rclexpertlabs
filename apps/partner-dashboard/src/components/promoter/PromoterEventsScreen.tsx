@@ -13,8 +13,10 @@ import {
 } from '@/components/partner-shell/DashboardInteractiveUi';
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { formatInr } from '@/lib/partner/contracts';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from '../venue/screens/VenueEvents.module.css';
+
 
 import type { PromoterEvent } from '@/lib/partner/contracts';
 
@@ -78,6 +80,7 @@ export function PromoterEventsScreen({
 
   const [tab, setTab] = useState<PromoterTab>(startTab);
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [city, setCity] = useState('All cities');
   const [category, setCategory] = useState('All categories');
   const [commission, setCommission] = useState('All models');
@@ -115,7 +118,7 @@ export function PromoterEventsScreen({
   };
 
   const linkedRows = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     const base =
       tab === 'invitations'
         ? linkedEvents.filter((e) => e.status === 'invited')
@@ -128,10 +131,10 @@ export function PromoterEventsScreen({
     return base.filter((e) =>
       `${e.name} ${e.venue} ${e.host} ${e.category}`.toLowerCase().includes(q),
     );
-  }, [linkedEvents, tab, query]);
+  }, [linkedEvents, tab, debouncedQuery]);
 
   const discoveryRows = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     return discoveryEvents.filter((e) => {
       if (q && !`${e.name} ${e.venue} ${e.host} ${e.category}`.toLowerCase().includes(q))
         return false;
@@ -145,7 +148,7 @@ export function PromoterEventsScreen({
       if (commission === 'Percentage' && !e.commissionLabel.includes('%')) return false;
       return true;
     });
-  }, [discoveryEvents, query, city, category, commission]);
+  }, [discoveryEvents, debouncedQuery, city, category, commission]);
 
   const hasFilters =
     city !== 'All cities' || category !== 'All categories' || commission !== 'All models';
@@ -293,7 +296,7 @@ export function PromoterEventsScreen({
         <DiscoveryGrid
           events={discoveryRows}
           onSelect={setSelected}
-          hasFilters={Boolean(query.trim()) || hasFilters}
+          hasFilters={Boolean(debouncedQuery.trim()) || hasFilters}
           onClear={clearFilters}
         />
       ) : (

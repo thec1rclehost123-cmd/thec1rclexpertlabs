@@ -4,7 +4,10 @@ import { useMemo, useState } from 'react';
 
 import { ExportIcon, SearchIcon } from '@c1rcle/icons';
 
+import { useDebouncedValue } from '@/lib/use-debounce';
+
 import styles from './VenueEventDetail.module.css';
+
 
 import type { VenueEventSalesModel } from '../event-detail-model';
 
@@ -12,15 +15,16 @@ const csvCell = (value: string | number): string => JSON.stringify(String(value)
 
 export function EventOrdersTable({ orders }: { readonly orders: VenueEventSalesModel['orders'] }) {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const visibleOrders = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
+    const normalized = debouncedQuery.trim().toLowerCase();
     if (!normalized) return orders;
     return orders.filter((order) =>
       [order.guest, order.ticket, order.status].some((value) =>
         value.toLowerCase().includes(normalized),
       ),
     );
-  }, [orders, query]);
+  }, [orders, debouncedQuery]);
 
   const exportOrders = () => {
     const csv = [

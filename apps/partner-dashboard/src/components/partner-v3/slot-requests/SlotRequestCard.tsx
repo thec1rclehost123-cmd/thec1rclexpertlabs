@@ -158,6 +158,7 @@ export function SlotRequestCard({
           </Link>
         </div>
       ) : !isIncoming &&
+        request.status === 'approved' &&
         request.slotId &&
         request.venueId &&
         request.slotStartTime &&

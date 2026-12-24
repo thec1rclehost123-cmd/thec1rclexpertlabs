@@ -59,6 +59,7 @@ export function EventPromotersScreen({
             <SearchIcon size={15} aria-hidden="true" />
             <input
               aria-label="Search promoters"
+              key={search}
               defaultValue={search}
               name="search"
               placeholder="Search promoters..."

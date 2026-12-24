@@ -59,10 +59,11 @@
 
 .financeGrid {
   display: grid;
-  grid-template-columns: minmax(280px, 0.86fr) minmax(360px, 1.14fr);
+  grid-template-columns: minmax(min(100%, 280px), 0.86fr) minmax(min(100%, 360px), 1.14fr);
   gap: 20px;
 }
 .leftColumn {
+  min-width: 0;
   display: grid;
   align-content: start;
   gap: 20px;
@@ -74,6 +75,7 @@
   background: #141414;
 }
 .walletCard {
+  min-width: 0;
   padding: 22px;
   border-radius: 20px;
   background: linear-gradient(160deg, #17324a, #0c1c2c);
@@ -112,6 +114,7 @@
 }
 .walletBalance {
   display: block;
+  overflow-wrap: anywhere;
   font-size: 30px;
   font-weight: 800;
 }
@@ -121,6 +124,7 @@
   margin-top: 18px;
 }
 .walletBreakdown > div {
+  min-width: 0;
   flex: 1;
   padding: 10px 12px;
   border-radius: 10px;
@@ -165,12 +169,15 @@
   font-size: 13.5px;
 }
 .settingsRows span {
+  flex: none;
   color: #8a8a86;
 }
 .settingsRows strong {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   text-align: right;
 }
 .sectionTitleRow {
@@ -196,6 +203,7 @@
 }
 
 .payoutsCard {
+  min-width: 0;
   min-height: 480px;
   padding: 22px;
   border-radius: 18px;
@@ -252,6 +260,17 @@
 @media (max-width: 560px) {
   .financeHeader h1 {
     font-size: 27px;
+  }
+  .settingsRows > div {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .settingsRows strong {
+    text-align: left;
+  }
+  .emptyPayouts {
+    padding: 48px 8px;
   }
   .financeHeaderActions {
     align-items: stretch;

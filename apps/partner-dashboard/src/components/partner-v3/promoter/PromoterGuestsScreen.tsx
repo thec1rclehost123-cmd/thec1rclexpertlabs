@@ -9,8 +9,10 @@ import { Button } from '@/components/partner-v3/Button';
 import { FixtureBadge } from '@/components/partner-v3/FixtureBadge';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { useDebouncedCallback, useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from './promoter-guests.module.css';
+
 
 import type { ThemedSelectOption } from '@/components/partner-v3/ThemedSelect';
 import type { PromoterGuestsData } from '@/data/partner-data-source';
@@ -43,6 +45,7 @@ export function PromoterGuestsScreen({
   const [dialogOpen, setDialogOpen] = useState(initialDialog);
   const [selectedEvent, setSelectedEvent] = useState(data.events[0]?.id ?? '');
   const [ticketId, setTicketId] = useState('');
+  const debouncedSearch = useDebouncedValue(search);
 
   const updateUrl = (next: {
     search?: string;
@@ -62,16 +65,19 @@ export function PromoterGuestsScreen({
     const query = params.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
+  const updateSearchUrl = useDebouncedCallback((value: string) => {
+    updateUrl({ search: value });
+  });
 
   const visibleGuests = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = debouncedSearch.trim().toLowerCase();
     return data.guests.filter((guest) => {
       if (status !== 'all' && guest.status.toLowerCase() !== status) return false;
       if (eventId !== 'all' && !guest.event.toLowerCase().includes(eventId.toLowerCase()))
         return false;
       return !query || `${guest.name} ${guest.event} ${guest.status}`.toLowerCase().includes(query);
     });
-  }, [data.guests, eventId, search, status]);
+  }, [data.guests, debouncedSearch, eventId, status]);
 
   const closeDialog = () => {
     setDialogOpen(false);
@@ -129,7 +135,7 @@ export function PromoterGuestsScreen({
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                updateUrl({ search: event.target.value });
+                updateSearchUrl(event.target.value);
               }}
               placeholder="Search guests by name or promo code..."
               type="search"

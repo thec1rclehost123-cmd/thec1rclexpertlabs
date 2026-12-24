@@ -11,7 +11,6 @@ import {
 import {
   ConnectedPartnerNotifications,
   notificationActionHref,
-  PartnerNotificationsInboxPage,
 } from './ConnectedPartnerNotifications';
 
 vi.mock('@/lib/notifications/partner-inbox-repository', () => ({
@@ -20,7 +19,10 @@ vi.mock('@/lib/notifications/partner-inbox-repository', () => ({
   markPartnerNotificationRead: vi.fn(),
 }));
 
-vi.mock('@c1rcle/icons', () => ({ NotificationIcon: () => <svg aria-hidden="true" /> }));
+vi.mock('@c1rcle/icons', () => ({
+  CloseIcon: () => <svg aria-hidden="true" />,
+  NotificationIcon: () => <svg aria-hidden="true" />,
+}));
 
 const item = {
   id: 'notification_1',
@@ -110,7 +112,7 @@ describe('ConnectedPartnerNotifications', () => {
     expect(notificationActionHref({ ...item, action: null }, 'host')).toBeNull();
   });
 
-  it('loads the organization inbox, marks an item read, and links to the full page', async () => {
+  it('loads the organization inbox in a drawer and marks an item read', async () => {
     const user = userEvent.setup();
     mockLoad.mockResolvedValue(page());
     mockMark.mockResolvedValue({ ...item, read: true, readAt: '2026-10-28T12:05:00.000Z' });
@@ -119,16 +121,54 @@ describe('ConnectedPartnerNotifications', () => {
     await user.click(screen.getByRole('button', { name: 'Notifications' }));
 
     expect(await screen.findByText('New campaign invitation')).toBeInTheDocument();
-    expect(mockLoad).toHaveBeenCalledWith('promoter_org_1', 10);
+    expect(screen.getByRole('dialog', { name: 'Notifications' })).toBeInTheDocument();
+    expect(mockLoad).toHaveBeenCalledWith('promoter_org_1', 20);
     await user.click(screen.getByRole('button', { name: 'Mark New campaign invitation as read' }));
     expect(mockMark).toHaveBeenCalledWith('promoter_org_1', 'notification_1');
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument(),
+      expect(
+        screen.queryByRole('button', { name: 'Mark New campaign invitation as read' }),
+      ).not.toBeInTheDocument(),
     );
-    expect(screen.getByRole('link', { name: 'View all notifications' })).toHaveAttribute(
-      'href',
-      '/partner/promoter/notifications',
-    );
+    expect(screen.queryByRole('link', { name: 'View all notifications' })).not.toBeInTheDocument();
+  });
+
+  it('filters unread items and loads older pages inside the drawer', async () => {
+    const user = userEvent.setup();
+    const readItem = { ...item, id: 'notification_2', title: 'Old update', read: true };
+    mockLoad
+      .mockResolvedValueOnce(
+        page({
+          items: [item, readItem],
+          nextCursor: 'cursor_2',
+          pageInfo: { page: 1, pageSize: 20, total: 3, hasNextPage: true },
+        }),
+      )
+      .mockResolvedValueOnce(
+        page({ items: [{ ...readItem, id: 'notification_3', title: 'Older update' }] }),
+      );
+    render(<ConnectedPartnerNotifications organizationId="promoter_org_1" studioRole="promoter" />);
+    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(await screen.findByText('Old update')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Unread' }));
+    expect(screen.queryByText('Old update')).not.toBeInTheDocument();
+    expect(screen.getByText('New campaign invitation')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    await user.click(screen.getByRole('button', { name: 'Load older notifications' }));
+    expect(await screen.findByText('Older update')).toBeInTheDocument();
+    expect(mockLoad).toHaveBeenLastCalledWith('promoter_org_1', 20, 'cursor_2');
+  });
+
+  it('closes the drawer on Escape', async () => {
+    const user = userEvent.setup();
+    mockLoad.mockResolvedValue(page());
+    render(<ConnectedPartnerNotifications organizationId="promoter_org_1" studioRole="promoter" />);
+    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(await screen.findByRole('dialog', { name: 'Notifications' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Notifications' })).not.toBeInTheDocument();
   });
 
   it('shows an explicit retry state when the inbox read fails', async () => {
@@ -142,49 +182,5 @@ describe('ConnectedPartnerNotifications', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Notifications could not be loaded');
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('No notifications yet.')).toBeInTheDocument();
-  });
-});
-
-describe('PartnerNotificationsInboxPage', () => {
-  it('loads older pages using the backend cursor and appends them without losing unread state', async () => {
-    const user = userEvent.setup();
-    const older = { ...item, id: 'notification_2', title: 'Earlier campaign update' };
-    mockLoad
-      .mockResolvedValueOnce(
-        page({
-          pageInfo: { page: 1, pageSize: 25, total: 2, hasNextPage: true },
-          nextCursor: 'cursor_2',
-        }),
-      )
-      .mockResolvedValueOnce(
-        page({
-          items: [older],
-          pageInfo: { page: 1, pageSize: 25, total: 2, hasNextPage: false },
-          nextCursor: null,
-          unreadCount: 2,
-        }),
-      );
-    mockMarkAll.mockResolvedValue({ selected: 2 });
-
-    render(<PartnerNotificationsInboxPage organizationId="promoter_org_1" />);
-    expect(await screen.findByText('New campaign invitation')).toBeInTheDocument();
-    expect(
-      screen.getByText('Showing 1 of 2 notifications. Older notifications are available.'),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Load older notifications' }));
-
-    expect(await screen.findByText('Earlier campaign update')).toBeInTheDocument();
-    expect(mockLoad).toHaveBeenNthCalledWith(1, 'promoter_org_1', 25);
-    expect(mockLoad).toHaveBeenNthCalledWith(2, 'promoter_org_1', 25, 'cursor_2');
-    await user.click(screen.getByRole('button', { name: 'Mark all read (2)' }));
-    expect(mockMarkAll).toHaveBeenCalledWith('promoter_org_1');
-    expect(await screen.findAllByText('Read')).toHaveLength(2);
-  });
-
-  it('does not present a missing organization as an empty inbox', () => {
-    render(<PartnerNotificationsInboxPage organizationId={null} />);
-    expect(screen.getByRole('heading', { name: 'Notifications unavailable' })).toBeInTheDocument();
-    expect(screen.queryByText('No notifications yet.')).not.toBeInTheDocument();
-    expect(mockLoad).not.toHaveBeenCalled();
   });
 });

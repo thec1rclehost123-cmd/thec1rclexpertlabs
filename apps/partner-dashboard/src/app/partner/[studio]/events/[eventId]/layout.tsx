@@ -47,6 +47,23 @@ function promoterEventModel(event: PromoterLinkedEvent): EventWorkspaceModel {
 
 export default async function EventWorkspaceLayout({
   children,
+  modal,
+  params,
+}: {
+  readonly children: ReactNode;
+  readonly modal: ReactNode;
+  readonly params: Promise<{ studio: string; eventId: string }>;
+}) {
+  return (
+    <>
+      {await EventWorkspaceFrame({ children, params })}
+      {modal}
+    </>
+  );
+}
+
+async function EventWorkspaceFrame({
+  children,
   params,
 }: {
   readonly children: ReactNode;

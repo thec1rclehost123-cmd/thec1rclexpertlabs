@@ -9,11 +9,13 @@ import { AddIcon } from '@c1rcle/icons';
 import styles from '@/components/partner-v3/events/events.module.css';
 import { FixtureBadge } from '@/components/partner-v3/FixtureBadge';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { useDebouncedCallback, useDebouncedValue } from '@/lib/use-debounce';
 
 import { EventCard } from './EventCard';
 import { EventEmptyState } from './EventEmptyState';
 import { EventFilterBar } from './EventFilterBar';
 import { EventListRow } from './EventListRow';
+
 
 import type { PartnerEventParty, PartnerEventsData } from '@/data/partner-data-source';
 
@@ -76,9 +78,10 @@ export function PartnerEventsScreen({
       : initialStatus,
   );
   const [view, setView] = useState<PartnerEventView>(initialView);
+  const debouncedQuery = useDebouncedValue(query);
 
   const visibleEvents = useMemo(() => {
-    const search = query.trim().toLowerCase();
+    const search = debouncedQuery.trim().toLowerCase();
     return data.events.filter((event) => {
       if (config.hideDraftsForHostParty && party === 'hosts' && event.status === 'Draft')
         return false;
@@ -89,7 +92,7 @@ export function PartnerEventsScreen({
         .toLowerCase()
         .includes(search);
     });
-  }, [config.hideDraftsForHostParty, data.events, party, query, status]);
+  }, [config.hideDraftsForHostParty, data.events, debouncedQuery, party, status]);
 
   const updateUrl = (next: {
     readonly query?: string;
@@ -110,9 +113,12 @@ export function PartnerEventsScreen({
     router.replace(search ? `${pathname}?${search}` : pathname, { scroll: false });
   };
 
+  const updateQueryUrl = useDebouncedCallback((value: string) => {
+    updateUrl({ query: value });
+  });
   const onQueryChange = (value: string) => {
     setQuery(value);
-    updateUrl({ query: value });
+    updateQueryUrl(value);
   };
   const onStatusChange = (value: PartnerEventStatusFilter) => {
     setStatus(value);
@@ -146,12 +152,22 @@ export function PartnerEventsScreen({
         <header className={styles['pageHeader']}>
           <h1>Events</h1>
           <div className={styles['pageHeaderActions']}>
-            <Link className={styles['requestCount']} href={config.slotRequestsHref}>
-              <strong>{data.pendingRequestCount ?? '—'}</strong>
-              <span>Requests</span>
-            </Link>
-            <Link className={styles['headerAction']} href={config.slotRequestsHref}>
-              Slot Requests <span aria-hidden="true">↗</span>
+            <Link
+              className={styles['headerAction']}
+              href={config.slotRequestsHref}
+              aria-label={
+                data.pendingRequestCount
+                  ? `Slot Requests, ${data.pendingRequestCount} pending`
+                  : 'Slot Requests'
+              }
+            >
+              Slot Requests
+              {data.pendingRequestCount ? (
+                <span className={styles['requestBadge']} aria-hidden="true">
+                  {data.pendingRequestCount}
+                </span>
+              ) : null}
+              <span aria-hidden="true">↗</span>
             </Link>
             <Link
               className={[styles['headerAction'], styles['createAction']].join(' ')}

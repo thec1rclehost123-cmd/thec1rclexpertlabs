@@ -23,11 +23,13 @@ import {
 
 import { LoadingState } from '@/components/partner-v3/States';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import { PARTNER_SHELL_CONFIG } from './config';
 import { isPartnerNavigationItemActive } from './partner-navigation';
 import { normalizePartnerRole, resolvePartnerDashboardPath } from './partner-role-routing';
 import { PartnerNotificationButton } from './PartnerNotificationButton';
+
 
 import type { PartnerDashboardLayoutProps } from './types';
 import type { IconProps } from '@c1rcle/icons';
@@ -72,6 +74,7 @@ export function PartnerDashboardLayout({ partnerRole, children }: PartnerDashboa
   const [accountOpen, setAccountOpen] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const contentRef = useRef<HTMLElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -190,10 +193,10 @@ export function PartnerDashboardLayout({ partnerRole, children }: PartnerDashboa
   );
 
   const searchResults = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
+    const normalized = debouncedQuery.trim().toLowerCase();
     if (!normalized) return visibleNavigation;
     return visibleNavigation.filter((item) => item.label.toLowerCase().includes(normalized));
-  }, [query, visibleNavigation]);
+  }, [debouncedQuery, visibleNavigation]);
 
   if (auth.loading) return <LoadingState label="Authorizing access" />;
   if (!user || !auth.isApproved || (activeRole && activeRole !== partnerRole)) {

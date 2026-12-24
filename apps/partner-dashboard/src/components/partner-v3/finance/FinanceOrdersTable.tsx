@@ -11,8 +11,11 @@ import {
   SortableIcon,
 } from '@c1rcle/icons';
 
+import { useDebouncedCallback, useDebouncedValue } from '@/lib/use-debounce';
+
 import styles from './finance.module.css';
 import { PayoutStatusBadge } from './PayoutStatusBadge';
+
 
 import type { FinanceOrder, FinanceOrderStatus } from '@/data/partner-data-source';
 
@@ -69,6 +72,7 @@ export function FinanceOrdersTable({
   const router = useRouter();
   const pathname = usePathname();
   const [search, setSearch] = useState(initialSearch);
+  const debouncedSearch = useDebouncedValue(search);
   const [status, setStatus] = useState<OrderStatusFilter>(initialStatus);
   const [sort, setSort] = useState<OrderSort | null>(initialSort);
   const [direction, setDirection] = useState<SortDirection>(initialDirection);
@@ -107,7 +111,7 @@ export function FinanceOrdersTable({
   };
 
   const visibleRows = useMemo(() => {
-    const normalized = search.trim().toLocaleLowerCase('en-IN');
+    const normalized = debouncedSearch.trim().toLocaleLowerCase('en-IN');
     const filtered = rows.filter((row) => {
       const matchesStatus = status === 'All' || row.status === status;
       const matchesSearch =
@@ -123,11 +127,14 @@ export function FinanceOrdersTable({
       const rightValue = sort === 'tickets' ? right.tickets : amountValue(right.amount);
       return (leftValue - rightValue) * (direction === 'asc' ? 1 : -1);
     });
-  }, [direction, rows, search, sort, status]);
+  }, [debouncedSearch, direction, rows, sort, status]);
 
+  const updateSearchUrl = useDebouncedCallback((value: string) => {
+    updateUrl({ search: value });
+  });
   const updateSearch = (value: string) => {
     setSearch(value);
-    updateUrl({ search: value });
+    updateSearchUrl(value);
   };
   const updateStatus = (value: OrderStatusFilter) => {
     setStatus(value);
@@ -272,7 +279,11 @@ export function FinanceOrdersTable({
           </tbody>
         </table>
         {visibleRows.length === 0 ? (
-          <div className={styles['financeEmpty']}>No orders match these filters.</div>
+          <div className={styles['financeEmpty']}>
+            {rows.length === 0
+              ? 'No orders yet. Your orders will appear here once tickets are sold.'
+              : 'No orders match these filters.'}
+          </div>
         ) : null}
       </div>
       {detailsOrder ? (

@@ -14,8 +14,10 @@ import {
   listPartnerTickets,
   sendPartnerTicketReply,
 } from '@/lib/support/support-repository';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from './PartnerSupport.module.css';
+
 
 import type { PartnerSupportTicket } from '@/lib/support/support-repository';
 import type { SupportTicketPriority } from '@c1rcle/contracts';
@@ -49,6 +51,7 @@ export function PartnerSupportScreen({ initialTickets }: PartnerSupportScreenPro
   const [reloadCount, setReloadCount] = useState(0);
   const [filter, setFilter] = useState<'all' | 'active' | 'closed'>('all');
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
 
   // Modals & Drawers
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -134,7 +137,7 @@ export function PartnerSupportScreen({ initialTickets }: PartnerSupportScreenPro
   const metricsUnknown = loading || (loadError !== null && tickets.length === 0);
 
   const filteredTickets = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     return tickets.filter((t) => {
       const matchesFilter =
         filter === 'all' ||
@@ -151,7 +154,7 @@ export function PartnerSupportScreen({ initialTickets }: PartnerSupportScreenPro
 
       return matchesFilter && matchesQuery;
     });
-  }, [tickets, filter, query]);
+  }, [tickets, filter, debouncedQuery]);
 
   const handleCreateSubmit = async (e: SyntheticEvent) => {
     e.preventDefault();

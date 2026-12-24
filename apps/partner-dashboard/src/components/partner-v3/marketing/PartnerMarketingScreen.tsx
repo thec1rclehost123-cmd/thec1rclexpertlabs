@@ -1,13 +1,15 @@
 'use client';
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { FixtureBadge } from '@/components/partner-v3/FixtureBadge';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { useDebouncedCallback, useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from './marketing.module.css';
 import { BroadcastDialog, MarketingCampaignCard, MarketingComposer } from './MarketingParts';
+
 
 import type {
   MarketingAudienceType,
@@ -66,9 +68,15 @@ export function PartnerMarketingScreen({ data }: { readonly data: MarketingData 
   const broadcastOpen = searchParams.get('broadcast') === '1';
 
   const [searchInput, setSearchInput] = useState(search);
+  const debouncedSearch = useDebouncedValue(searchInput);
+  // Last value this screen wrote to the URL, so a late URL update from our own
+  // debounced write doesn't clobber what the user has typed since.
+  const writtenSearchRef = useRef(search);
   useEffect(() => {
+    if (search === writtenSearchRef.current) return;
+    writtenSearchRef.current = search;
     // URL state is the source of truth when browser history changes.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+     
     setSearchInput(search);
   }, [search]);
 
@@ -109,13 +117,18 @@ export function PartnerMarketingScreen({ data }: { readonly data: MarketingData 
     else router.replace(href, { scroll: false });
   };
 
+  const updateSearchUrl = useDebouncedCallback((value: string) => {
+    writtenSearchRef.current = value;
+    updateQuery({ search: value || undefined });
+  });
+
   const filteredAttendees = useMemo(
     () =>
       data.attendees.filter((attendee) => {
         const matchesEvent = eventFilter === 'all' || attendee.eventId === eventFilter;
         const matchesSource = sourceFilter === 'all' || attendee.source === sourceFilter;
         const matchesDate = !dateFilter || attendee.date === dateFilter;
-        const query = searchInput.trim().toLowerCase();
+        const query = debouncedSearch.trim().toLowerCase();
         const matchesSearch =
           !query ||
           [attendee.name, attendee.contact, attendee.email].some((value) =>
@@ -123,7 +136,7 @@ export function PartnerMarketingScreen({ data }: { readonly data: MarketingData 
           );
         return matchesEvent && matchesSource && matchesDate && matchesSearch;
       }),
-    [data.attendees, dateFilter, eventFilter, searchInput, sourceFilter],
+    [data.attendees, dateFilter, debouncedSearch, eventFilter, sourceFilter],
   );
 
   const filteredCampaigns = useMemo(
@@ -132,7 +145,7 @@ export function PartnerMarketingScreen({ data }: { readonly data: MarketingData 
         const matchesStatus = campaignStatus === 'all' || campaign.status === campaignStatus;
         const matchesEvent =
           eventFilter === 'all' || !campaign.eventId || campaign.eventId === eventFilter;
-        const query = searchInput.trim().toLowerCase();
+        const query = debouncedSearch.trim().toLowerCase();
         const matchesSearch =
           !query ||
           [campaign.title, campaign.meta, campaign.audienceLabel].some((value) =>
@@ -140,7 +153,7 @@ export function PartnerMarketingScreen({ data }: { readonly data: MarketingData 
           );
         return matchesStatus && matchesEvent && matchesSearch;
       }),
-    [campaignStatus, data.campaigns, eventFilter, searchInput],
+    [campaignStatus, data.campaigns, debouncedSearch, eventFilter],
   );
 
   const selectedVisible = filteredAttendees.filter((attendee) =>
@@ -275,7 +288,7 @@ export function PartnerMarketingScreen({ data }: { readonly data: MarketingData 
               dateMenuOpen={dateMenuOpen}
               onSearch={(value) => {
                 setSearchInput(value);
-                updateQuery({ search: value || undefined });
+                updateSearchUrl(value);
               }}
               onEventMenu={() => {
                 setEventMenuOpen((open) => !open);

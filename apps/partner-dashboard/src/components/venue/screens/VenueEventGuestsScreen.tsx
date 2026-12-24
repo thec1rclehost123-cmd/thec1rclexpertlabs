@@ -7,9 +7,11 @@ import { CloseIcon, ExportIcon, FilterIcon, SearchIcon, SendIcon } from '@c1rcle
 
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from '../event-detail/VenueEventDetail.module.css';
 import { useVenueStudio } from '../store';
+
 
 import type { VenueEventGuestsModel } from '../event-detail-model';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -24,6 +26,7 @@ export function VenueEventGuestsScreen({
   const auth = useDashboardAuth();
   const venue = useVenueStudio();
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [ticket, setTicket] = useState<'all' | 'VIP Table' | 'GA'>('all');
   const [selectedGuestId, setSelectedGuestId] = useState<string | null>(null);
   const drawerRef = useRef<HTMLDialogElement>(null);
@@ -32,7 +35,7 @@ export function VenueEventGuestsScreen({
   const guests = useMemo(() => model?.guests ?? [], [model]);
 
   const visibleGuests = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
+    const normalized = debouncedQuery.trim().toLowerCase();
     return guests.filter((guest) => {
       const matchesQuery =
         !normalized ||
@@ -42,7 +45,7 @@ export function VenueEventGuestsScreen({
       const matchesTicket = ticket === 'all' || guest.ticketType === ticket;
       return matchesQuery && matchesTicket;
     });
-  }, [guests, query, ticket]);
+  }, [guests, debouncedQuery, ticket]);
 
   const selectedGuest = guests.find((guest) => guest.id === selectedGuestId) ?? null;
 

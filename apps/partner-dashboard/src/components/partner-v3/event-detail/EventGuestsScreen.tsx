@@ -46,6 +46,7 @@ export function EventGuestsScreen({
             <SearchIcon size={15} aria-hidden="true" />
             <input
               aria-label="Search by name"
+              key={search}
               defaultValue={search}
               name="search"
               placeholder="Search by name..."

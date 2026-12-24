@@ -95,6 +95,7 @@ export function AudienceWorkspace({
           <span>Search attendees by name</span>
           <input
             name="search"
+            key={search}
             defaultValue={search}
             placeholder="Search attendees by name…"
             maxLength={120}

@@ -15,10 +15,12 @@ import {
 } from '@c1rcle/icons';
 
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import { filterVenueEvents } from '../venue-events-filter';
 
 import styles from './VenueEvents.module.css';
+
 
 import type {
   EventStatus,
@@ -50,6 +52,7 @@ const statusTone = (event: VenueEvent): 'success' | 'warning' | 'danger' | 'neut
 export function VenueEventsExplorer({ source }: { readonly source: VenueEventSource }) {
   const [tab, setTab] = useState<VenueEventTab>('upcoming');
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [status, setStatus] = useState('all');
   const [venue, setVenue] = useState('all');
   const [month, setMonth] = useState('all');
@@ -64,11 +67,11 @@ export function VenueEventsExplorer({ source }: { readonly source: VenueEventSou
     [source.events],
   );
   const visibleEvents = useMemo(
-    () => filterVenueEvents(source.events, { tab, query, status, venue, month }),
-    [month, query, source.events, status, tab, venue],
+    () => filterVenueEvents(source.events, { tab, query: debouncedQuery, status, venue, month }),
+    [month, debouncedQuery, source.events, status, tab, venue],
   );
   const hasFilters = status !== 'all' || venue !== 'all' || month !== 'all';
-  const hasSearchOrFilters = Boolean(query.trim()) || hasFilters;
+  const hasSearchOrFilters = Boolean(debouncedQuery.trim()) || hasFilters;
 
   useEffect(() => {
     if (!filtersOpen) return undefined;
