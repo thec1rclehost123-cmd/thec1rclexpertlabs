@@ -1,6 +1,6 @@
-import Image from 'next/image';
 import Link from 'next/link';
 
+import { CatalogImage as Image } from '@/components/media/CatalogImage';
 import { getEventAccentClasses } from '@/features/event-detail/eventDetailPalette';
 
 import type { BookingConfirmationFixture, BookingEventFixture } from '../types/booking.types';

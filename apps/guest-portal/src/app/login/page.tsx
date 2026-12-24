@@ -1,5 +1,7 @@
 import { Suspense } from 'react';
 
+import { getServerEnv } from '@c1rcle/config';
+
 import { buildPrivateMetadata } from '@/lib/seo/metadata';
 
 import { LoginPageClient } from './login-page-client';
@@ -14,7 +16,7 @@ export const metadata: Metadata = buildPrivateMetadata(
 export default function LoginPage() {
   return (
     <Suspense fallback={null}>
-      <LoginPageClient />
+      <LoginPageClient requirePhone={getServerEnv().REQUIRE_PHONE_VERIFICATION} />
     </Suspense>
   );
 }

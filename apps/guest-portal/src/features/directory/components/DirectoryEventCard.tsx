@@ -1,5 +1,6 @@
-import Image from 'next/image';
 import Link from 'next/link';
+
+import { CatalogImage as Image } from '@/components/media/CatalogImage';
 
 import type { DirectoryEventSummary } from '../types/directory.types';
 

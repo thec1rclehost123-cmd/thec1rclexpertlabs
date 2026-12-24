@@ -1,11 +1,12 @@
 import Link from 'next/link';
 
 import { Breadcrumbs } from '@/components/seo/Breadcrumbs';
-import { hasEventEnded } from '@/features/events/event-catalog.fixture';
+import { hasEventEnded } from '@/features/events/event-ended';
 
 import { getEventAccentClasses, getGuestToneClass } from '../eventDetailPalette';
 
 import { EventPosterPanel } from './EventPosterPanel';
+import { EventStickyBuyBar } from './EventStickyBuyBar';
 import { EventTicketSelectorClient } from './EventTicketSelectorClient';
 import { GuestlistPreviewClient } from './GuestlistPreviewClient';
 
@@ -35,6 +36,10 @@ const lifecycleCopy: Partial<Record<EventLifecycle, { title: string; detail: str
   cancelled: {
     title: 'Event cancelled',
     detail: 'The organizer has cancelled this event. Explore current experiences instead.',
+  },
+  unavailable: {
+    title: 'Tickets unavailable',
+    detail: 'There are no tickets on sale for this event right now.',
   },
   completed: {
     title: 'Event completed',
@@ -114,53 +119,65 @@ export function EventDetailView({ event }: { event: EventDetailFixture }) {
             </h1>
 
             <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 border-t border-white/10 pt-4 text-xs font-semibold text-white/55">
-              <Link
-                href={`/venue/${encodeURIComponent(event.venueId)}`}
-                className="transition-colors hover:text-white"
-              >
-                {event.venue} · {event.city}
-              </Link>
+              {event.venueId ? (
+                <Link
+                  href={`/venue/${encodeURIComponent(event.venueId)}`}
+                  className="transition-colors hover:text-white"
+                >
+                  {event.venue} · {event.city}
+                </Link>
+              ) : (
+                <span>{[event.venue, event.city].filter(Boolean).join(' · ')}</span>
+              )}
               <span>{eventDateFormatter.format(new Date(event.startsAt))}</span>
             </div>
 
-            <Link
-              href={`/host/${encodeURIComponent(event.hostId)}`}
-              aria-label={`View host ${event.host}`}
-              className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-full border border-white/10 bg-black/25 px-4 py-2 text-xs text-white/55 transition-colors hover:border-white/20 hover:text-white"
-            >
-              <span>Hosted by</span>
-              <span className="font-bold text-white">{event.host}</span>
-              <span
-                aria-label="Verified host"
-                className="flex size-5 items-center justify-center rounded-full bg-orange-500 text-[11px] font-black text-white"
+            {event.hostId && (
+              <Link
+                href={`/host/${encodeURIComponent(event.hostId)}`}
+                aria-label={`View host ${event.host}`}
+                className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-full border border-white/10 bg-black/25 px-4 py-2 text-xs text-white/55 transition-colors hover:border-white/20 hover:text-white"
               >
-                ✓
-              </span>
-            </Link>
+                <span>Hosted by</span>
+                <span className="font-bold text-white">{event.host}</span>
+                <span
+                  aria-label="Verified host"
+                  className="flex size-5 items-center justify-center rounded-full bg-orange-500 text-[11px] font-black text-white"
+                >
+                  ✓
+                </span>
+              </Link>
+            )}
 
             <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                <div
-                  className="flex shrink-0 -space-x-2"
-                  aria-label={`${String(event.interestedCount)} interested`}
-                >
-                  {event.guests.slice(0, 5).map((guest) => (
-                    <Link
-                      key={guest.id}
-                      href={`/profile/${encodeURIComponent(guest.id)}`}
-                      aria-label={`View ${guest.name} profile`}
-                      title={guest.name}
-                      className={`flex size-9 items-center justify-center rounded-full border-2 border-black text-[9px] font-black text-black ${getGuestToneClass(guest.tone)}`}
-                    >
-                      {guest.initials}
-                    </Link>
-                  ))}
+              {event.guests.length > 0 && (
+                <div className="flex min-w-0 items-center gap-3">
+                  <div
+                    className="flex shrink-0 -space-x-2"
+                    aria-label={`${String(event.interestedCount)} interested`}
+                  >
+                    {event.guests.slice(0, 5).map((guest) => (
+                      <Link
+                        key={guest.id}
+                        href={`/profile/${encodeURIComponent(guest.id)}`}
+                        aria-label={`View ${guest.name} profile`}
+                        title={guest.name}
+                        className={`flex size-9 items-center justify-center rounded-full border-2 border-black text-[9px] font-black text-black ${getGuestToneClass(guest.tone)}`}
+                      >
+                        {guest.initials}
+                      </Link>
+                    ))}
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-white">
+                      {event.interestedCount} interested
+                    </p>
+                    <p className="text-[9px] uppercase tracking-[0.18em] text-white/35">
+                      Guestlist
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-sm font-bold text-white">{event.interestedCount} interested</p>
-                  <p className="text-[9px] uppercase tracking-[0.18em] text-white/35">Guestlist</p>
-                </div>
-              </div>
+              )}
               <Link
                 href={`/checkout/${event.slug}`}
                 className="flex min-h-11 items-center justify-center rounded-full bg-white px-6 py-3 text-center text-[10px] font-black uppercase tracking-[0.2em] text-black transition-transform hover:scale-[1.02] active:scale-[0.98] motion-reduce:transition-none"
@@ -185,11 +202,13 @@ export function EventDetailView({ event }: { event: EventDetailFixture }) {
               </div>
             </EventPanel>
 
-            <GuestlistPreviewClient
-              accentTone={event.accentTone}
-              guests={event.guests}
-              interestedCount={event.interestedCount}
-            />
+            {event.guests.length > 0 && (
+              <GuestlistPreviewClient
+                accentTone={event.accentTone}
+                guests={event.guests}
+                interestedCount={event.interestedCount}
+              />
+            )}
 
             <EventPanel accentTone={event.accentTone} label="Location" title={event.venue}>
               <p className="text-sm text-white/50">{event.address}</p>
@@ -217,16 +236,11 @@ export function EventDetailView({ event }: { event: EventDetailFixture }) {
         </div>
       </div>
 
-      {/* Phones only: on desktop the ticket panel stays in view, and a fixed bar
-          there covered the ticket section heading. */}
-      <div className="fixed inset-x-0 bottom-4 z-40 px-4 lg:hidden">
-        <Link
-          href={`/checkout/${event.slug}`}
-          className={`mx-auto flex min-h-14 max-w-xl items-center justify-center rounded-full px-7 py-3 text-center text-sm font-black text-white transition-transform hover:scale-[1.015] active:scale-[0.985] motion-reduce:transition-none ${accent.solid} ${accent.stickyShadow}`}
-        >
-          {buyLabel}
-        </Link>
-      </div>
+      <EventStickyBuyBar
+        accentTone={event.accentTone}
+        href={`/checkout/${event.slug}`}
+        label={buyLabel}
+      />
     </div>
   );
 }

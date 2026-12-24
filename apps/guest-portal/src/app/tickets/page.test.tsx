@@ -1,7 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { clearSession, useSessionStore } from '@c1rcle/auth';
+import { TicketsGuestView } from '../../features/tickets/components/TicketsGuestView';
+import { ticketsFixture } from '../../features/tickets/fixtures/tickets.fixture';
 
 import TicketsPage from './page';
 
@@ -9,13 +10,20 @@ vi.mock('@/lib/auth/require-session', () => ({
   requireGuestSession: vi.fn(() => Promise.resolve({ user: { id: 'test-user' } })),
 }));
 
-describe('TicketsPage fixture wallet', () => {
-  beforeEach(() => {
-    clearSession();
-  });
+vi.mock('@/lib/account/account-data', async () => {
+  const fixture = await import('../../features/tickets/fixtures/tickets.fixture');
+  return { getTicketWallet: () => Promise.resolve(fixture.ticketsFixture.userWallet) };
+});
 
-  it('renders the logged-out guest ticket showcase without wallet passes', async () => {
-    render(await TicketsPage());
+describe('TicketsPage fixture wallet', () => {
+  it('renders the logged-out guest ticket showcase without wallet passes', () => {
+    render(
+      <TicketsGuestView
+        headline={ticketsFixture.headline}
+        tagline={ticketsFixture.tagline}
+        items={ticketsFixture.items}
+      />,
+    );
 
     expect(screen.getByRole('heading', { level: 1, name: 'TICKETS' })).toBeInTheDocument();
     expect(
@@ -27,10 +35,10 @@ describe('TicketsPage fixture wallet', () => {
     expect(screen.queryByText('NEON RITUAL VOL. 3')).not.toBeInTheDocument();
   });
 
-  it('renders the fixture wallet only for an authenticated session', async () => {
-    useSessionStore.setState({ accessToken: 'fixture-access-token', status: 'authenticated' });
+  it('shows the wallet to a signed-in guest right after a page load', async () => {
     render(await TicketsPage());
 
+    expect(screen.queryByText('LOGIN TO ACCESS')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'CURRENT PASSES' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'HISTORY' })).toBeInTheDocument();
     expect(screen.getByText('AFTER HOURS: TECHNO RITUAL')).toBeInTheDocument();
@@ -38,7 +46,6 @@ describe('TicketsPage fixture wallet', () => {
   });
 
   it('switches to history tab and displays past tickets', async () => {
-    useSessionStore.setState({ accessToken: 'fixture-access-token', status: 'authenticated' });
     render(await TicketsPage());
 
     const historyTab = screen.getByRole('button', { name: 'HISTORY' });
@@ -48,7 +55,6 @@ describe('TicketsPage fixture wallet', () => {
   });
 
   it('opens a deliberately non-scannable ticket preview', async () => {
-    useSessionStore.setState({ accessToken: 'fixture-access-token', status: 'authenticated' });
     render(await TicketsPage());
 
     const viewPassButtons = screen.getAllByRole('button', { name: 'VIEW PASS PREVIEW' });

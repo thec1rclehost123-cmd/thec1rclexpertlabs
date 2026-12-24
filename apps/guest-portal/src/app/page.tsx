@@ -1,12 +1,13 @@
 import Link from 'next/link';
+import { unstable_rethrow } from 'next/navigation';
 
-import { hasEventEnded } from '@/features/events/event-catalog.fixture';
-import { exploreFixture } from '@/features/explore/fixtures/explore.fixture';
 import { HomeFeaturedDropsClient } from '@/features/home/components/HomeFeaturedDropsClient';
 import { HomeFeaturedEvents } from '@/features/home/components/HomeFeaturedEvents';
 import { HomeHero } from '@/features/home/components/HomeHero';
 import { PhotoStringGallery } from '@/features/home/components/PhotoStringGallery';
 import { homeFixture } from '@/features/home/fixtures/home.fixture';
+import { getCatalogEvents } from '@/lib/catalog/catalog-data';
+import { byFeaturedOrder } from '@/lib/catalog/mappers';
 import { JsonLd } from '@/lib/seo/json-ld';
 import { buildPublicMetadata } from '@/lib/seo/metadata';
 import { getPublicEventsForSitemap } from '@/lib/seo/public-data';
@@ -25,9 +26,23 @@ export function generateMetadata(): Metadata {
 
 export const revalidate = 300;
 
+/** The rest of the homepage still works without events, so the section just hides. */
+async function getHomeEvents() {
+  try {
+    return byFeaturedOrder(await getCatalogEvents());
+  } catch (error) {
+    // Next.js uses thrown signals to switch a route to per-request rendering.
+    unstable_rethrow(error);
+    // eslint-disable-next-line no-console -- server log: the only trace of a hidden section
+    console.error('Homepage events could not be loaded', error);
+    return [];
+  }
+}
+
 export default async function HomePage() {
   const production = isProductionSeo();
   const authoritativeEvents = production ? await getPublicEventsForSitemap() : [];
+  const events = production ? [] : await getHomeEvents();
   const organization = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
@@ -82,10 +97,7 @@ export default async function HomePage() {
       ) : (
         <>
           <HomeFeaturedDropsClient content={homeFixture.drops} />
-          <HomeFeaturedEvents
-            content={homeFixture.featured}
-            events={exploreFixture.events.filter((event) => !hasEventEnded(event))}
-          />
+          <HomeFeaturedEvents content={homeFixture.featured} events={events} />
         </>
       )}
       <PhotoStringGallery />

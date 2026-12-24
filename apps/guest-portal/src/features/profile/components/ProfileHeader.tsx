@@ -32,7 +32,13 @@ export function ProfileHeader({ identity }: { identity: ProfileIdentity }) {
               {identity.displayName}
             </h1>
             <p className="mt-4 text-sm font-semibold text-white/50">
-              {identity.city} · Joined {joinedFormatter.format(new Date(identity.memberSince))}
+              {[
+                identity.city,
+                identity.memberSince &&
+                  `Joined ${joinedFormatter.format(new Date(identity.memberSince))}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
           </div>
         </div>

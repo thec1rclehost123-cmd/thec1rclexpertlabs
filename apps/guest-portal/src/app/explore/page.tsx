@@ -1,9 +1,9 @@
 import Link from 'next/link';
 
-import { hasEventEnded } from '@/features/events/event-catalog.fixture';
 import { ExploreDiscoveryClient } from '@/features/explore/components/ExploreDiscoveryClient';
 import { ExploreHeroCarouselClient } from '@/features/explore/components/ExploreHeroCarouselClient';
-import { exploreFixture } from '@/features/explore/fixtures/explore.fixture';
+import { getCatalogEvents } from '@/lib/catalog/catalog-data';
+import { byFeaturedOrder, toExploreCities } from '@/lib/catalog/mappers';
 import { JsonLd } from '@/lib/seo/json-ld';
 import { buildPublicMetadata } from '@/lib/seo/metadata';
 import { getPublicEventsForSitemap } from '@/lib/seo/public-data';
@@ -28,6 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function ExplorePage() {
   const production = isProductionSeo();
   const authoritativeEvents = production ? await getPublicEventsForSitemap() : [];
+  const events = production ? [] : byFeaturedOrder(await getCatalogEvents());
   const itemList = {
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',
@@ -80,15 +81,10 @@ export default async function ExplorePage() {
       ) : (
         <>
           <section aria-label="Featured events">
-            <ExploreHeroCarouselClient
-              events={exploreFixture.featuredEvents.filter((event) => !hasEventEnded(event))}
-            />
+            <ExploreHeroCarouselClient events={events.slice(0, 3)} />
           </section>
 
-          <ExploreDiscoveryClient
-            events={exploreFixture.events.filter((event) => !hasEventEnded(event))}
-            cities={exploreFixture.cities}
-          />
+          <ExploreDiscoveryClient events={events} cities={toExploreCities(events)} />
         </>
       )}
     </div>

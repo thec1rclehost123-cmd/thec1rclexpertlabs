@@ -3,6 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 
 import HostsPage from './page';
 
+vi.mock('@/lib/catalog/catalog-data', async () => {
+  const { hostDirectoryFixtures, venueDirectoryFixtures } =
+    await import('@/features/directory/fixtures/directory.fixture');
+  return {
+    getCatalogDirectory: () =>
+      Promise.resolve({ hosts: hostDirectoryFixtures, venues: venueDirectoryFixtures }),
+  };
+});
+
 vi.mock('next/image', () => ({
   default: ({ alt, fill: _fill, ...props }: React.ComponentProps<'img'> & { fill?: boolean }) => (
     // eslint-disable-next-line @next/next/no-img-element
@@ -11,8 +20,8 @@ vi.mock('next/image', () => ({
 }));
 
 describe('HostsPage', () => {
-  it('renders host and venue discovery with real profile destinations', () => {
-    render(<HostsPage />);
+  it('renders host and venue discovery with real profile destinations', async () => {
+    render(await HostsPage());
 
     expect(
       screen.getByRole('heading', { level: 1, name: 'DISCOVER HOSTS & VENUES' }),
@@ -33,8 +42,8 @@ describe('HostsPage', () => {
     expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
   });
 
-  it('filters venues and hosts by city and shows an empty state', () => {
-    render(<HostsPage />);
+  it('filters venues and hosts by city and shows an empty state', async () => {
+    render(await HostsPage());
 
     expect(screen.getByText('6 results')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Pune' }));

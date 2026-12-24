@@ -5,8 +5,8 @@
  * from `@c1rcle/config`.
  *
  * Auth model: the guest's browser holds the Better Auth session cookie
- * (host-scoped, SameSite=Lax). These routes forward that exact cookie header
- * to the gateway, whose auth plugin resolves the actor from it — the same
+ * (host-scoped, SameSite=Lax). These routes forward that cookie header (plus
+ * the `__Secure-` twin a production gateway reads) to the gateway, whose auth plugin resolves the actor from it — the same
  * path `requireGuestSession`/`getServerSession` already uses. SameSite=Lax
  * already stops cross-site POSTs from carrying the cookie; `assertSameOrigin`
  * is the second line for state-changing routes.
@@ -21,8 +21,61 @@ function gatewayBaseUrl(): string {
   return getClientEnv().NEXT_PUBLIC_API_BASE_URL.replace(/\/$/, '');
 }
 
+/** Name the frontend uses for the Better-Auth session cookie (proxy + BFF). */
+export const SESSION_COOKIE_NAME = 'better-auth.session_token';
+
+/**
+ * A production gateway (`useSecureCookies`) itself reads the `__Secure-`
+ * prefixed session cookie; a development gateway reads the unprefixed name.
+ * The frontend always stores the unprefixed name (see `rescopeSessionCookies`),
+ * so when forwarding browser cookies to the gateway we emit both names with
+ * the same value — the gateway picks whichever name it is configured for, and
+ * the other is ignored.
+ */
+export function withGatewaySessionCookieName(
+  cookieHeader: string | null | undefined,
+): string | null | undefined {
+  if (cookieHeader === undefined || cookieHeader === null || cookieHeader.length === 0) {
+    return cookieHeader;
+  }
+  if (cookieHeader.includes(`__Secure-${SESSION_COOKIE_NAME}=`)) {
+    return cookieHeader;
+  }
+  const match = new RegExp(`(?:^|;)\\s*${escapeRegExp(SESSION_COOKIE_NAME)}=([^;]+)`).exec(
+    cookieHeader,
+  );
+  if (match === null) {
+    return cookieHeader;
+  }
+  const value = match[1];
+  if (value === undefined) {
+    return cookieHeader;
+  }
+  return `${cookieHeader}; __Secure-${SESSION_COOKIE_NAME}=${value}`;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function newRequestId(): string {
   return crypto.randomUUID();
+}
+
+/**
+ * `next dev` reports `req.nextUrl.origin` as `localhost` even when the page is
+ * opened on a LAN address (e.g. `http://192.168.1.18:3000`), so also accept an
+ * `Origin` whose host equals the request's `Host` header — which a cross-site
+ * page cannot forge.
+ */
+function originMatchesHost(origin: string, req: NextRequest): boolean {
+  const host = req.headers.get('host');
+  if (host === null) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -32,7 +85,7 @@ function newRequestId(): string {
  */
 export function assertSameOrigin(req: NextRequest): NextResponse | null {
   const origin = req.headers.get('origin');
-  if (origin !== null && origin !== req.nextUrl.origin) {
+  if (origin !== null && origin !== req.nextUrl.origin && !originMatchesHost(origin, req)) {
     return errorEnvelope('forbidden', 'Cross-origin request rejected.', 403);
   }
   if (req.headers.get('sec-fetch-site') === 'cross-site') {
@@ -47,7 +100,7 @@ export function errorEnvelope(code: string, message: string, status: number): Ne
 }
 
 interface ForwardInit {
-  readonly method: 'GET' | 'POST';
+  readonly method: 'GET' | 'POST' | 'PATCH';
   readonly body?: unknown;
   readonly cookie?: string | null;
 }
@@ -62,8 +115,9 @@ export async function forwardToGateway(path: string, init: ForwardInit): Promise
   if (init.body !== undefined) {
     headers['content-type'] = 'application/json';
   }
-  if (init.cookie !== undefined && init.cookie !== null && init.cookie.length > 0) {
-    headers['cookie'] = init.cookie;
+  const cookieHeader = withGatewaySessionCookieName(init.cookie);
+  if (cookieHeader !== undefined && cookieHeader !== null && cookieHeader.length > 0) {
+    headers['cookie'] = cookieHeader;
   }
   if (init.method === 'POST') {
     headers['idempotency-key'] = crypto.randomUUID();

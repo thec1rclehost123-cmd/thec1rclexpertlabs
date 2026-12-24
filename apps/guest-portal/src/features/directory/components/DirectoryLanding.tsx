@@ -1,8 +1,9 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
 import React, { useState } from 'react';
+
+import { CatalogImage as Image } from '@/components/media/CatalogImage';
 
 import type { HostDirectoryProfile, VenueDirectoryProfile } from '../types/directory.types';
 
@@ -18,7 +19,9 @@ export function DirectoryLanding({
   const [selectedCity, setSelectedCity] = useState<string | null>(null);
 
   // City chips come from the data itself, so every chip can match something.
-  const cityFilters = [...new Set([...venues, ...hosts].map((entry) => entry.city))].sort();
+  const cityFilters = [...new Set([...venues, ...hosts].map((entry) => entry.city))]
+    .filter(Boolean)
+    .sort();
   const query = search.trim().toLowerCase();
   const matchesCity = (city: string) => selectedCity === null || city === selectedCity;
 
@@ -290,7 +293,7 @@ export function DirectoryLanding({
                   <div className="flex flex-1 flex-col justify-between p-6 sm:p-7">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-widest text-white/45">
-                        {host.neighborhood}, {host.city}
+                        {[host.neighborhood, host.city].filter(Boolean).join(', ')}
                       </p>
                       <h3 className="mt-2 text-2xl sm:text-3xl font-black uppercase tracking-tight text-white">
                         {host.name}

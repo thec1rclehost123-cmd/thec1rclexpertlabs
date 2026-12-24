@@ -1,7 +1,8 @@
 'use client';
 
-import Image from 'next/image';
 import { useEffect, useState } from 'react';
+
+import { CatalogImage as Image } from '@/components/media/CatalogImage';
 
 import type { PublicProfileMedia } from '../../types/directory.types';
 

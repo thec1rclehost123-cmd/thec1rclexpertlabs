@@ -2,11 +2,9 @@ import { notFound } from 'next/navigation';
 
 import { PrivateDataUnavailable } from '@/components/private/PrivateDataUnavailable';
 import { ConfirmationView } from '@/features/booking/components/ConfirmationView';
-import {
-  findBookingConfirmationFixture,
-  findBookingEventFixture,
-} from '@/features/booking/fixtures/booking.fixture';
+import { buildPreviewConfirmation } from '@/features/booking/preview-confirmation';
 import { requireGuestSession } from '@/lib/auth/require-session';
+import { getCatalogBookingEvent } from '@/lib/catalog/catalog-data';
 import { buildPrivateMetadata } from '@/lib/seo/metadata';
 import { isProductionSeo } from '@/lib/seo/site';
 
@@ -29,11 +27,10 @@ export default async function ConfirmationPage({ params }: ConfirmationPageProps
   const { id } = await params;
   await requireGuestSession(`/confirmation/${encodeURIComponent(id)}`);
   if (isProductionSeo()) return <PrivateDataUnavailable title="Confirmation unavailable" />;
-  const confirmation = findBookingConfirmationFixture(decodeURIComponent(id));
-  if (!confirmation) notFound();
+  const orderId = decodeURIComponent(id);
+  if (!orderId.startsWith('preview-')) notFound();
+  const event = await getCatalogBookingEvent(orderId.slice('preview-'.length));
+  if (event === null) notFound();
 
-  const event = findBookingEventFixture(confirmation.eventId);
-  if (!event) notFound();
-
-  return <ConfirmationView confirmation={confirmation} event={event} />;
+  return <ConfirmationView confirmation={buildPreviewConfirmation(event)} event={event} />;
 }

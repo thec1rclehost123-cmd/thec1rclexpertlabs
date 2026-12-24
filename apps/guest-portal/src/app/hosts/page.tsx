@@ -1,8 +1,5 @@
 import { DirectoryLanding } from '@/features/directory/components/DirectoryLanding';
-import {
-  hostDirectoryFixtures,
-  venueDirectoryFixtures,
-} from '@/features/directory/fixtures/directory.fixture';
+import { getCatalogDirectory } from '@/lib/catalog/catalog-data';
 import { buildPublicMetadata } from '@/lib/seo/metadata';
 import { isProductionSeo } from '@/lib/seo/site';
 
@@ -18,12 +15,9 @@ export function generateMetadata(): Metadata {
   });
 }
 
-export default function HostsPage() {
-  const production = isProductionSeo();
-  return (
-    <DirectoryLanding
-      hosts={production ? [] : hostDirectoryFixtures}
-      venues={production ? [] : venueDirectoryFixtures}
-    />
-  );
+export default async function HostsPage() {
+  const { hosts, venues } = isProductionSeo()
+    ? { hosts: [], venues: [] }
+    : await getCatalogDirectory();
+  return <DirectoryLanding hosts={hosts} venues={venues} />;
 }

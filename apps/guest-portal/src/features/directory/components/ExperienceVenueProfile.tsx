@@ -1,7 +1,6 @@
-import Image from 'next/image';
 import Link from 'next/link';
 
-import { findHostDirectoryFixture } from '../fixtures/directory.fixture';
+import { CatalogImage as Image } from '@/components/media/CatalogImage';
 
 import {
   PublicProfileActions,
@@ -16,9 +15,7 @@ import type { ExperienceVenuePublicProfile } from '../types/directory.types';
 
 export function ExperienceVenueProfile({ profile }: { profile: ExperienceVenuePublicProfile }) {
   const primaryAction = profile.actions[0];
-  const collaborators = profile.collaboratorHostIds
-    .map((hostId) => findHostDirectoryFixture(hostId))
-    .filter((host) => host !== undefined);
+  const { collaborators } = profile;
 
   return (
     <PublicProfileShell

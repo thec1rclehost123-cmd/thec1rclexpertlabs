@@ -219,8 +219,3 @@ export function findCatalogEvent(eventId: string): CatalogEvent | undefined {
 export function startingPricePaise(event: Pick<CatalogEvent, 'tiers'>): number {
   return Math.min(...event.tiers.map((tier) => tier.pricePaise));
 }
-
-/** True once the event's end time has passed — it must no longer be bookable. */
-export function hasEventEnded(event: { endsAt: string }, now: number = Date.now()): boolean {
-  return Date.parse(event.endsAt) <= now;
-}

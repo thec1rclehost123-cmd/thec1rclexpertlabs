@@ -46,13 +46,17 @@ export function ProfileOverview({ profile }: { profile: ProfileFixture }) {
         <dl className="mt-6 space-y-5">
           <div>
             <dt className="text-[8px] font-black uppercase tracking-[0.2em] text-white/30">City</dt>
-            <dd className="mt-1 text-sm font-bold text-white">{profile.identity.city}</dd>
+            <dd className="mt-1 text-sm font-bold text-white">
+              {profile.identity.city || 'Not added'}
+            </dd>
           </div>
           <div>
             <dt className="text-[8px] font-black uppercase tracking-[0.2em] text-white/30">
               Instagram
             </dt>
-            <dd className="mt-1 text-sm font-bold text-white">@{profile.identity.instagram}</dd>
+            <dd className="mt-1 text-sm font-bold text-white">
+              {profile.identity.instagram ? `@${profile.identity.instagram}` : 'Not added'}
+            </dd>
           </div>
           <div>
             <dt className="text-[8px] font-black uppercase tracking-[0.2em] text-white/30">

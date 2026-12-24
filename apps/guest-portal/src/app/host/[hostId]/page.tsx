@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 
 import { AuthoritativeHostView } from '@/features/directory/components/AuthoritativePublicEntityView';
 import { HostProfileView } from '@/features/directory/components/HostProfileView';
-import { findHostPublicProfileFixture } from '@/features/directory/fixtures/public-profile.fixture';
+import { getCatalogHost } from '@/lib/catalog/catalog-data';
 import { buildPublicMetadata } from '@/lib/seo/metadata';
 import { getPublicHostForSeo, isEligiblePublicHost } from '@/lib/seo/public-data';
 import { isProductionSeo } from '@/lib/seo/site';
@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: HostProfilePageProps): Promis
 
   if (isProductionSeo()) notFound();
 
-  const host = findHostPublicProfileFixture(slug);
+  const host = await getCatalogHost(slug);
 
   if (!host) {
     return buildPublicMetadata({
@@ -55,7 +55,7 @@ export default async function HostProfilePage({ params }: HostProfilePageProps) 
   const slug = decodeURIComponent(hostId);
   const authoritativeHost = await getPublicHostForSeo(slug);
   if (authoritativeHost !== null) return <AuthoritativeHostView host={authoritativeHost} />;
-  const host = isProductionSeo() ? undefined : findHostPublicProfileFixture(slug);
+  const host = isProductionSeo() ? null : await getCatalogHost(slug);
 
   if (!host) notFound();
 

@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-
 import { EventDetailView } from '@/features/event-detail/components/EventDetailView';
 import {
   eventDetailFixtures,

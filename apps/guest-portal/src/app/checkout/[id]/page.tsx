@@ -2,9 +2,8 @@ import { notFound, redirect } from 'next/navigation';
 
 import { PrivateDataUnavailable } from '@/components/private/PrivateDataUnavailable';
 import { CheckoutView } from '@/features/booking/components/CheckoutView';
-import { findBookingEventFixture } from '@/features/booking/fixtures/booking.fixture';
-import { hasEventEnded } from '@/features/events/event-catalog.fixture';
 import { requireGuestSession } from '@/lib/auth/require-session';
+import { getCatalogBookingEvent, getCatalogEvent } from '@/lib/catalog/catalog-data';
 import { buildPrivateMetadata } from '@/lib/seo/metadata';
 import { isProductionSeo } from '@/lib/seo/site';
 
@@ -24,7 +23,7 @@ export async function generateMetadata({ params }: CheckoutPageProps): Promise<M
   }
 
   const { id } = await params;
-  const event = findBookingEventFixture(decodeURIComponent(id));
+  const event = await getCatalogEvent(decodeURIComponent(id));
 
   return buildPrivateMetadata(
     event ? 'Checkout' : 'Checkout unavailable',
@@ -34,12 +33,13 @@ export async function generateMetadata({ params }: CheckoutPageProps): Promise<M
 
 export default async function CheckoutPage({ params }: CheckoutPageProps) {
   const { id } = await params;
-  await requireGuestSession(`/checkout/${encodeURIComponent(id)}`);
+  await requireGuestSession(`/checkout/${encodeURIComponent(id)}`, { requirePhone: true });
   if (isProductionSeo()) return <PrivateDataUnavailable title="Checkout unavailable" />;
-  const event = findBookingEventFixture(decodeURIComponent(id));
-  if (!event) notFound();
-  // Past events are not bookable; the event page explains that it has ended.
-  if (hasEventEnded(event)) redirect(`/event/${encodeURIComponent(event.id)}`);
+  const slug = decodeURIComponent(id);
+  if ((await getCatalogEvent(slug)) === null) notFound();
+  const event = await getCatalogBookingEvent(slug);
+  // Past, paused and sold-out events are not bookable; the event page explains why.
+  if (event === null) redirect(`/event/${encodeURIComponent(slug)}`);
 
   return <CheckoutView event={event} />;
 }

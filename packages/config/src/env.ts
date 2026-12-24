@@ -91,6 +91,7 @@ export function getServerEnv(): ServerEnv {
       VERCEL_URL: process.env.VERCEL_URL,
       ANALYZE: process.env.ANALYZE,
       GATEWAY_READINESS_TOKEN: process.env.GATEWAY_READINESS_TOKEN,
+      REQUIRE_PHONE_VERIFICATION: process.env.REQUIRE_PHONE_VERIFICATION,
     },
     'server',
   );

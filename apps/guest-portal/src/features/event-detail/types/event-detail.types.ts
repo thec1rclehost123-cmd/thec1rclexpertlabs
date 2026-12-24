@@ -1,4 +1,4 @@
-export type EventLifecycle = 'scheduled' | 'paused' | 'cancelled' | 'completed';
+export type EventLifecycle = 'scheduled' | 'paused' | 'cancelled' | 'completed' | 'unavailable';
 export type EventAccentTone = 'pink' | 'purple' | 'red' | 'orange';
 export type EventGuestTone = 'yellow' | 'red' | 'purple';
 

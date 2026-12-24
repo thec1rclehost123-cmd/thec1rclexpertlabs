@@ -1,4 +1,4 @@
-import Image from 'next/image';
+import { CatalogImage as Image } from '@/components/media/CatalogImage';
 
 import {
   PublicProfileActions,

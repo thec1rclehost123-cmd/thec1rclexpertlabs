@@ -1,10 +1,10 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 
+import { CatalogImage as Image } from '@/components/media/CatalogImage';
 import { getEventAccentClasses } from '@/features/event-detail/eventDetailPalette';
 
 import type { BookingEventFixture } from '../types/booking.types';

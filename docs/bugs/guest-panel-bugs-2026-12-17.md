@@ -31,8 +31,6 @@ Tested: 17 December 2026  •  Guest Panel (local build shared by PIyu)  •  Te
 **Severity:** High  
 **Page:** Login page (/login)
 
-![Bug 1 screenshot 1](screenshots-2026-12-17/bug-01-1.jpg)
-
 **Steps to recreate:**
 
 1. Open the Guest Panel home page.
@@ -58,8 +56,6 @@ Tested: 17 December 2026  •  Guest Panel (local build shared by PIyu)  •  Te
 **Severity:** High  
 **Page:** Home page and Explore page (top-right menu icon)
 
-![Bug 2 screenshot 1](screenshots-2026-12-17/bug-02-1.jpg)
-
 **Steps to recreate:**
 
 1. Open the home page.
@@ -79,8 +75,6 @@ Tested: 17 December 2026  •  Guest Panel (local build shared by PIyu)  •  Te
 
 **Severity:** High  
 **Page:** Explore page (/explore)
-
-![Bug 3 screenshot 1](screenshots-2026-12-17/bug-03-1.jpg)
 
 **Steps to recreate:**
 
@@ -105,8 +99,6 @@ Tested: 17 December 2026  •  Guest Panel (local build shared by PIyu)  •  Te
 **Severity:** High  
 **Page:** Event detail page — Neon Nights (/event/neon-nights)
 
-![Bug 4 screenshot 1](screenshots-2026-12-17/bug-04-1.jpg)
-
 **Steps to recreate:**
 
 1. Open the Explore page.
@@ -127,10 +119,6 @@ Tested: 17 December 2026  •  Guest Panel (local build shared by PIyu)  •  Te
 
 **Severity:** High  
 **Page:** Explore cards vs event detail pages
-
-![Bug 5 screenshot 1](screenshots-2026-12-17/bug-05-1.jpg)
-
-![Bug 5 screenshot 2](screenshots-2026-12-17/bug-05-2.jpg)
 
 **Steps to recreate:**
 
@@ -153,10 +141,6 @@ Tested: 17 December 2026  •  Guest Panel (local build shared by PIyu)  •  Te
 **Severity:** Medium  
 **Page:** Hosts page (/hosts)
 
-![Bug 6 screenshot 1](screenshots-2026-12-17/bug-06-1.jpg)
-
-![Bug 6 screenshot 2](screenshots-2026-12-17/bug-06-2.jpg)
-
 **Steps to recreate:**
 
 1. Open the Hosts page. It shows 6 venues.
@@ -176,10 +160,6 @@ Tested: 17 December 2026  •  Guest Panel (local build shared by PIyu)  •  Te
 
 **Severity:** Medium  
 **Page:** Event detail pages and venue page
-
-![Bug 7 screenshot 1](screenshots-2026-12-17/bug-07-1.jpg)
-
-![Bug 7 screenshot 2](screenshots-2026-12-17/bug-07-2.jpg)
 
 **Steps to recreate:**
 
@@ -201,12 +181,6 @@ Tested: 17 December 2026  •  Guest Panel (local build shared by PIyu)  •  Te
 **Severity:** Medium  
 **Page:** /about, /privacy, /terms
 
-![Bug 8 screenshot 1](screenshots-2026-12-17/bug-08-1.jpg)
-
-![Bug 8 screenshot 2](screenshots-2026-12-17/bug-08-2.jpg)
-
-![Bug 8 screenshot 3](screenshots-2026-12-17/bug-08-3.jpg)
-
 **Steps to recreate:**
 
 1. Scroll to the footer and click "ABOUT".
@@ -225,10 +199,6 @@ Tested: 17 December 2026  •  Guest Panel (local build shared by PIyu)  •  Te
 
 **Severity:** Medium  
 **Page:** Home, event detail and venue pages (on scroll)
-
-![Bug 9 screenshot 1](screenshots-2026-12-17/bug-09-1.jpg)
-
-![Bug 9 screenshot 2](screenshots-2026-12-17/bug-09-2.jpg)
 
 **Steps to recreate:**
 
@@ -250,8 +220,6 @@ Tested: 17 December 2026  •  Guest Panel (local build shared by PIyu)  •  Te
 **Severity:** Medium  
 **Page:** Explore page — featured carousel
 
-![Bug 10 screenshot 1](screenshots-2026-12-17/bug-10-1.jpg)
-
 **Steps to recreate:**
 
 1. Open the Explore page.
@@ -271,8 +239,6 @@ Tested: 17 December 2026  •  Guest Panel (local build shared by PIyu)  •  Te
 
 **Severity:** Low  
 **Page:** Event detail page — Art Collective
-
-![Bug 11 screenshot 1](screenshots-2026-12-17/bug-11-1.jpg)
 
 **Steps to recreate:**
 

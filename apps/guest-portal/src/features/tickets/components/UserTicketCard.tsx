@@ -67,7 +67,7 @@ export function UserTicketCard({ ticket, onSelect, isPast = false }: UserTicketC
             </p>
 
             <p className="text-xs font-medium text-white/40 uppercase tracking-wider">
-              {ticket.venueName}, {ticket.city}
+              {[ticket.venueName, ticket.city].filter(Boolean).join(', ')}
             </p>
           </div>
 

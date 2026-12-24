@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 
 import { AuthoritativeVenueView } from '@/features/directory/components/AuthoritativePublicEntityView';
 import { VenueProfileView } from '@/features/directory/components/VenueProfileView';
-import { findVenuePublicProfileFixture } from '@/features/directory/fixtures/public-profile.fixture';
+import { getCatalogVenue } from '@/lib/catalog/catalog-data';
 import { buildPublicMetadata } from '@/lib/seo/metadata';
 import { getPublicVenueForSeo, isEligiblePublicVenue } from '@/lib/seo/public-data';
 import { isProductionSeo } from '@/lib/seo/site';
@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: VenueProfilePageProps): Promi
 
   if (isProductionSeo()) notFound();
 
-  const venue = findVenuePublicProfileFixture(slug);
+  const venue = await getCatalogVenue(slug);
 
   if (!venue) {
     return buildPublicMetadata({
@@ -56,7 +56,7 @@ export default async function VenueProfilePage({ params }: VenueProfilePageProps
   const slug = decodeURIComponent(venueId);
   const authoritativeVenue = await getPublicVenueForSeo(slug);
   if (authoritativeVenue !== null) return <AuthoritativeVenueView venue={authoritativeVenue} />;
-  const venue = isProductionSeo() ? undefined : findVenuePublicProfileFixture(slug);
+  const venue = isProductionSeo() ? null : await getCatalogVenue(slug);
 
   if (!venue) notFound();
 

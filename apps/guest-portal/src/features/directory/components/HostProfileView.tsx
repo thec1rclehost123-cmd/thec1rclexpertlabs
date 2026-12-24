@@ -1,4 +1,4 @@
-import Image from 'next/image';
+import { CatalogImage as Image } from '@/components/media/CatalogImage';
 
 import {
   PublicProfileActions,
@@ -113,94 +113,100 @@ export function HostProfileView({ host }: { host: HostPublicProfile }) {
           </div>
         </section>
 
-        <section aria-labelledby="host-prompts-heading" className="pb-20 sm:pb-28">
-          <PublicProfileSectionHeading
-            eyebrow="A little closer"
-            title="This is how we build a night"
-            id="host-prompts-heading"
-          />
-          <div className="mt-9 grid gap-4 lg:grid-cols-3">
-            {host.prompts.map((prompt, index) => (
-              <article
-                key={prompt.id}
-                data-profile-reveal
-                className={`relative min-h-[28rem] overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.03] p-6 sm:p-8 ${index === 0 ? 'lg:col-span-2' : ''}`}
-              >
-                {prompt.image && (
-                  <>
+        {host.prompts.length > 0 && (
+          <section aria-labelledby="host-prompts-heading" className="pb-20 sm:pb-28">
+            <PublicProfileSectionHeading
+              eyebrow="A little closer"
+              title="This is how we build a night"
+              id="host-prompts-heading"
+            />
+            <div className="mt-9 grid gap-4 lg:grid-cols-3">
+              {host.prompts.map((prompt, index) => (
+                <article
+                  key={prompt.id}
+                  data-profile-reveal
+                  className={`relative min-h-[28rem] overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.03] p-6 sm:p-8 ${index === 0 ? 'lg:col-span-2' : ''}`}
+                >
+                  {prompt.image && (
+                    <>
+                      <Image
+                        src={prompt.image.src}
+                        alt={prompt.image.alt}
+                        fill
+                        sizes={
+                          index === 0
+                            ? '(max-width: 1024px) 100vw, 66vw'
+                            : '(max-width: 1024px) 100vw, 33vw'
+                        }
+                        className="object-cover opacity-60"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-black/10" />
+                    </>
+                  )}
+                  <div className="relative flex h-full flex-col justify-end">
+                    <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[var(--profile-accent-text)]">
+                      {prompt.prompt}
+                    </p>
+                    <p className="mt-5 max-w-2xl text-3xl font-black leading-[1.02] tracking-[-0.04em] text-white sm:text-4xl">
+                      {prompt.answer}
+                    </p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {host.series.length > 0 && (
+          <section aria-labelledby="host-series-heading" className="pb-20 sm:pb-28">
+            <PublicProfileSectionHeading
+              eyebrow="Recurring worlds"
+              title="Signature series"
+              id="host-series-heading"
+            />
+            <div className="mt-9 grid gap-5 lg:grid-cols-2">
+              {host.series.map((series) => (
+                <article
+                  key={series.id}
+                  data-profile-reveal
+                  className="grid overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.03] sm:grid-cols-[15rem_minmax(0,1fr)]"
+                >
+                  <div className="relative min-h-72 sm:min-h-full">
                     <Image
-                      src={prompt.image.src}
-                      alt={prompt.image.alt}
+                      src={series.image.src}
+                      alt={series.image.alt}
                       fill
-                      sizes={
-                        index === 0
-                          ? '(max-width: 1024px) 100vw, 66vw'
-                          : '(max-width: 1024px) 100vw, 33vw'
-                      }
-                      className="object-cover opacity-60"
+                      sizes="(max-width: 640px) 100vw, 240px"
+                      className="object-cover"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-black/10" />
-                  </>
-                )}
-                <div className="relative flex h-full flex-col justify-end">
-                  <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[var(--profile-accent-text)]">
-                    {prompt.prompt}
-                  </p>
-                  <p className="mt-5 max-w-2xl text-3xl font-black leading-[1.02] tracking-[-0.04em] text-white sm:text-4xl">
-                    {prompt.answer}
-                  </p>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
+                  </div>
+                  <div className="flex flex-col justify-center p-6 sm:p-8">
+                    <p className="text-[9px] font-black uppercase tracking-[0.24em] text-[var(--profile-accent-text)]">
+                      {series.venueLabel}
+                    </p>
+                    <h3 className="mt-3 text-4xl font-black uppercase tracking-[-0.055em]">
+                      {series.name}
+                    </h3>
+                    <p className="mt-4 text-sm leading-7 text-white/48">{series.description}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
-        <section aria-labelledby="host-series-heading" className="pb-20 sm:pb-28">
-          <PublicProfileSectionHeading
-            eyebrow="Recurring worlds"
-            title="Signature series"
-            id="host-series-heading"
-          />
-          <div className="mt-9 grid gap-5 lg:grid-cols-2">
-            {host.series.map((series) => (
-              <article
-                key={series.id}
-                data-profile-reveal
-                className="grid overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.03] sm:grid-cols-[15rem_minmax(0,1fr)]"
-              >
-                <div className="relative min-h-72 sm:min-h-full">
-                  <Image
-                    src={series.image.src}
-                    alt={series.image.alt}
-                    fill
-                    sizes="(max-width: 640px) 100vw, 240px"
-                    className="object-cover"
-                  />
-                </div>
-                <div className="flex flex-col justify-center p-6 sm:p-8">
-                  <p className="text-[9px] font-black uppercase tracking-[0.24em] text-[var(--profile-accent-text)]">
-                    {series.venueLabel}
-                  </p>
-                  <h3 className="mt-3 text-4xl font-black uppercase tracking-[-0.055em]">
-                    {series.name}
-                  </h3>
-                  <p className="mt-4 text-sm leading-7 text-white/48">{series.description}</p>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section aria-labelledby="host-gallery-heading" className="pb-20 sm:pb-28">
-          <PublicProfileSectionHeading
-            eyebrow="From the camera roll"
-            title="The people make the room"
-            id="host-gallery-heading"
-          />
-          <div className="mt-9">
-            <PublicProfileGalleryClient items={host.gallery} />
-          </div>
-        </section>
+        {host.gallery.length > 0 && (
+          <section aria-labelledby="host-gallery-heading" className="pb-20 sm:pb-28">
+            <PublicProfileSectionHeading
+              eyebrow="From the camera roll"
+              title="The people make the room"
+              id="host-gallery-heading"
+            />
+            <div className="mt-9">
+              <PublicProfileGalleryClient items={host.gallery} />
+            </div>
+          </section>
+        )}
 
         <PublicProfileEvents events={host.events} />
 

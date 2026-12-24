@@ -1,14 +1,14 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-import { clearSession } from '@c1rcle/auth';
+import { navigateTo, signOut } from '@/lib/auth/guest-auth';
 
 export function SignOutControl() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
-  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!dialogOpen) return;
@@ -23,10 +23,16 @@ export function SignOutControl() {
     };
   }, [dialogOpen]);
 
-  const signOut = () => {
-    clearSession();
-    setDialogOpen(false);
-    router.replace('/login?next=/profile');
+  const confirmSignOut = async () => {
+    setPending(true);
+    setFailed(false);
+    try {
+      await signOut();
+      navigateTo('/login?next=/profile');
+    } catch {
+      setFailed(true);
+      setPending(false);
+    }
   };
 
   return (
@@ -34,6 +40,7 @@ export function SignOutControl() {
       <button
         type="button"
         onClick={() => {
+          setFailed(false);
           setDialogOpen(true);
         }}
         className="inline-flex min-h-11 items-center rounded-full border border-red-400/25 px-5 text-[9px] font-black uppercase tracking-[0.2em] text-red-300 transition-colors hover:bg-red-400 hover:text-black"
@@ -56,6 +63,11 @@ export function SignOutControl() {
             <p className="mt-4 text-sm leading-6 text-white/45">
               Continue to the login screen to access a different account.
             </p>
+            {failed && (
+              <p role="alert" className="mt-4 text-sm leading-6 text-red-300">
+                We could not sign you out. Check your connection and try again.
+              </p>
+            )}
             <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <button
                 ref={cancelButtonRef}
@@ -70,8 +82,11 @@ export function SignOutControl() {
               <button
                 type="button"
                 aria-label="Confirm sign out"
-                onClick={signOut}
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-white px-5 text-[9px] font-black uppercase tracking-[0.2em] text-black"
+                disabled={pending}
+                onClick={() => {
+                  void confirmSignOut();
+                }}
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-white px-5 text-[9px] font-black uppercase tracking-[0.2em] text-black disabled:opacity-50"
               >
                 Sign out
               </button>

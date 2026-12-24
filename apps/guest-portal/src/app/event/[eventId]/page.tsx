@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 
 import { AuthoritativeEventView } from '@/features/event-detail/components/AuthoritativeEventView';
 import { EventDetailView } from '@/features/event-detail/components/EventDetailView';
-import { findEventDetailFixture } from '@/features/event-detail/fixtures/event-detail.fixture';
+import { getCatalogEvent } from '@/lib/catalog/catalog-data';
 import { buildPublicMetadata } from '@/lib/seo/metadata';
 import { getPublicEventForSeo } from '@/lib/seo/public-data';
 import { isProductionSeo } from '@/lib/seo/site';
@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: EventDetailPageProps): Promis
 
   if (isProductionSeo()) notFound();
 
-  const event = findEventDetailFixture(slug);
+  const event = await getCatalogEvent(slug);
 
   if (!event) {
     return buildPublicMetadata({
@@ -58,7 +58,7 @@ export default async function EventDetailPage({ params }: EventDetailPageProps) 
 
   if (authoritativeDetail !== null) return <AuthoritativeEventView detail={authoritativeDetail} />;
 
-  const event = isProductionSeo() ? undefined : findEventDetailFixture(slug);
+  const event = isProductionSeo() ? null : await getCatalogEvent(slug);
 
   if (!event) notFound();
 

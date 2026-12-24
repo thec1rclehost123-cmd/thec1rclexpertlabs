@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   authBridgeResponseSchema,
+  guestSignupOtpSendRequestSchema,
+  guestSignupRequestSchema,
   onboardingProfileSchema,
   partnerAccessDtoSchema,
   sessionSchema,
@@ -62,5 +64,34 @@ describe('@c1rcle/contracts (generated mirror)', () => {
       tabVisibility: null,
     });
     expect(parsed.success).toBe(true);
+  });
+
+  it('guest signup: the phone variant is phone-only and rejects an email', () => {
+    const phone = {
+      method: 'phone',
+      phoneNumber: '+919876543210',
+      displayName: 'Aayush',
+      code: '123456',
+    };
+    expect(guestSignupRequestSchema.safeParse(phone).success).toBe(true);
+    expect(
+      guestSignupRequestSchema.safeParse({ ...phone, email: 'a@b.com' }).success,
+    ).toBe(false);
+    expect(
+      guestSignupOtpSendRequestSchema.safeParse({
+        method: 'phone',
+        phoneNumber: '+919876543210',
+        email: 'a@b.com',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('guest signup: the email variant needs an email and no phone', () => {
+    const email = { method: 'email', email: 'a@b.com', displayName: 'Aayush', code: '123456' };
+    expect(guestSignupRequestSchema.safeParse(email).success).toBe(true);
+    expect(
+      guestSignupRequestSchema.safeParse({ ...email, phoneNumber: '+919876543210' }).success,
+    ).toBe(false);
+    expect(guestSignupRequestSchema.safeParse({ ...email, code: '12345' }).success).toBe(false);
   });
 });

@@ -143,7 +143,7 @@ export interface ExperienceVenuePublicProfile extends PublicProfileBase {
   spaces: readonly ExperienceSpace[];
   gallery: readonly PublicProfileMedia[];
   policyNote: string;
-  collaboratorHostIds: readonly string[];
+  collaborators: readonly Pick<HostDirectoryProfile, 'id' | 'name' | 'initials' | 'role'>[];
 }
 
 export interface HostPrompt {

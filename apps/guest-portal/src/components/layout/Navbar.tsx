@@ -5,10 +5,12 @@ import Link from 'next/link';
 
 import { DesktopNavLinks } from './DesktopNavLinks';
 import { NavbarActions } from './NavbarActions';
+import { NavbarBackdrop } from './NavbarBackdrop';
 
 export function Navbar() {
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-4 pt-4 sm:px-6">
+      <NavbarBackdrop />
       <nav
         aria-label="Primary navigation"
         className="flex w-full max-w-5xl items-center justify-between gap-4 sm:gap-8"

@@ -3,6 +3,8 @@
 
 import { eventCatalog } from '@/features/events/event-catalog.fixture';
 
+import { buildPreviewConfirmation } from '../preview-confirmation';
+
 import type {
   BookingConfirmationFixture,
   BookingEventFixture,
@@ -33,15 +35,7 @@ export const bookingEventFixtures: readonly BookingEventFixture[] = eventCatalog
 }));
 
 export const bookingConfirmationFixtures: readonly BookingConfirmationFixture[] =
-  bookingEventFixtures.map((event) => ({
-    id: `preview-${event.id}`,
-    eventId: event.id,
-    attendeeName: 'Guest Preview',
-    tierName: event.ticketTiers[0]?.name ?? 'Admission Preview',
-    quantity: 1,
-    total: event.ticketTiers[0]?.price ?? { amountPaise: 0, currency: 'INR' },
-    referenceLabel: `PREVIEW-${event.id.toUpperCase()}`,
-  }));
+  bookingEventFixtures.map(buildPreviewConfirmation);
 
 export function findBookingEventFixture(eventId: string) {
   return bookingEventFixtures.find((event) => event.id === eventId);

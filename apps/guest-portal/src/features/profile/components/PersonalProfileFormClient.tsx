@@ -1,6 +1,11 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
+
+import { ApiClientError, createApiClient } from '@c1rcle/api-client';
+
+import { profileDetailsSchema } from '@/lib/account/schemas';
 
 import type { ProfileIdentity } from '../types/profile.types';
 
@@ -8,7 +13,6 @@ interface PersonalProfileDraft {
   displayName: string;
   city: string;
   instagram: string;
-  phoneNumber: string;
   gender: string;
 }
 
@@ -17,18 +21,19 @@ function createDraft(identity: ProfileIdentity): PersonalProfileDraft {
     displayName: identity.displayName,
     city: identity.city,
     instagram: identity.instagram,
-    phoneNumber: identity.phoneNumber,
     gender: identity.gender,
   };
 }
 
 export function PersonalProfileFormClient({ identity }: { identity: ProfileIdentity }) {
   const [draft, setDraft] = useState(() => createDraft(identity));
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [errors, setErrors] = useState<{
     avatar?: string;
     displayName?: string;
-    phoneNumber?: string;
   }>({});
   const initialDraft = useMemo(() => createDraft(identity), [identity]);
   const isDirty = avatarPreview !== null || JSON.stringify(draft) !== JSON.stringify(initialDraft);
@@ -40,6 +45,7 @@ export function PersonalProfileFormClient({ identity }: { identity: ProfileIdent
   }, [avatarPreview]);
 
   const updateField = (field: keyof PersonalProfileDraft, value: string) => {
+    setStatus(null);
     setDraft((current) => ({ ...current, [field]: value }));
   };
 
@@ -55,17 +61,49 @@ export function PersonalProfileFormClient({ identity }: { identity: ProfileIdent
     });
   };
 
-  const validatePhone = () => {
-    const digits = draft.phoneNumber.replace(/\D/g, '');
-    setErrors((current) => {
-      const next = { ...current };
-      if (digits.length !== 10) {
-        next.phoneNumber = 'Enter a 10-digit phone number.';
-      } else {
-        delete next.phoneNumber;
-      }
-      return next;
-    });
+  const save = async () => {
+    if (draft.displayName.trim().length < 2) {
+      validateName();
+      return;
+    }
+    setSaving(true);
+    setStatus(null);
+    try {
+      const saved = await createApiClient({ baseUrl: window.location.origin }).patch({
+        path: '/api/profile',
+        body: {
+          displayName: draft.displayName,
+          city: draft.city,
+          instagram: draft.instagram.trim().replace(/^@/, ''),
+          gender: draft.gender || null,
+        },
+        schema: profileDetailsSchema,
+      });
+      setStatus({
+        ok: true,
+        message: avatarPreview
+          ? 'Saved. Profile photos cannot be uploaded yet, so your photo was not changed.'
+          : 'Your profile is saved.',
+      });
+      setDraft({
+        displayName: saved.displayName,
+        city: saved.city,
+        instagram: saved.instagram,
+        gender: saved.gender ?? '',
+      });
+      setAvatarPreview(null);
+      router.refresh();
+    } catch (error) {
+      setStatus({
+        ok: false,
+        message:
+          error instanceof ApiClientError && error.fieldErrors?.['instagram']
+            ? 'Instagram handles use letters, numbers, dots and underscores only.'
+            : 'Your profile could not be saved. Please try again.',
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -197,20 +235,10 @@ export function PersonalProfileFormClient({ identity }: { identity: ProfileIdent
             name="tel"
             autoComplete="tel"
             inputMode="numeric"
-            value={draft.phoneNumber}
-            onChange={(event) => {
-              updateField('phoneNumber', event.target.value);
-            }}
-            onBlur={validatePhone}
-            aria-invalid={Boolean(errors.phoneNumber)}
-            aria-describedby={errors.phoneNumber ? 'profile-phone-error' : undefined}
+            value={identity.phoneNumber}
+            readOnly
             className="mt-2 min-h-14 w-full rounded-2xl border border-white/10 bg-black/50 px-5 text-sm font-bold text-white outline-none transition-colors focus:border-[#FF4400]"
           />
-          {errors.phoneNumber && (
-            <span id="profile-phone-error" className="mt-2 block text-xs text-red-300">
-              {errors.phoneNumber}
-            </span>
-          )}
         </label>
 
         <label className="block sm:col-span-2">
@@ -225,6 +253,7 @@ export function PersonalProfileFormClient({ identity }: { identity: ProfileIdent
             }}
             className="mt-2 min-h-14 w-full rounded-2xl border border-white/10 bg-black/50 px-5 text-sm font-bold text-white outline-none transition-colors focus:border-[#FF4400]"
           >
+            {draft.gender === '' && <option value="">Select</option>}
             <option>Woman</option>
             <option>Man</option>
             <option>Non-binary</option>
@@ -233,12 +262,21 @@ export function PersonalProfileFormClient({ identity }: { identity: ProfileIdent
         </label>
       </div>
 
-      <div className="mt-7 flex justify-end border-t border-white/10 pt-6">
+      <div className="mt-7 flex flex-wrap items-center justify-end gap-3 border-t border-white/10 pt-6">
+        {status && (
+          <p
+            role={status.ok ? 'status' : 'alert'}
+            className={`mr-auto text-xs ${status.ok ? 'text-white/55' : 'text-red-300'}`}
+          >
+            {status.message}
+          </p>
+        )}
         <button
           type="button"
-          disabled={!isDirty}
+          disabled={!isDirty || saving}
           onClick={() => {
             setDraft(initialDraft);
+            setStatus(null);
             setErrors({});
             if (avatarPreview) URL.revokeObjectURL(avatarPreview);
             setAvatarPreview(null);
@@ -246,6 +284,16 @@ export function PersonalProfileFormClient({ identity }: { identity: ProfileIdent
           className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-5 text-[9px] font-black uppercase tracking-[0.2em] text-white/55 transition-colors hover:bg-white hover:text-black disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-white/55"
         >
           Reset changes
+        </button>
+        <button
+          type="button"
+          disabled={!isDirty || saving}
+          onClick={() => {
+            void save();
+          }}
+          className="inline-flex min-h-11 items-center rounded-full bg-white px-5 text-[9px] font-black uppercase tracking-[0.2em] text-black disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          {saving ? 'Saving…' : 'Save changes'}
         </button>
       </div>
     </div>

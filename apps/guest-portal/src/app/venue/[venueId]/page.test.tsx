@@ -3,6 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import VenueProfilePage, { dynamic, generateMetadata } from './page';
 
+vi.mock('@/lib/catalog/catalog-data', async () => {
+  const { findVenuePublicProfileFixture } =
+    await import('@/features/directory/fixtures/public-profile.fixture');
+  return {
+    getCatalogVenue: (slug: string) => Promise.resolve(findVenuePublicProfileFixture(slug) ?? null),
+  };
+});
+
 vi.mock('next/image', () => ({
   default: ({
     alt,

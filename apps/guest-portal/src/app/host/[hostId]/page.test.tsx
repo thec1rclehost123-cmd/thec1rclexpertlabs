@@ -3,6 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import HostProfilePage, { dynamic, generateMetadata } from './page';
 
+vi.mock('@/lib/catalog/catalog-data', async () => {
+  const { findHostPublicProfileFixture } =
+    await import('@/features/directory/fixtures/public-profile.fixture');
+  return {
+    getCatalogHost: (slug: string) => Promise.resolve(findHostPublicProfileFixture(slug) ?? null),
+  };
+});
+
 vi.mock('next/image', () => ({
   default: ({
     alt,

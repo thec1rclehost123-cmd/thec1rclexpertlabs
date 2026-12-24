@@ -1,63 +1,106 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import { LoginFormCard } from '../../features/auth/components/LoginFormCard';
 import { LoginHeroPanel } from '../../features/auth/components/LoginHeroPanel';
 import { loginFixture } from '../../features/auth/fixtures/login.fixture';
+import { toE164 } from '../../features/auth/utils/phone';
 import {
   describeAuthError,
-  loginWithEmail,
+  describeSignupError,
+  loginWithEmailCode,
+  loginWithPhoneCode,
   navigateTo,
-  sendEmailCode,
-  signupWithEmail,
+  sendLoginCode,
+  sendPhoneCode,
+  sendPhoneLoginCode,
+  sendSignupCode,
+  signupWithCode,
+  startAppleSignIn,
   startGoogleSignIn,
-  verifyEmailCode,
+  verifyPhoneCode,
+  type GuestUser,
+  type SignupErrorView,
 } from '../../lib/auth/guest-auth';
 import { safeNextPath } from '../../lib/auth/safe-next-path';
 
 import type {
   AuthStep,
+  LoginFieldErrors,
   LoginFormState,
   LoginStatusState,
+  SignupMethod,
 } from '../../features/auth/types/login.types';
+import type { GuestSignupOtpSendRequest } from '@c1rcle/contracts';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CODE_PATTERN = /^\d{6}$/;
+/** Registration: how long "Resend code" stays disabled after a send. */
+const RESEND_COOLDOWN_SECONDS = 60;
 
 const initialForm: LoginFormState = {
   name: '',
   email: '',
-  password: '',
-  confirmPassword: '',
   code: '',
+  country: loginFixture.supportedCountries[0]?.code ?? 'IN',
+  phone: '',
 };
 
-const previousStep: Record<AuthStep, AuthStep> = {
+/** `null`: no back button (the guest is already signed in on that step). */
+const previousStep: Record<AuthStep, AuthStep | null> = {
   methods: 'methods',
-  email_login: 'methods',
+  email_code_login: 'methods',
+  phone_code_login: 'methods',
   signup: 'methods',
-  // The account already exists at this point; going back lets the guest sign in.
-  verify_email: 'email_login',
+  verify_phone: null,
 };
 
-export function LoginPageClient() {
+const SOCIAL_FAILED: Record<string, string> = {
+  google: 'Google sign-in was not completed. Try again or use your email.',
+  apple: 'Apple sign-in failed. Please try again or use your email.',
+};
+
+function initialStep(searchParams: URLSearchParams, requirePhone: boolean): AuthStep {
+  if (requirePhone && searchParams.get('step') === 'phone') return 'verify_phone';
+  return searchParams.get('mode') === 'register' ? 'signup' : 'methods';
+}
+
+export function LoginPageClient({ requirePhone = false }: { requirePhone?: boolean }) {
   const searchParams = useSearchParams();
   const nextPath = safeNextPath(searchParams.get('next'), '/explore');
-  const googleFailed = searchParams.get('reason') === 'google';
+  const socialFailure = SOCIAL_FAILED[searchParams.get('reason') ?? ''];
 
-  const [step, setStep] = useState<AuthStep>(
-    searchParams.get('mode') === 'register' ? 'signup' : 'methods',
+  const [step, setStep] = useState<AuthStep>(() =>
+    initialStep(new URLSearchParams(searchParams.toString()), requirePhone),
   );
+  /** Code steps: whether a code has been sent for the current email or number. */
+  const [codeSent, setCodeSent] = useState(false);
   const [form, setForm] = useState<LoginFormState>(initialForm);
+  const [signupMethod, setSignupMethod] = useState<SignupMethod>('email');
+  /** Registration: the method + identifier the current code was sent to. */
+  const [signupTarget, setSignupTarget] = useState<GuestSignupOtpSendRequest | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<LoginFieldErrors>({});
   const [pending, setPending] = useState(false);
-  const [googlePending, setGooglePending] = useState(false);
+  const [socialPending, setSocialPending] = useState<'google' | 'apple' | null>(null);
   const [sendingCode, setSendingCode] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(0);
   const [status, setStatus] = useState<LoginStatusState>(
-    googleFailed
-      ? { type: 'error', message: 'Google sign-in was not completed. Try again or use your email.' }
-      : { type: 'idle' },
+    socialFailure ? { type: 'error', message: socialFailure } : { type: 'idle' },
   );
+  /** Synchronous guard: two clicks in one frame both see `pending === false`. */
+  const inFlight = useRef(false);
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return undefined;
+    const timer = setTimeout(() => {
+      setResendSeconds((seconds) => seconds - 1);
+    }, 1000);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [resendSeconds]);
 
   const fail = (message: string) => {
     setStatus({ type: 'error', message });
@@ -67,126 +110,316 @@ export function LoginPageClient() {
     navigateTo(nextPath);
   };
 
+  /** Back to editing the email / number: the sent code no longer applies. */
+  const resetCode = () => {
+    setCodeSent(false);
+    setSignupTarget(null);
+    setResendSeconds(0);
+    setFieldErrors({});
+    setStatus({ type: 'idle' });
+    setForm((previous) => ({ ...previous, code: '' }));
+  };
+
   const goToStep = (next: AuthStep) => {
     setStep(next);
-    setStatus({ type: 'idle' });
-    setForm((previous) => ({ ...previous, password: '', confirmPassword: '', code: '' }));
+    resetCode();
+  };
+
+  const changeSignupMethod = (method: SignupMethod) => {
+    setSignupMethod(method);
+    resetCode();
+  };
+
+  /** Signed in: verify the phone once if required, otherwise continue. */
+  const afterSignIn = (user: Pick<GuestUser, 'phoneVerified'>) => {
+    if (requirePhone && user.phoneVerified !== true) {
+      goToStep('verify_phone');
+      return;
+    }
+    finish();
   };
 
   const handleFormChange = (field: keyof LoginFormState, value: string) => {
     setForm((previous) => ({ ...previous, [field]: value }));
+    // A new email or number needs a fresh code.
+    if (field === 'email' || field === 'phone' || field === 'country') {
+      setCodeSent(false);
+      setSignupTarget(null);
+    }
+    const errorKey = field === 'country' ? 'phone' : field;
+    setFieldErrors((previous) =>
+      errorKey in previous
+        ? Object.fromEntries(Object.entries(previous).filter(([key]) => key !== errorKey))
+        : previous,
+    );
     if (status.type === 'error') setStatus({ type: 'idle' });
   };
 
-  const handleGoogle = async () => {
-    if (googlePending) return;
-    setGooglePending(true);
+  const handleSocial = async (provider: 'google' | 'apple') => {
+    if (socialPending !== null || inFlight.current) return;
+    inFlight.current = true;
+    setSocialPending(provider);
     setStatus({ type: 'idle' });
     try {
-      navigateTo(await startGoogleSignIn(nextPath));
+      navigateTo(await (provider === 'google' ? startGoogleSignIn : startAppleSignIn)(nextPath));
     } catch {
-      fail('Google sign-in is not available right now. Use your email instead.');
-      setGooglePending(false);
+      fail(
+        `${provider === 'google' ? 'Google' : 'Apple'} sign-in is not available right now. Use your email instead.`,
+      );
+      setSocialPending(null);
+    } finally {
+      inFlight.current = false;
     }
   };
 
-  const sendCode = async (email: string) => {
+  const withSending = async (send: () => Promise<void>, message: string) => {
     setSendingCode(true);
     try {
-      await sendEmailCode(email);
-      setStatus({ type: 'info', message: `Code sent to ${email}.` });
+      await send();
+      setCodeSent(true);
+      setStatus({ type: 'info', message });
     } finally {
       setSendingCode(false);
     }
   };
 
+  const sendLoginCodeTo = (email: string) =>
+    // Same message whether or not the address has an account.
+    withSending(() => sendLoginCode(email), `If ${email} has an account, a code is on its way.`);
+
+  const sendPhoneCodeTo = (phoneNumber: string) =>
+    withSending(() => sendPhoneCode(phoneNumber), `Code sent to ${phoneNumber}.`);
+
+  const sendPhoneLoginCodeTo = (phoneNumber: string) =>
+    withSending(
+      () => sendPhoneLoginCode(phoneNumber),
+      `If ${phoneNumber} has an account, a code is on its way.`,
+    );
+
+  const showSignupError = (view: SignupErrorView) => {
+    if (view.onCode) {
+      setFieldErrors({ code: view.message });
+      setStatus({ type: 'idle' });
+      return;
+    }
+    if (view.fieldErrors) {
+      setFieldErrors(view.fieldErrors);
+      // A detail field was rejected: show the details form again to fix it.
+      if (Object.keys(view.fieldErrors).some((field) => field !== 'code')) setCodeSent(false);
+    }
+    setStatus({
+      type: 'error',
+      message: view.message,
+      ...(view.signInInstead ? { signInInstead: true } : {}),
+      ...(view.useEmailInstead ? { useEmailInstead: true } : {}),
+    });
+  };
+
+  /**
+   * Registration: the send-code request for the chosen method, or null when the
+   * identifier is invalid. The phone path carries only the E.164 number — never
+   * an email.
+   */
+  const signupTargetFromForm = (): GuestSignupOtpSendRequest | null => {
+    if (signupMethod === 'phone') {
+      const phoneNumber = toE164(loginFixture.supportedCountries, form.country, form.phone);
+      return phoneNumber === null ? null : { method: 'phone', phoneNumber };
+    }
+    const email = form.email.trim();
+    return EMAIL_PATTERN.test(email) ? { method: 'email', email } : null;
+  };
+
+  /** Registration step A (and resend). Errors are shown, never thrown. */
+  const sendSignupCodeNow = async (target: GuestSignupOtpSendRequest): Promise<void> => {
+    setSendingCode(true);
+    try {
+      await sendSignupCode(target);
+      setSignupTarget(target);
+      setCodeSent(true);
+      setResendSeconds(RESEND_COOLDOWN_SECONDS);
+      setFieldErrors({});
+      setForm((previous) => ({ ...previous, code: '' }));
+      setStatus({
+        type: 'info',
+        message: `Code sent to ${target.method === 'phone' ? target.phoneNumber : target.email}.`,
+      });
+    } catch (error) {
+      showSignupError(describeSignupError(error, 'send', target.method));
+    } finally {
+      setSendingCode(false);
+    }
+  };
+
+  const submitSignup = async () => {
+    const displayName = form.name.trim();
+
+    if (!codeSent || signupTarget === null) {
+      const target = signupTargetFromForm();
+      const errors: LoginFieldErrors = {};
+      if (displayName.length < 2) errors.name = 'Tell us what we should call you.';
+      if (target === null) {
+        if (signupMethod === 'phone') errors.phone = 'Enter a valid mobile number.';
+        else errors.email = 'Enter a valid email address.';
+      }
+      if (target === null || Object.keys(errors).length > 0) {
+        setFieldErrors(errors);
+        setCodeSent(false);
+        fail('Check the highlighted fields.');
+        return;
+      }
+      await sendSignupCodeNow(target);
+      return;
+    }
+
+    if (!CODE_PATTERN.test(form.code)) {
+      setFieldErrors({ code: 'Enter the six-digit code.' });
+      return;
+    }
+    // Step B reuses exactly the method + identifier the code was sent to.
+    let user: GuestUser;
+    try {
+      user = await signupWithCode({ ...signupTarget, displayName, code: form.code });
+    } catch (error) {
+      showSignupError(describeSignupError(error, 'create', signupTarget.method));
+      return;
+    }
+    afterSignIn(user);
+  };
+
   const submit = async () => {
     const email = form.email.trim();
 
-    if (step === 'email_login') {
+    if (step === 'email_code_login') {
       if (!EMAIL_PATTERN.test(email)) {
         fail('Enter a valid email address.');
         return;
       }
-      if (form.password.length === 0) {
-        fail('Enter your password.');
+      if (!codeSent) {
+        try {
+          await sendLoginCodeTo(email);
+        } catch (error) {
+          fail(describeAuthError(error, 'verify'));
+        }
         return;
       }
-      try {
-        await loginWithEmail(email, form.password);
-        finish();
-      } catch (error) {
-        fail(describeAuthError(error, 'login'));
+      if (!CODE_PATTERN.test(form.code)) {
+        fail('Enter the six-digit code.');
+        return;
       }
+      let user: GuestUser;
+      try {
+        user = await loginWithEmailCode(email, form.code);
+      } catch (error) {
+        fail(describeAuthError(error, 'verify'));
+        return;
+      }
+      afterSignIn(user);
       return;
     }
 
-    if (step === 'signup') {
-      const displayName = form.name.trim();
-      if (displayName.length < 2) {
-        fail('Tell us what we should call you.');
+    if (step === 'phone_code_login') {
+      const phoneNumber = toE164(loginFixture.supportedCountries, form.country, form.phone);
+      if (phoneNumber === null) {
+        fail('Enter a valid mobile number.');
         return;
       }
-      if (!EMAIL_PATTERN.test(email)) {
-        fail('Enter a valid email address.');
+      if (!codeSent) {
+        try {
+          await sendPhoneLoginCodeTo(phoneNumber);
+        } catch (error) {
+          fail(describeAuthError(error, 'verify'));
+        }
         return;
       }
-      if (form.password.length < 8) {
-        fail('Password must be at least 8 characters.');
+      if (!CODE_PATTERN.test(form.code)) {
+        fail('Enter the six-digit code.');
         return;
       }
-      if (form.password !== form.confirmPassword) {
-        fail('Passwords do not match.');
-        return;
-      }
+      let user: GuestUser;
       try {
-        await signupWithEmail({ displayName, email, password: form.password });
+        user = await loginWithPhoneCode(phoneNumber, form.code);
       } catch (error) {
-        fail(describeAuthError(error, 'signup'));
+        fail(describeAuthError(error, 'verify'));
         return;
       }
-      goToStep('verify_email');
-      try {
-        await sendCode(email);
-      } catch {
-        fail('Your account is created, but we could not send the code. Tap "Resend code".');
-      }
+      afterSignIn(user);
       return;
     }
 
-    if (step === 'verify_email') {
-      if (!/^\d{6}$/.test(form.code)) {
+    if (step === 'verify_phone') {
+      const phoneNumber = toE164(loginFixture.supportedCountries, form.country, form.phone);
+      if (phoneNumber === null) {
+        fail('Enter a valid mobile number.');
+        return;
+      }
+      if (!codeSent) {
+        try {
+          await sendPhoneCodeTo(phoneNumber);
+        } catch (error) {
+          fail(describeAuthError(error, 'phone'));
+        }
+        return;
+      }
+      if (!CODE_PATTERN.test(form.code)) {
         fail('Enter the six-digit code.');
         return;
       }
       try {
-        await verifyEmailCode(email, form.code);
-        finish();
+        await verifyPhoneCode(phoneNumber, form.code);
       } catch (error) {
-        fail(describeAuthError(error, 'verify'));
+        fail(describeAuthError(error, 'phone'));
+        return;
       }
+      finish();
+      return;
     }
+
+    if (step === 'signup') await submitSignup();
   };
 
-  const handleSubmit = (event: React.SyntheticEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (pending) return;
+  /** Runs one form action at a time; a second click while one is in flight is dropped. */
+  const runExclusive = (action: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setPending(true);
-    void submit().finally(() => {
+    void action().finally(() => {
+      inFlight.current = false;
       setPending(false);
     });
   };
 
+  const handleSubmit = (event: React.SyntheticEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    runExclusive(submit);
+  };
+
   const handleResend = () => {
-    if (pending) return;
-    setPending(true);
-    void sendCode(form.email.trim())
-      .catch(() => {
-        fail('We could not send a code. Wait a moment and try again.');
-      })
-      .finally(() => {
-        setPending(false);
-      });
+    if (step === 'signup') {
+      if (resendSeconds > 0 || signupTarget === null) return;
+      const target = signupTarget;
+      runExclusive(() => sendSignupCodeNow(target));
+      return;
+    }
+    const resend = (): Promise<void> => {
+      if (step === 'verify_phone' || step === 'phone_code_login') {
+        const phoneNumber = toE164(loginFixture.supportedCountries, form.country, form.phone);
+        return phoneNumber === null
+          ? Promise.reject(new Error('invalid phone'))
+          : step === 'phone_code_login'
+            ? sendPhoneLoginCodeTo(phoneNumber)
+            : sendPhoneCodeTo(phoneNumber);
+      }
+      return sendLoginCodeTo(form.email.trim());
+    };
+    runExclusive(() =>
+      resend().catch((error: unknown) => {
+        fail(
+          step === 'verify_phone'
+            ? describeAuthError(error, 'phone')
+            : 'We could not send a code. Wait a moment and try again.',
+        );
+      }),
+    );
   };
 
   return (
@@ -194,15 +427,15 @@ export function LoginPageClient() {
       <div className="flex min-h-screen w-full flex-col md:flex-row">
         <LoginHeroPanel headline={loginFixture.hero.headline} tagline={loginFixture.hero.tagline} />
 
-        <section className="relative flex flex-1 items-center justify-center bg-black px-6 py-24 md:px-12 md:py-16">
-          {step !== 'methods' && (
+        <section className="relative flex flex-1 items-center justify-center bg-black px-4 py-24 sm:px-6 md:px-12 md:py-16">
+          {previousStep[step] !== null && step !== 'methods' && (
             <button
               type="button"
               onClick={() => {
-                goToStep(previousStep[step]);
+                goToStep(previousStep[step] ?? 'methods');
               }}
               aria-label="Go back"
-              className="absolute left-6 top-7 flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-white/5 text-white transition-colors hover:border-[#FF4400] hover:text-[#FF4400] md:left-12"
+              className="absolute left-4 top-7 flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-white/5 text-white transition-colors hover:border-[#FF4400] hover:text-[#FF4400] sm:left-6 md:left-12"
             >
               <svg
                 className="h-4 w-4"
@@ -225,11 +458,21 @@ export function LoginPageClient() {
             step={step}
             form={form}
             status={status}
+            fieldErrors={fieldErrors}
             pending={pending}
             sendingCode={sendingCode}
-            googlePending={googlePending}
+            codeSent={codeSent}
+            countries={loginFixture.supportedCountries}
+            signupMethod={signupMethod}
+            onSignupMethodChange={changeSignupMethod}
+            resendSeconds={resendSeconds}
+            onChangeTarget={resetCode}
+            socialPending={socialPending}
             onGoogle={() => {
-              void handleGoogle();
+              void handleSocial('google');
+            }}
+            onApple={() => {
+              void handleSocial('apple');
             }}
             onStep={goToStep}
             onFormChange={handleFormChange}

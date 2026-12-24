@@ -1,5 +1,6 @@
-import Image from 'next/image';
 import Link from 'next/link';
+
+import { CatalogImage as Image } from '@/components/media/CatalogImage';
 
 import type { ProfileEventSummary } from '../types/profile.types';
 
@@ -29,13 +30,15 @@ export function ProfileEventCard({ event }: { event: ProfileEventSummary }) {
         </div>
         <div className="p-5">
           <p className="text-[9px] font-black uppercase tracking-[0.22em] text-[#FF6B4A]">
-            {eventDateFormatter.format(new Date(event.startsAt))}
+            {event.startsAt
+              ? eventDateFormatter.format(new Date(event.startsAt))
+              : 'Date to be announced'}
           </p>
           <h3 className="mt-3 text-2xl font-black uppercase leading-none tracking-[-0.045em] text-white">
             {event.title}
           </h3>
           <p className="mt-3 text-xs font-semibold text-white/45">
-            {event.venue}, {event.city}
+            {[event.venue, event.city].filter(Boolean).join(', ')}
           </p>
         </div>
       </Link>

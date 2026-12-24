@@ -4,7 +4,7 @@ import { ProfileHeader } from '@/features/profile/components/ProfileHeader';
 import { ProfileOverview } from '@/features/profile/components/ProfileOverview';
 import { ProfileSectionNav } from '@/features/profile/components/ProfileSectionNav';
 import { ProfileSettings } from '@/features/profile/components/ProfileSettings';
-import { profileFixture } from '@/features/profile/fixtures/profile.fixture';
+import { getProfile } from '@/lib/account/account-data';
 import { requireGuestSession } from '@/lib/auth/require-session';
 import { buildPrivateMetadata } from '@/lib/seo/metadata';
 import { isProductionSeo } from '@/lib/seo/site';
@@ -49,35 +49,30 @@ function resolveSettingsSection(value: string | undefined): ProfileSettingsSecti
 }
 
 export default async function ProfilePage({ searchParams }: ProfilePageProps = {}) {
-  await requireGuestSession('/profile');
+  const { user } = await requireGuestSession('/profile');
   if (isProductionSeo()) return <PrivateDataUnavailable title="Profile unavailable" />;
-  const params = (await searchParams) ?? {};
+  const [params = {}, profile] = await Promise.all([searchParams, getProfile(user)]);
   const activeSection = resolveProfileSection(firstValue(params.view));
   const activeEventFilter = resolveEventFilter(firstValue(params.filter));
   const activeSettingsSection = resolveSettingsSection(firstValue(params.section));
   const profileEvents =
-    activeEventFilter === 'attended'
-      ? profileFixture.attendedEvents
-      : profileFixture.upcomingEvents;
+    activeEventFilter === 'attended' ? profile.attendedEvents : profile.upcomingEvents;
 
   return (
     <div className="relative z-10 min-h-screen px-4 pb-24 pt-28 text-white sm:px-6 sm:pt-32 lg:px-8">
       <div className="mx-auto max-w-[1280px]">
-        <ProfileHeader identity={profileFixture.identity} />
+        <ProfileHeader identity={profile.identity} />
 
         <div className="my-7 sm:my-9">
           <ProfileSectionNav activeSection={activeSection} />
         </div>
 
-        {activeSection === 'overview' && <ProfileOverview profile={profileFixture} />}
+        {activeSection === 'overview' && <ProfileOverview profile={profile} />}
         {activeSection === 'events' && (
           <ProfileEvents activeFilter={activeEventFilter} events={profileEvents} />
         )}
         {activeSection === 'settings' && (
-          <ProfileSettings
-            activeSection={activeSettingsSection}
-            identity={profileFixture.identity}
-          />
+          <ProfileSettings activeSection={activeSettingsSection} identity={profile.identity} />
         )}
       </div>
     </div>

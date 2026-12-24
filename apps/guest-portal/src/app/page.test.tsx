@@ -19,6 +19,11 @@ vi.mock('@/lib/seo/public-data', () => ({
   getPublicEventsForSitemap: vi.fn(() => Promise.resolve(seoMocks.events)),
 }));
 
+vi.mock('@/lib/catalog/catalog-data', async () => {
+  const { exploreFixture } = await import('@/features/explore/fixtures/explore.fixture');
+  return { getCatalogEvents: () => Promise.resolve(exploreFixture.events) };
+});
+
 vi.mock('next/image', () => ({
   default: ({
     alt,

@@ -69,6 +69,16 @@ export const serverEnvSchema = z.object({
    * committed. Optional: without it the health page reports unavailable.
    */
   GATEWAY_READINESS_TOKEN: z.string().min(1).optional(),
+  /**
+   * Guest portal: require a one-time SMS-verified phone on every account
+   * (signup asks for it; checkout, tickets and profile redirect until done).
+   * Off by default — keep it off wherever the gateway has no SMS provider,
+   * otherwise nobody there can finish verification.
+   */
+  REQUIRE_PHONE_VERIFICATION: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
 });
 
 export type ClientEnv = z.infer<typeof clientEnvSchema>;

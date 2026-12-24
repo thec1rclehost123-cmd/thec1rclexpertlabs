@@ -4,7 +4,16 @@
 
 import React from 'react';
 
-import type { UserTicketItem } from '../types/tickets.types';
+import type { TicketStatus, UserTicketItem } from '../types/tickets.types';
+
+const statusLabel: Readonly<Record<TicketStatus, string>> = {
+  active: 'ACTIVE',
+  used: 'CHECKED IN',
+  cancelled: 'CANCELLED',
+  pending: 'PROCESSING',
+  refund_pending: 'REFUND PENDING',
+  refunded: 'REFUNDED',
+};
 
 export interface TicketDetailModalProps {
   ticket: UserTicketItem | null;
@@ -91,7 +100,7 @@ export function TicketDetailModal({ ticket, onClose }: TicketDetailModalProps) {
                   : 'border-blue-400/20 bg-blue-400/10 text-blue-300'
               }`}
             >
-              {ticket.status === 'used' ? 'CHECKED IN' : 'ACTIVE'}
+              {statusLabel[ticket.status]}
             </span>
           </div>
 
@@ -100,7 +109,7 @@ export function TicketDetailModal({ ticket, onClose }: TicketDetailModalProps) {
               {ticket.date} • {ticket.time}
             </p>
             <p className="mt-1 text-[11px] font-medium uppercase tracking-[0.12em] text-white/45">
-              {ticket.venueName}, {ticket.city}
+              {[ticket.venueName, ticket.city].filter(Boolean).join(', ')}
             </p>
             <p className="mt-3 text-[8px] font-black uppercase tracking-[0.25em] text-white/22">
               {ticket.qrPayload.replaceAll('_', ' ')}

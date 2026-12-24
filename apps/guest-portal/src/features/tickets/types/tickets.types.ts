@@ -2,7 +2,8 @@
 
 export type TicketCategory = 'GENERAL' | 'STAG' | 'VIP' | 'COUPLE' | 'GROUP';
 export type TicketTab = 'upcoming' | 'past';
-export type TicketStatus = 'active' | 'used' | 'cancelled' | 'pending';
+export type TicketStatus =
+  'active' | 'used' | 'cancelled' | 'pending' | 'refund_pending' | 'refunded';
 
 export interface TicketShowcaseItem {
   id: number;

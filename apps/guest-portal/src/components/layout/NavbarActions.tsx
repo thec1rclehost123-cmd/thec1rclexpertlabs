@@ -5,8 +5,10 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { navLinks } from './DesktopNavLinks';
+import { useSignedIn } from './use-signed-in';
 
-export function NavbarActions({ isAuthenticated = false }: { isAuthenticated?: boolean }) {
+export function NavbarActions() {
+  const isAuthenticated = useSignedIn();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -81,13 +83,13 @@ export function NavbarActions({ isAuthenticated = false }: { isAuthenticated?: b
         className="flex size-10 flex-col items-center justify-center gap-1.5 rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-xl lg:hidden"
       >
         <span
-          className={`h-0.5 w-5 bg-white transition-transform duration-200 motion-reduce:transition-none ${mobileMenuOpen ? 'translate-y-[5px] rotate-45' : ''}`}
+          className={`h-0.5 w-5 bg-white transition-transform duration-200 motion-reduce:transition-none ${mobileMenuOpen ? 'translate-y-2 rotate-45' : ''}`}
         />
         <span
           className={`h-0.5 w-5 bg-white transition-opacity duration-200 motion-reduce:transition-none ${mobileMenuOpen ? 'opacity-0' : ''}`}
         />
         <span
-          className={`h-0.5 w-5 bg-white transition-transform duration-200 motion-reduce:transition-none ${mobileMenuOpen ? '-translate-y-[5px] -rotate-45' : ''}`}
+          className={`h-0.5 w-5 bg-white transition-transform duration-200 motion-reduce:transition-none ${mobileMenuOpen ? '-translate-y-2 -rotate-45' : ''}`}
         />
       </button>
 

@@ -29,5 +29,6 @@ declare namespace NodeJS {
     VERCEL_URL?: string;
     ANALYZE?: string;
     GATEWAY_READINESS_TOKEN?: string;
+    REQUIRE_PHONE_VERIFICATION?: string;
   }
 }

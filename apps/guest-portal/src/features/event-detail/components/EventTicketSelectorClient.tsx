@@ -34,6 +34,7 @@ export function EventTicketSelectorClient({
 
   return (
     <section
+      id="ticket-options"
       aria-labelledby="ticket-options-heading"
       className={`rounded-[1.75rem] border bg-black/65 p-5 backdrop-blur-xl ${accent.border} ${accent.eventGlow}`}
     >
