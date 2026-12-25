@@ -80,7 +80,7 @@ async function setup(
   initialStep?: string,
   host = false,
   acceptedSlotMode = false,
-  persistHost = false,
+  persistDraft = false,
 ) {
   const data = await (host
     ? fixturePartnerDataSource.getHostEventEditor()
@@ -97,7 +97,7 @@ async function setup(
       availability={availability}
       mode="create"
       onSubmit={onSubmit}
-      {...(host && persistHost ? { organizationId: 'host-test-org' } : {})}
+      {...(persistDraft ? { organizationId: host ? 'host-test-org' : 'venue-test-org' } : {})}
       {...('months' in availability && availability.months[0]?.days[0]
         ? { initialDate: availability.months[0].days[0].date }
         : {})}
@@ -219,6 +219,34 @@ describe('PartnerEventEditor sequential workflow', () => {
     });
     expect(input).toHaveValue('');
     expect(data.role).toBe('host');
+  });
+
+  it('does not bring the draft back after the event is submitted', async () => {
+    const { user, onSubmit, availability } = await setup(undefined, false, false, true);
+    await screen.findByLabelText('Event name');
+    fillBasics();
+    await continueStep(user);
+    const date = ('months' in availability ? availability.months : [])[0]?.days.find(
+      (day) => day.state === 'available',
+    );
+    if (!date) throw new Error('Expected an available fixture date');
+    await user.click(screen.getByRole('button', { name: String(date.day) }));
+    fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '20:00' } });
+    for (let step = 0; step < 5; step += 1) await continueStep(user);
+    await waitFor(() => {
+      expect(hostDraftMocks.save).toHaveBeenCalled();
+    });
+    onSubmit.mockImplementation(() => {
+      hostDraftMocks.save.mockClear();
+      return Promise.resolve();
+    });
+    await user.click(screen.getByRole('button', { name: 'Publish event' }));
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledOnce();
+    });
+    // Autosave waits 250 ms after a change, so look after that has passed.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(hostDraftMocks.save).not.toHaveBeenCalled();
   });
 
   it('restores a selected Host poster file from local draft storage', async () => {

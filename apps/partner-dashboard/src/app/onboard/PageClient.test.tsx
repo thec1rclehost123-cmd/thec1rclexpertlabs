@@ -34,6 +34,8 @@ const mocks = vi.hoisted(() => ({
   verifyOtp: vi.fn(),
   routeAfterAuth: vi.fn(),
   replace: vi.fn(),
+  signIn: vi.fn(),
+  signUp: vi.fn(),
   searchParams: '',
 }));
 
@@ -64,8 +66,8 @@ vi.mock('@/components/providers/DashboardAuthProvider', () => ({
     user: mocks.auth.user,
     loading: mocks.auth.loading,
     isApproved: mocks.auth.isApproved,
-    signIn: vi.fn(),
-    signUp: vi.fn(),
+    signIn: mocks.signIn,
+    signUp: mocks.signUp,
     signOut: vi.fn(),
   }),
 }));
@@ -138,6 +140,48 @@ describe('Partner onboarding wizard', () => {
     mocks.refreshSession.mockResolvedValue(true);
     mocks.auth.loading = false;
     mocks.auth.isApproved = false;
+  });
+
+  describe('sign up and log in step', () => {
+    // The motion mock rebuilds the form on every render, so set values in one go.
+    const fill = (placeholder: string, value: string) => {
+      fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
+    };
+
+    async function openSignupStep(user: ReturnType<typeof userEvent.setup>) {
+      mocks.auth.user = null;
+      render(<OnboardingPage />);
+      await user.click(await screen.findByText(/^venue/i));
+      await user.click(screen.getByRole('button', { name: /continue/i }));
+      expect(await screen.findByText('Create Your Account')).toBeInTheDocument();
+    }
+
+    it('creates the account when Enter is pressed in the password field', async () => {
+      const user = userEvent.setup();
+      mocks.signUp.mockResolvedValue({});
+      mocks.sendOtp.mockResolvedValue(undefined);
+      await openSignupStep(user);
+      fill('Your name', 'Asha');
+      fill('you@company.com', 'asha@example.com');
+      fill('Minimum 8 characters', 'test-pass-1');
+      await user.type(screen.getByPlaceholderText('Minimum 8 characters'), '{Enter}');
+      expect(await screen.findByText('Confirm Your Email')).toBeInTheDocument();
+      expect(mocks.signUp).toHaveBeenCalledTimes(1);
+      expect(mocks.signUp).toHaveBeenCalledWith('asha@example.com', 'test-pass-1', 'Asha');
+    });
+
+    it('points to Forgot password when an existing account cannot log in', async () => {
+      const user = userEvent.setup();
+      // What the shared auth client throws for every rejected login.
+      mocks.signIn.mockRejectedValue(new Error('Authentication failed'));
+      await openSignupStep(user);
+      await user.click(screen.getByRole('button', { name: 'Log In' }));
+      fill('you@company.com', 'asha@example.com');
+      fill('Enter your password', 'wrong-pass');
+      await user.type(screen.getByPlaceholderText('Enter your password'), '{Enter}');
+      expect(await screen.findByText(/use Forgot password to set one/)).toBeInTheDocument();
+      expect(mocks.signIn).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('resume from saved progress', () => {

@@ -1,9 +1,12 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { VenueLiveEventSummaryScreen } from './VenueLiveEventSummaryScreen';
 
 import type { VenueEventDetailViewModel } from '@/lib/events/load-venue-event-detail';
+import type { EventOperationsDto } from '@c1rcle/contracts';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const record: VenueEventDetailViewModel = {
   event: {
@@ -59,5 +62,36 @@ describe('VenueLiveEventSummaryScreen', () => {
     expect(screen.getByText('Event capacity')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'General Entry' })).toBeInTheDocument();
     expect(screen.queryByText(/₹|revenue|payable|commission/i)).not.toBeInTheDocument();
+  });
+
+  const ownedEvent = {
+    id: 'event-1',
+    title: 'Own Night',
+    status: 'published',
+    organizationId: 'venue-org-1',
+    startAt: '2026-11-29T12:30:00.000Z',
+    endAt: null,
+    version: 1,
+  } as EventOperationsDto;
+
+  it("lets a Venue postpone or cancel its own event, but not a Host's", () => {
+    const { rerender } = render(<VenueLiveEventSummaryScreen record={record} />);
+    expect(screen.getByText(/View only/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel event' })).not.toBeInTheDocument();
+
+    rerender(<VenueLiveEventSummaryScreen record={record} ownedEvent={ownedEvent} />);
+    expect(screen.queryByText(/View only/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Postpone event' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel event' })).toBeInTheDocument();
+  });
+
+  it('offers nothing to manage once the event is cancelled', () => {
+    render(
+      <VenueLiveEventSummaryScreen
+        record={record}
+        ownedEvent={{ ...ownedEvent, status: 'cancelled' }}
+      />,
+    );
+    expect(screen.queryByRole('heading', { name: 'Manage event' })).not.toBeInTheDocument();
   });
 });

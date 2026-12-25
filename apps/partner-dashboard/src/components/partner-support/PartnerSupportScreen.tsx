@@ -43,6 +43,25 @@ function cls(...classes: readonly (string | undefined | null | false)[]): string
   return classes.filter(Boolean).join(' ');
 }
 
+/**
+ * The whole conversation, starting with what the partner wrote when raising the
+ * ticket. That text is stored on the ticket itself, not among its messages.
+ */
+function conversationOf(ticket: PartnerSupportTicket): PartnerSupportTicket['messages'] {
+  if (ticket.messages[0]?.content.trim() === ticket.description.trim()) return ticket.messages;
+  return [
+    {
+      id: `${ticket.id}-opening`,
+      senderId: ticket.id,
+      senderName: '',
+      senderRole: 'customer',
+      content: ticket.description,
+      createdAt: ticket.createdAt,
+    },
+    ...ticket.messages,
+  ];
+}
+
 export function PartnerSupportScreen({ initialTickets }: PartnerSupportScreenProps) {
   const auth = useDashboardAuth();
   const [tickets, setTickets] = useState<readonly PartnerSupportTicket[]>(initialTickets ?? []);
@@ -480,7 +499,7 @@ export function PartnerSupportScreen({ initialTickets }: PartnerSupportScreenPro
               )}
 
               <div className={styles['threadArea']}>
-                {selectedTicket.messages.map((msg) => {
+                {conversationOf(selectedTicket).map((msg) => {
                   const isCustomer = msg.senderRole === 'customer';
                   const hasMergedPrefix = msg.content.startsWith('[Merged from ticket');
                   return (

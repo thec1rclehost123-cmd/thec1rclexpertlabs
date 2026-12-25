@@ -1,6 +1,11 @@
+import { CancelEventControl } from '@/components/partner-v3/event-detail/CancelEventControl';
+import { isCancellable } from '@/components/partner-v3/event-detail/event-cancellable';
+import { EventLifecycleActions } from '@/components/partner-v3/event-detail/EventLifecycleActions';
+
 import styles from './VenueLiveEventSummaryScreen.module.css';
 
 import type { VenueEventDetailViewModel } from '@/lib/events/load-venue-event-detail';
+import type { EventOperationsDto } from '@c1rcle/contracts';
 
 const dateTime = new Intl.DateTimeFormat('en-IN', {
   dateStyle: 'medium',
@@ -12,8 +17,11 @@ const count = (value: number) => value.toLocaleString('en-IN');
 
 export function VenueLiveEventSummaryScreen({
   record,
+  ownedEvent = null,
 }: {
   readonly record: VenueEventDetailViewModel;
+  /** The full event when this Venue owns it. Null for a Host's event. */
+  readonly ownedEvent?: EventOperationsDto | null;
 }) {
   const { event, tiers } = record;
   const dateRange = `${dateTime.format(new Date(event.startAt))}${event.endAt ? ` – ${dateTime.format(new Date(event.endAt))}` : ''} IST`;
@@ -22,7 +30,9 @@ export function VenueLiveEventSummaryScreen({
       <section className={styles['panel']} aria-labelledby="venue-event-overview">
         <div className={styles['sectionHeading']}>
           <div>
-            <p className={styles['eyebrow']}>Venue operational view · View only</p>
+            <p className={styles['eyebrow']}>
+              {ownedEvent ? 'Your event' : 'Venue operational view · View only'}
+            </p>
             <h2 id="venue-event-overview">Overview</h2>
           </div>
           <span className={styles['status']}>{event.status.replaceAll('_', ' ')}</span>
@@ -112,6 +122,19 @@ export function VenueLiveEventSummaryScreen({
           <p className={styles['empty']}>No operational ticket categories are available.</p>
         )}
       </section>
+
+      {ownedEvent && isCancellable(ownedEvent.status) ? (
+        <section className={styles['panel']} aria-labelledby="venue-event-manage">
+          <h2 id="venue-event-manage">Manage event</h2>
+          <EventLifecycleActions
+            key={`${ownedEvent.id}:${String(ownedEvent.version)}`}
+            event={ownedEvent}
+            organizationId={ownedEvent.organizationId}
+            studio="venue"
+          />
+          <CancelEventControl event={ownedEvent} organizationId={ownedEvent.organizationId} />
+        </section>
+      ) : null}
     </main>
   );
 }

@@ -955,6 +955,7 @@
   gap: 0;
 }
 .notificationDrawer .notificationItem {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -997,6 +998,16 @@
 }
 .notificationItemActions:empty {
   display: none;
+}
+/* Stretch "Open" over the whole row, and keep "Mark read" clickable above it. */
+.notificationItemActions a::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+.notificationItemActions button {
+  position: relative;
+  z-index: 1;
 }
 .notificationItemActions a,
 .notificationItemActions button {

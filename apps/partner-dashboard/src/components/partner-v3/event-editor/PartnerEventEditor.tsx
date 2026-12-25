@@ -147,7 +147,7 @@ export function PartnerEventEditor({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [draftReady, setDraftReady] = useState(
-    mode !== 'create' || !isHost || !organizationId || !restoreHostDraft,
+    mode !== 'create' || !organizationId || !restoreHostDraft,
   );
   const [draftDiscarded, setDraftDiscarded] = useState(false);
   const [draftTouched, setDraftTouched] = useState(false);
@@ -184,7 +184,7 @@ export function PartnerEventEditor({
   );
 
   useEffect(() => {
-    if (mode !== 'create' || !isHost || !organizationId || !restoreHostDraft) return;
+    if (mode !== 'create' || !organizationId || !restoreHostDraft) return;
     if (restoredHostDraftOrganization.current === organizationId) return;
     restoredHostDraftOrganization.current = organizationId;
     const generation = ++hostDraftRestoreGeneration.current;
@@ -251,7 +251,6 @@ export function PartnerEventEditor({
     initialSlotId,
     initialStep,
     initialVenueId,
-    isHost,
     mode,
     organizationId,
     restoreHostDraft,
@@ -380,7 +379,6 @@ export function PartnerEventEditor({
       submitting ||
       !draftTouched ||
       mode !== 'create' ||
-      !isHost ||
       !organizationId
     )
       return;
@@ -404,7 +402,6 @@ export function PartnerEventEditor({
     draftDiscarded,
     draftReady,
     draftTouched,
-    isHost,
     localStep,
     mode,
     organizationId,
@@ -464,7 +461,7 @@ export function PartnerEventEditor({
       const nextObjectUrl = values.artwork.value.startsWith('blob:') ? values.artwork.value : null;
       if (localPosterObjectUrl.current !== nextObjectUrl) clearLocalPosterPreview();
       localPosterObjectUrl.current = nextObjectUrl;
-      if (isHost && mode === 'create' && organizationId) {
+      if (mode === 'create' && organizationId) {
         if (values.artwork.file) {
           const file = values.artwork.file;
           void queuePosterStorage(() => saveDraftPoster(organizationId, file));
@@ -616,14 +613,17 @@ export function PartnerEventEditor({
             );
           await draftSaveQueue.current;
         }
-        if (isHost && mode === 'create') {
+        if (mode === 'create') {
           // Let any debounced autosave already in flight settle before the
           // submit handler deletes the draft. Otherwise its late PUT can
           // recreate the submitted draft after the successful submission.
           await draftSaveQueue.current.catch(() => undefined);
         }
-        if (isHost && organizationId) await posterSaveQueue.current;
+        if (organizationId) await posterSaveQueue.current;
         await onSubmit(submissionDraft, selectedSlotId);
+        // The page can stay open for a moment while the next one loads. Without
+        // this, autosave would bring back the draft of an event just submitted.
+        setDraftDiscarded(true);
       } catch (error) {
         setSubmitError(describeApiError(error, 'The event could not be submitted.'));
       } finally {
@@ -694,7 +694,7 @@ export function PartnerEventEditor({
           <div>
             <h1>{pageTitle}</h1>
           </div>
-          {isHost && mode === 'create' ? (
+          {mode === 'create' && (isHost || organizationId) ? (
             <button
               className={styles['actionButton']}
               type="button"

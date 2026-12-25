@@ -26,6 +26,7 @@ import { VenuePartnersScreen } from './VenuePartnersScreen';
 
 import type {
   HostPartnersData,
+  PartnerDiscoverView,
   PartnerRelationship,
   PartnerRequest,
   PartnerSegment,
@@ -88,6 +89,7 @@ export function StudioPartnersClient({
   segment,
   subView,
   search,
+  discoverView,
   profileId,
   promoterTab,
   promoterFilter,
@@ -96,6 +98,7 @@ export function StudioPartnersClient({
   readonly segment: PartnerSegment;
   readonly subView: PartnerSubView;
   readonly search: string;
+  readonly discoverView: PartnerDiscoverView;
   readonly profileId?: string;
   readonly promoterTab: PromoterPartnerTab;
   readonly promoterFilter: PromoterPartnerFilter;
@@ -140,18 +143,28 @@ export function StudioPartnersClient({
     return key;
   };
 
+  const { city, sort, page } = discoverView;
   useEffect(() => {
     let mounted = true;
+    const discoverKind =
+      subView !== 'discover' || segment === 'staff'
+        ? null
+        : segment === 'promoters'
+          ? 'promoter'
+          : segment === 'venues'
+            ? 'venue'
+            : 'host';
+    const active = discoverKind ? ({ kind: discoverKind, city, sort, page } as const) : undefined;
     async function load() {
       try {
         if (studio === 'venue') {
-          const data = await getVenuePartnersData(search);
+          const data = await getVenuePartnersData(search, active);
           if (mounted) {
             setVenueData(data);
             setState({ status: 'ready' });
           }
         } else if (studio === 'host') {
-          const data = await getHostPartnersData(search);
+          const data = await getHostPartnersData(search, active);
           if (mounted) {
             setHostData(data);
             setState({ status: 'ready' });
@@ -177,7 +190,7 @@ export function StudioPartnersClient({
     return () => {
       mounted = false;
     };
-  }, [studio, retryCount, search]);
+  }, [studio, retryCount, search, segment, subView, city, sort, page]);
 
   const reload = useCallback(() => {
     setState({ status: 'loading' });
@@ -392,6 +405,7 @@ export function StudioPartnersClient({
         segment={segment}
         subView={subView}
         search={search}
+        discoverView={discoverView}
         {...(profileId ? { profileId } : {})}
         pendingRequestId={pendingRequestId}
         pendingRequestAction={pendingRequestAction}
@@ -431,6 +445,7 @@ export function StudioPartnersClient({
         segment={segment}
         subView={subView}
         search={search}
+        discoverView={discoverView}
         {...(profileId ? { profileId } : {})}
         pendingRequestId={pendingRequestId}
         pendingRequestAction={pendingRequestAction}

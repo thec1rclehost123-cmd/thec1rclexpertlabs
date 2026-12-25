@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiClientError } from '@c1rcle/api-client';
@@ -14,7 +14,9 @@ vi.mock('@/lib/partner/partner-profile-repository', () => ({
   getPartnerPublicProfile: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+// One router object, as in the app: a new one per render would re-run the focus effect.
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 
 vi.mock('next/link', () => ({
   default: ({ href, children, ...props }: ComponentProps<'a'>) => (
@@ -48,6 +50,29 @@ describe('PartnerProfilePanel', () => {
     expect(screen.getByText('Venue · Pune')).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
     expect(screen.queryByText('Promoter · Pune')).not.toBeInTheDocument();
+  });
+
+  it('asks before sending a connection request', () => {
+    const { status: _status, ...stranger } = venue;
+    const onConnect = vi.fn();
+    render(
+      <PartnerProfilePanel
+        partner={stranger}
+        closeHref="/partner/host/partners"
+        onConnect={onConnect}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(screen.getByRole('heading', { name: 'Send a request to Test Venue?' })).toHaveFocus();
+    expect(onConnect).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onConnect).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    expect(onConnect).toHaveBeenCalledExactlyOnceWith(stranger);
   });
 
   it('explains when a connected Promoter cannot be assigned to events', () => {

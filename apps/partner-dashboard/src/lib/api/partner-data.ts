@@ -16,6 +16,7 @@ import {
 
 import type {
   HostPartnersData,
+  PartnerDiscoverView,
   PromoterPartnersData,
   VenuePartnersData,
 } from '@/data/partner-data-source';
@@ -129,15 +130,55 @@ function buildDiscoverQuery(
   return {};
 }
 
+export const DISCOVER_PAGE_SIZE = 12;
+
+/** The Discover list on screen: which kind of partner, and how it is narrowed. */
+export interface ActiveDiscover extends PartnerDiscoverView {
+  readonly kind: DiscoverPartnerKind;
+}
+
+/**
+ * Discover rows of one kind. The list on screen gets exactly the page asked
+ * for; any other kind loads in full, because profile links look partners up there.
+ */
+async function loadDiscover(
+  kind: DiscoverPartnerKind,
+  search: string,
+  active: ActiveDiscover | undefined,
+): Promise<{ readonly items: readonly DiscoverPartnerDto[]; readonly total: number }> {
+  if (active?.kind !== kind) {
+    const items = await getDiscoverablePartners(buildDiscoverQuery(kind, search));
+    return { items, total: items.length };
+  }
+  const organizationId = await getOrgId();
+  const params = new URLSearchParams({
+    type: kind,
+    sort: active.sort,
+    page: String(active.page),
+    limit: String(DISCOVER_PAGE_SIZE),
+  });
+  if (search) params.set('q', search);
+  if (active.city) params.set('city', active.city);
+  const response = await apiClient.get({
+    path: `/api/v2/organizations/${encodeURIComponent(organizationId)}/discover-partners?${params.toString()}`,
+    schema: paginatedSchema(discoverPartnerDtoSchema),
+    headers: orgHeaders(organizationId),
+  });
+  return { items: response.items, total: response.pageInfo.total };
+}
+
 /** Venue studio: hosts + promoters from partnerships/promoter-connections + discover + staff. */
-export async function getVenuePartnersData(search = ''): Promise<VenuePartnersData> {
+export async function getVenuePartnersData(
+  search = '',
+  active?: ActiveDiscover,
+): Promise<VenuePartnersData> {
   const organizationId = await getOrgId();
   const [partnerships, promoterConnections, discoveredHosts, discoveredPromoters, staffSlice] =
     await Promise.all([
       getPartnerships(),
       getPromoterConnections(),
-      getDiscoverablePartners(buildDiscoverQuery('host', search)),
-      getDiscoverablePartners(buildDiscoverQuery('promoter', search)),
+      loadDiscover('host', search, active),
+      loadDiscover('promoter', search, active),
       getStaffFromApi(organizationId).catch(() => ({
         staff: [],
         staffInvites: [],
@@ -147,11 +188,14 @@ export async function getVenuePartnersData(search = ''): Promise<VenuePartnersDa
   const base = toVenuePartnersData({
     partnerships,
     promoterConnections,
-    discoveredHosts,
-    discoveredPromoters,
+    discoveredHosts: discoveredHosts.items,
+    discoveredPromoters: discoveredPromoters.items,
   });
   return {
     ...base,
+    ...(active
+      ? { discoverTotal: (active.kind === 'host' ? discoveredHosts : discoveredPromoters).total }
+      : {}),
     staff: staffSlice.staff,
     staffInvites: staffSlice.staffInvites,
     staffAccess: staffSlice.staffAccess,
@@ -159,7 +203,10 @@ export async function getVenuePartnersData(search = ''): Promise<VenuePartnersDa
 }
 
 /** Host studio: venues + promoters from partnerships/promoter-connections + discover + staff. */
-export async function getHostPartnersData(search = ''): Promise<HostPartnersData> {
+export async function getHostPartnersData(
+  search = '',
+  active?: ActiveDiscover,
+): Promise<HostPartnersData> {
   const organizationId = await getOrgId();
   const [
     partnerships,
@@ -171,8 +218,8 @@ export async function getHostPartnersData(search = ''): Promise<HostPartnersData
   ] = await Promise.all([
     getPartnerships(),
     getPromoterConnections(),
-    getDiscoverablePartners(buildDiscoverQuery('venue', search)),
-    getDiscoverablePartners(buildDiscoverQuery('promoter', search)),
+    loadDiscover('venue', search, active),
+    loadDiscover('promoter', search, active),
     getStaffFromApi(organizationId).catch(() => ({
       staff: [],
       staffInvites: [],
@@ -183,12 +230,15 @@ export async function getHostPartnersData(search = ''): Promise<HostPartnersData
   const base = toHostPartnersData({
     partnerships,
     promoterConnections,
-    discoveredVenues,
-    discoveredPromoters,
+    discoveredVenues: discoveredVenues.items,
+    discoveredPromoters: discoveredPromoters.items,
     assignablePromoterIds: candidates ? new Set(candidates.map((item) => item.id)) : null,
   });
   return {
     ...base,
+    ...(active
+      ? { discoverTotal: (active.kind === 'venue' ? discoveredVenues : discoveredPromoters).total }
+      : {}),
     staff: staffSlice.staff,
     staffInvites: staffSlice.staffInvites,
     staffAccess: staffSlice.staffAccess,

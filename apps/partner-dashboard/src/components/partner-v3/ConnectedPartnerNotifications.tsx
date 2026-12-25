@@ -157,11 +157,15 @@ export function notificationActionHref(
 ): string | null {
   const action = notification.action;
   if (!action) {
+    if (studioRole !== 'host' && studioRole !== 'venue') return null;
     // Older persisted partnership notifications can predate resource actions.
     // Their canonical type still identifies the correct review surface.
-    return notification.type === 'partnership.requested' &&
-      (studioRole === 'host' || studioRole === 'venue')
-      ? `/partner/${studioRole}/partners?view=requests`
+    if (notification.type === 'partnership.requested')
+      return `/partner/${studioRole}/partners?view=requests`;
+    // News about an event, such as "is live", names the event in its data.
+    const eventId = notification.data['eventId'];
+    return typeof eventId === 'string' && eventId
+      ? `/partner/${studioRole}/events/${encodeURIComponent(eventId)}`
       : null;
   }
   const resourceId = encodeURIComponent(action.resourceId);

@@ -41,6 +41,7 @@ export function PartnerProfilePanel({
     ReturnType<typeof getPartnerPublicProfile>
   > | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const closeRef = useRef<HTMLAnchorElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
   const close = useCallback(() => {
@@ -261,21 +262,61 @@ export function PartnerProfilePanel({
           </p>
         ) : null}
         {!partner.status && onConnect ? (
-          <Button
-            type="button"
-            variant="primary"
-            className={primaryButtonClassName}
-            disabled={connecting}
-            onClick={() => {
-              onConnect(partner);
-            }}
-          >
-            {connecting ? 'Connecting…' : 'Connect'}
-          </Button>
+          confirming ? (
+            <section className={styles['connectConfirm']} aria-labelledby="connect-confirm-title">
+              <h3 id="connect-confirm-title" tabIndex={-1} ref={focusOnMount}>
+                Send a request to {name}?
+              </h3>
+              <p>
+                {name} will see your profile and can accept or decline. You can follow the request
+                under Requests.
+              </p>
+              <div className={styles['requestActions']}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={connecting}
+                  onClick={() => {
+                    setConfirming(false);
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  className={primaryButtonClassName}
+                  disabled={connecting}
+                  onClick={() => {
+                    onConnect(partner);
+                  }}
+                >
+                  {connecting ? 'Sending…' : 'Send request'}
+                </Button>
+              </div>
+            </section>
+          ) : (
+            <Button
+              type="button"
+              variant="primary"
+              className={primaryButtonClassName}
+              disabled={connecting}
+              onClick={() => {
+                setConfirming(true);
+              }}
+            >
+              {connecting ? 'Connecting…' : 'Connect'}
+            </Button>
+          )
         ) : null}
       </section>
     </div>
   );
+}
+
+/** Moves focus to the question, so keyboard and screen-reader users land on it. */
+function focusOnMount(node: HTMLElement | null): void {
+  node?.focus();
 }
 
 function partnerLabel(kind: PartnerRelationship['kind']): string {

@@ -4,14 +4,22 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { useSessionStore } from '@c1rcle/auth';
+import { ROLE_LABELS_DTO } from '@c1rcle/contracts';
 
-import { normalizePartnerRole } from '@/components/partner-shell/partner-role-routing';
 import { describeApiError } from '@/lib/api/describe-error';
 import { getActiveOrgId, setActiveOrg } from '@/lib/org/active-org';
 import { getOrganizations } from '@/lib/org/org-repository';
 import { redirectToFirstPendingInvite, resolveLandingPath } from '@/lib/org/route-after-auth';
 
 import type { OrganizationDto } from '@c1rcle/contracts';
+
+const PARTNER_TYPE_LABEL = { venue: 'Venue', host: 'Host', promoter: 'Promoter' } as const;
+
+/** "Venue · Owner": what the workspace is for, and the caller's role in it. */
+function workspaceDetail(org: OrganizationDto): string {
+  const type = org.partnerType ? PARTNER_TYPE_LABEL[org.partnerType] : 'Workspace';
+  return `${type} · ${ROLE_LABELS_DTO[org.role]}`;
+}
 
 export default function SelectOrganizationPage() {
   const router = useRouter();
@@ -105,9 +113,13 @@ export default function SelectOrganizationPage() {
 
         <div className="partner-v3-organization-list">
           {organizations.map((org) => {
-            const role = normalizePartnerRole(org.role);
-            const roleLabel = role ?? 'workspace';
             const selected = org.id === activeOrgId;
+            const detail = workspaceDetail(org);
+            // Same name, type and role: the creation date is what is left to tell them apart.
+            const hasTwin = organizations.some(
+              (other) =>
+                other.id !== org.id && other.name === org.name && workspaceDetail(other) === detail,
+            );
             return (
               <button
                 type="button"
@@ -126,7 +138,10 @@ export default function SelectOrganizationPage() {
                 <div>
                   <strong>{org.name}</strong>
                   <small>
-                    {roleLabel} · {org.role}
+                    {detail}
+                    {hasTwin
+                      ? ` · Created ${new Date(org.createdAt).toLocaleDateString('en-IN', { dateStyle: 'medium' })}`
+                      : ''}
                   </small>
                 </div>
                 <b>{selected ? 'Active' : 'Select'}</b>

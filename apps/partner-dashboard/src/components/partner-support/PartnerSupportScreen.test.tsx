@@ -146,6 +146,15 @@ describe('PartnerSupportScreen', () => {
     expect(within(dialog).getByRole('button', { name: /Send Reply/i })).toBeInTheDocument();
   });
 
+  it('shows the text the ticket was raised with before anyone replies', async () => {
+    const ticket = mockTickets[0];
+    if (!ticket) throw new Error('Expected a ticket fixture');
+    render(<PartnerSupportScreen initialTickets={[{ ...ticket, messages: [] }]} />);
+
+    await userEvent.click(screen.getByText(ticket.cleanSubject));
+    expect(within(screen.getByRole('dialog')).getByText(ticket.description)).toBeInTheDocument();
+  });
+
   it('shows merge info banner and locks controls when inspecting a merged ticket', async () => {
     const user = userEvent.setup();
     render(<PartnerSupportScreen initialTickets={mockTickets} />);

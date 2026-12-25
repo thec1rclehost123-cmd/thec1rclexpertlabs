@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiClientError } from '@c1rcle/api-client';
+
 import { ConnectedScannerScreen } from './ConnectedScannerScreen';
 
 const mockBffPost = vi.fn<(...args: readonly unknown[]) => Promise<unknown>>();
@@ -56,6 +58,42 @@ describe('ConnectedScannerScreen', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     mockBffPost.mockReset();
+  });
+
+  it('starts a shift with the right code after a wrong one was refused', async () => {
+    mockBffPost
+      .mockRejectedValueOnce(
+        new ApiClientError({
+          code: 'not_found',
+          message: "We couldn't find this door code.",
+          status: 404,
+          requestId: undefined,
+          fieldErrors: undefined,
+        }),
+      )
+      .mockResolvedValueOnce(startShift);
+    render(
+      <ConnectedScannerScreen
+        eventId="evt_1"
+        organizationId="org_1"
+        eventTitle="Night Out"
+        eventEndAt={null}
+      />,
+    );
+    const start = screen.getByRole('button', { name: 'Start scanner shift' });
+    fireEvent.change(screen.getByLabelText('Event door code'), { target: { value: 'WRONG' } });
+    fireEvent.click(start);
+    await screen.findByRole('alert');
+    fireEvent.change(screen.getByLabelText('Event door code'), { target: { value: 'RIGHT' } });
+    fireEvent.click(start);
+    await screen.findByText(/Scanner shift active/);
+
+    // The server refuses a reused key once the details differ.
+    const keys = mockBffPost.mock.calls.map(
+      ([options]) => (options as { body: { idempotencyKey: string } }).body.idempotencyKey,
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBe(keys[1]);
   });
 
   it('requires the operator to verify each holder before restricted admission', async () => {

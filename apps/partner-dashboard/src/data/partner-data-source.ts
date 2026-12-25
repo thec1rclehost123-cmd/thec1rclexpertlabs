@@ -1,4 +1,5 @@
 import {
+  type DiscoverPartnersSort,
   type OrganizationRoleDto,
   type PRODUCT_TIME_ZONE,
   type ReferralLinkDto,
@@ -640,10 +641,19 @@ export interface PartnerRelationshipSet {
   };
 }
 
+/** Discover's city filter, sort order and page, as set in the URL. */
+export interface PartnerDiscoverView {
+  readonly city: string;
+  readonly sort: DiscoverPartnersSort;
+  readonly page: number;
+}
+
 export interface VenuePartnersData {
   readonly dataStatus: 'fixture' | 'api';
   readonly hosts: PartnerRelationshipSet;
   readonly promoters: PartnerRelationshipSet;
+  /** Matches across every Discover page. Only set while Discover is open. */
+  readonly discoverTotal?: number | undefined;
   readonly staff: readonly StaffMember[];
   readonly staffInvites?: readonly StaffInvite[] | undefined;
   readonly staffAccess?: StaffAccess | undefined;
@@ -653,6 +663,8 @@ export interface HostPartnersData {
   readonly dataStatus: 'fixture' | 'api';
   readonly venues: PartnerRelationshipSet;
   readonly promoters: PartnerRelationshipSet;
+  /** Matches across every Discover page. Only set while Discover is open. */
+  readonly discoverTotal?: number | undefined;
   readonly staff: readonly StaffMember[];
   readonly staffInvites?: readonly StaffInvite[] | undefined;
   readonly staffAccess?: StaffAccess | undefined;

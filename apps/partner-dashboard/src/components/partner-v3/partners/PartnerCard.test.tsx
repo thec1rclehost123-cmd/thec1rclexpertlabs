@@ -63,6 +63,7 @@ describe('PartnerCard', () => {
     render(<PartnerProfilePanel partner={discoverHost} closeHref="#" onConnect={onConnect} />);
 
     await user.click(screen.getByRole('button', { name: 'Connect' }));
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
 
     expect(onConnect).toHaveBeenCalledWith(discoverHost);
   });
@@ -74,6 +75,7 @@ describe('PartnerCard', () => {
     render(<PartnerProfilePanel partner={discoverVenue} closeHref="#" onConnect={onConnect} />);
 
     await user.click(screen.getByRole('button', { name: 'Connect' }));
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
 
     expect(onConnect).toHaveBeenCalledWith(discoverVenue);
   });
@@ -85,6 +87,7 @@ describe('PartnerCard', () => {
     render(<PartnerProfilePanel partner={discoverPromoter} closeHref="#" onConnect={onConnect} />);
 
     await user.click(screen.getByRole('button', { name: 'Connect' }));
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
 
     expect(onConnect).toHaveBeenCalledWith(discoverPromoter);
   });

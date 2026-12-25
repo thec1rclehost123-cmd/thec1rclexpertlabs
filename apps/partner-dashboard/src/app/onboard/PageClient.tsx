@@ -1177,7 +1177,15 @@ export function OnboardingPage() {
                 </button>
               </div>
               <ErrorBanner error={error} />
-              <div className="space-y-5">
+              <form
+                noValidate
+                className="space-y-5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (loading) return;
+                  void (emailExists ? handleExistingUserLogin() : handleSignup());
+                }}
+              >
                 {!emailExists && (
                   <FormInput
                     label="Full Name"
@@ -1242,26 +1250,15 @@ export function OnboardingPage() {
                   </div>
                 )}
                 {emailExists ? (
-                  <ActionButton
-                    onClick={() => {
-                      void handleExistingUserLogin();
-                    }}
-                    loading={loading}
-                    loadingText="AUTHORIZING ACCESS..."
-                  >
+                  <ActionButton type="submit" loading={loading} loadingText="AUTHORIZING ACCESS...">
                     Verify & Login <ChevronRight className="h-5 w-5" />
                   </ActionButton>
                 ) : (
-                  <ActionButton
-                    onClick={() => {
-                      void handleSignup();
-                    }}
-                    loading={loading}
-                  >
+                  <ActionButton type="submit" loading={loading}>
                     Continue <ChevronRight className="h-5 w-5" />
                   </ActionButton>
                 )}
-              </div>
+              </form>
             </motion.div>
           )}
 
@@ -1359,8 +1356,8 @@ export function OnboardingPage() {
                 <div className="mb-6 p-4 rounded-2xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] flex items-start gap-3">
                   <Sparkles className="h-5 w-5 text-[var(--accent-primary)] flex-shrink-0" />
                   <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                    Testing mode: the test number configured in the Firebase Console
-                    (Authentication → Phone → Test phone numbers) skips SMS and reCAPTCHA
+                    Testing mode: the test number configured in the Firebase Console (Authentication
+                    → Phone → Test phone numbers) skips SMS and reCAPTCHA
                     {testPhone ? ' — pre-filled below.' : ', e.g. +1 555 555 0100.'} Use the exact
                     code configured for that number in the console. Any other number gets a real
                     SMS.

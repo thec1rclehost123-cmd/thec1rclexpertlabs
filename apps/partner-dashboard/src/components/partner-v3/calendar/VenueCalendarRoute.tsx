@@ -2,6 +2,8 @@
 
 import { useRef } from 'react';
 
+import { isApiClientError } from '@c1rcle/api-client';
+
 import { PartnerDashboardSkeleton } from '@/components/partner-v3/PartnerDashboardSkeleton';
 import { EmptyState, ErrorState } from '@/components/partner-v3/States';
 import { useVenueCalendar } from '@/lib/calendar/use-venue-calendar';
@@ -78,12 +80,19 @@ export function VenueCalendarRoute({
       {...(initialAvailabilityDialog ? { initialAvailabilityDialog } : {})}
       onBlockDate={async (input: CreateVenueBlockInput) => {
         blockKeyRef.current ??= crypto.randomUUID();
-        await blockVenueDate({
-          organizationId,
-          venueId,
-          input,
-          idempotencyKey: blockKeyRef.current,
-        });
+        try {
+          await blockVenueDate({
+            organizationId,
+            venueId,
+            input,
+            idempotencyKey: blockKeyRef.current,
+          });
+        } catch (error) {
+          // A clear refusal ends this attempt, so a corrected date needs a new key.
+          // Network failures keep it, so a retry can't block the date twice.
+          if (isApiClientError(error) && !error.isRetryable) blockKeyRef.current = null;
+          throw error;
+        }
         blockKeyRef.current = null;
         state.retry();
       }}

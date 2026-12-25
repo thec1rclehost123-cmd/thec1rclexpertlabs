@@ -1,6 +1,7 @@
 import { StudioPartnersClient } from '@/components/partner-v3/partners/StudioPartnersClient';
 
 import type {
+  PartnerDiscoverView,
   PartnerSegment,
   PartnerSubView,
   PromoterPartnerFilter,
@@ -33,6 +34,13 @@ export default async function StudioPartnersPage({
   const subView: PartnerSubView =
     view === 'discover' ? 'discover' : view === 'requests' ? 'requests' : 'connected';
   const profileId = getValue(query['profile']);
+  const sort = getValue(query['sort']);
+  const page = Number(getValue(query['page']));
+  const discoverView: PartnerDiscoverView = {
+    city: (getValue(query['city']) ?? '').trim().slice(0, 100),
+    sort: sort === 'name_desc' || sort === 'newest' ? sort : 'name_asc',
+    page: Number.isInteger(page) && page >= 1 && page <= 1000 ? page : 1,
+  };
   const tabValue = getValue(query['tab']);
   const filterValue = getValue(query['filter']);
   const promoterTab: PromoterPartnerTab =
@@ -51,6 +59,7 @@ export default async function StudioPartnersPage({
       segment={segment}
       subView={subView}
       search={getValue(query['search']) ?? ''}
+      discoverView={discoverView}
       promoterTab={promoterTab}
       promoterFilter={promoterFilter}
       {...(profileId ? { profileId } : {})}

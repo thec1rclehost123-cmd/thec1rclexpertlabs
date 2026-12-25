@@ -1,6 +1,7 @@
 import { PartnerNetworkScreen, type PartnerRequestActions } from './PartnerNetworkScreen';
 
 import type {
+  PartnerDiscoverView,
   HostPartnersData,
   PartnerRelationship,
   PartnerSegment,
@@ -14,6 +15,7 @@ export interface HostPartnersScreenProps extends PartnerRequestActions<PartnerRe
   readonly segment?: PartnerSegment;
   readonly subView?: PartnerSubView;
   readonly search?: string;
+  readonly discoverView?: PartnerDiscoverView;
   readonly profileId?: string;
   readonly organizationId?: string;
   readonly staffInvites?: readonly StaffInvite[];
@@ -40,6 +42,7 @@ export function HostPartnersScreen({
   segment = 'venues',
   subView = 'connected',
   search = '',
+  discoverView,
   profileId,
   organizationId,
   pendingRequestId,
@@ -71,7 +74,12 @@ export function HostPartnersScreen({
 }: HostPartnersScreenProps) {
   return (
     <PartnerNetworkScreen
-      data={{ primary: data.venues, promoters: data.promoters, staff: data.staff }}
+      data={{
+        primary: data.venues,
+        promoters: data.promoters,
+        staff: data.staff,
+        discoverTotal: data.discoverTotal,
+      }}
       baseHref="/partner/host/partners"
       primarySegment="venues"
       primaryLabel="Venues"
@@ -79,6 +87,7 @@ export function HostPartnersScreen({
       segment={segment}
       subView={subView}
       search={search}
+      {...(discoverView ? { discoverView } : {})}
       showSearch={segment === 'staff'}
       hostAccent
       {...(profileId ? { profileId } : {})}

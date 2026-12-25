@@ -94,6 +94,8 @@ export const organizationDtoSchema = z.object({
     .max(60)
     .regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid slug format'),
   role: organizationRoleSchema,
+  /** What the caller's workspace is for. Tells apart two workspaces with one name. */
+  partnerType: z.enum(['venue', 'host', 'promoter']).optional(),
   status: organizationStatusSchema,
   version: z.number().int().positive(),
   createdAt: z.iso.datetime(),

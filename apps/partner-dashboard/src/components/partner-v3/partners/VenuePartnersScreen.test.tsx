@@ -30,6 +30,33 @@ describe('VenuePartnersScreen', () => {
     );
   });
 
+  it('keeps the Discover search, city and sort when changing page', async () => {
+    const data = await fixturePartnerDataSource.getVenuePartners();
+    render(
+      <VenuePartnersScreen
+        data={{ ...data, discoverTotal: 30 }}
+        subView="discover"
+        search="club"
+        discoverView={{ city: 'Pune', sort: 'newest', page: 2 }}
+      />,
+    );
+    const base = '/partner/venue/partners?view=discover&search=club&city=Pune&sort=newest';
+    expect(screen.getByText('Page 2 of 3 · 30 partners')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute('href', `${base}&page=3`);
+    expect(screen.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', base);
+    expect(screen.getByRole('link', { name: 'Newest' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByLabelText('Filter by city')).toHaveValue('Pune');
+    // Changing the order starts again from page 1.
+    expect(screen.getByRole('link', { name: 'Z to A' })).toHaveAttribute(
+      'href',
+      '/partner/venue/partners?view=discover&search=club&city=Pune&sort=name_desc',
+    );
+    expect(screen.getByRole('link', { name: 'Clear' })).toHaveAttribute(
+      'href',
+      '/partner/venue/partners?view=discover&sort=newest',
+    );
+  });
+
   it('does not link an empty Discover view back to itself', async () => {
     const data = await fixturePartnerDataSource.getVenuePartners();
     render(

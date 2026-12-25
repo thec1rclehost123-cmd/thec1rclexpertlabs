@@ -22,6 +22,7 @@ import {
 } from '@/lib/events/venue-event-repository';
 import { loadSlotRequestsData } from '@/lib/slot-requests/slot-request-repository';
 
+import { isCancellable } from './event-cancellable';
 import styles from './event-edit-dialog.module.css';
 
 import type { EventEntryRulesDto, EventOperationsDto, TicketTierDto } from '@c1rcle/contracts';
@@ -1084,6 +1085,11 @@ export function ConnectedEventEditScreen({
               </p>
             ) : hasChanges ? (
               'You have unsaved changes.'
+            ) : isCancellable(event.status) ? (
+              <>
+                To cancel or postpone this event, <Link href={detailHref}>open the event page</Link>
+                .
+              </>
             ) : null}
           </div>
           <div className={styles['footerActions']}>

@@ -6,6 +6,8 @@ import { useRef, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/partner-v3/States';
 import { useVenueCalendar } from '@/lib/calendar/use-venue-calendar';
 import { currentMonthKey } from '@/lib/calendar/venue-calendar-repository';
+import { clearDraftPoster } from '@/lib/events/draft-poster-store';
+import { discardHostEventDraft } from '@/lib/events/event-draft-repository';
 import { publishVenueEvent } from '@/lib/events/venue-event-repository';
 import { useConnectedPromoters } from '@/lib/partner/use-connected-promoters';
 
@@ -124,6 +126,11 @@ export function VenueEventEditorRoute({
     workflowKeyRef.current ??= crypto.randomUUID();
     await publishVenueEvent(organizationId, draft, workflowKeyRef.current);
     workflowKeyRef.current = null;
+    // The event is already live, so a failed cleanup must not look like a failed publish.
+    await Promise.allSettled([
+      discardHostEventDraft(organizationId),
+      clearDraftPoster(organizationId),
+    ]);
     const params = new URLSearchParams({ month: draft.date.slice(0, 7), date: draft.date });
     router.push(`/partner/venue/calendar?${params.toString()}`);
   };
@@ -133,6 +140,7 @@ export function VenueEventEditorRoute({
       data={liveData}
       availability={state.data.calendar}
       mode="create"
+      organizationId={organizationId}
       initialVenueId={selectedVenue.id}
       onSubmit={publishEvent}
       {...(initialStep ? { initialStep } : {})}

@@ -38,7 +38,9 @@ describe('PromoterAnalyticsConnected', () => {
     expect(screen.getAllByText('4')[0]).toBeInTheDocument();
     expect(screen.getByText('₹1,135')).toBeInTheDocument();
     expect(screen.getByText(/first 1,000 links and attributed orders/i)).toBeInTheDocument();
-    expect(screen.getByText(/1 active of\s+2 historical acquisitions/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Free RSVPs from your links: 2 in total,\s+1 still active/),
+    ).toBeInTheDocument();
     expect(screen.getByRole('img', { name: '4 conversions from 27 clicks' })).toBeInTheDocument();
     expect(screen.queryByText('No referral links yet')).not.toBeInTheDocument();
   });

@@ -97,6 +97,14 @@ describe('ConnectedPartnerNotifications', () => {
     expect(notificationActionHref(item, 'host')).toBeNull();
   });
 
+  it('opens the event from a notification about it', () => {
+    const live = { ...item, type: 'event.published', data: { eventId: 'event / 1' } };
+
+    expect(notificationActionHref(live, 'venue')).toBe('/partner/venue/events/event%20%2F%201');
+    expect(notificationActionHref(live, 'host')).toBe('/partner/host/events/event%20%2F%201');
+    expect(notificationActionHref({ ...live, data: {} }, 'venue')).toBeNull();
+  });
+
   it('routes promoter connection actions to the role-appropriate partner view', () => {
     const notification = {
       ...item,

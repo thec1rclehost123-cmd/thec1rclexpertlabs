@@ -11,6 +11,7 @@ import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { SearchInput } from '@/components/partner-v3/SearchInput';
 import { EmptyState } from '@/components/partner-v3/States';
 import { describeApiError } from '@/lib/api/describe-error';
+import { DISCOVER_PAGE_SIZE } from '@/lib/api/partner-data';
 import { staffApi } from '@/lib/api/staff-api';
 
 import { PartnerCard } from './PartnerCard';
@@ -21,6 +22,7 @@ import { PartnerStaffEditRoleDialog } from './PartnerStaffEditRoleDialog';
 import { AddStaffButton, PartnerStaffInviteDialog } from './PartnerStaffInviteDialog';
 
 import type {
+  PartnerDiscoverView,
   PartnerRelationship,
   PartnerRelationshipSet,
   PartnerRequest,
@@ -39,6 +41,7 @@ export interface PartnerNetworkData {
   readonly primary: PartnerRelationshipSet;
   readonly promoters: PartnerRelationshipSet;
   readonly staff: readonly StaffMember[];
+  readonly discoverTotal?: number | undefined;
 }
 
 export interface PartnerRequestActions<TPartner> {
@@ -63,6 +66,8 @@ export interface PartnerNetworkScreenProps {
   readonly segment?: PartnerSegment;
   readonly subView?: PartnerSubView;
   readonly search?: string;
+  /** Filter, sort and page for Discover. Without it Discover is one plain list. */
+  readonly discoverView?: PartnerDiscoverView;
   readonly profileId?: string;
   readonly showSearch?: boolean;
   readonly hostAccent?: boolean;
@@ -97,7 +102,13 @@ export interface PartnerNetworkScreenProps {
   readonly onRevokeMemberAccess?: ((member: StaffMember) => void) | undefined;
 }
 
-interface QueryState {
+const DISCOVER_SORTS = [
+  { value: 'name_asc', label: 'A to Z' },
+  { value: 'name_desc', label: 'Z to A' },
+  { value: 'newest', label: 'Newest' },
+] as const;
+
+interface QueryState extends PartnerDiscoverView {
   readonly segment: PartnerSegment;
   readonly subView: PartnerSubView;
   readonly search: string;
@@ -685,6 +696,7 @@ export function PartnerNetworkScreen({
   segment = primarySegment,
   subView = 'connected',
   search = '',
+  discoverView,
   profileId,
   showSearch = true,
   hostAccent = false,
@@ -718,12 +730,16 @@ export function PartnerNetworkScreen({
 }: PartnerNetworkScreenProps) {
   // Staff search filters live as the user types; the GET form still syncs the URL on Enter.
   const [staffQuery, setStaffQuery] = useState(search);
-  const state: QueryState = { segment, subView, search, profileId };
+  const { city, sort, page } = discoverView ?? { city: '', sort: 'name_asc' as const, page: 1 };
+  const state: QueryState = { segment, subView, search, profileId, city, sort, page };
+  const discovering = subView === 'discover' && segment !== 'staff' && discoverView !== undefined;
+  const pageCount = Math.max(1, Math.ceil((data.discoverTotal ?? 0) / DISCOVER_PAGE_SIZE));
   const partnerSet =
     segment === 'staff' ? null : segment === primarySegment ? data.primary : data.promoters;
   const records =
     segment === 'hosts' || segment === 'venues' || segment === 'promoters'
-      ? filterBySearch(relationshipRecords(data, segment, subView), search)
+      ? // The server already searched Discover, and it matches more than the shown name.
+        filterBySearch(relationshipRecords(data, segment, subView), discovering ? '' : search)
       : [];
   const requests =
     partnerSet && subView === 'requests'
@@ -749,6 +765,11 @@ export function PartnerNetworkScreen({
     if (next.segment !== primarySegment) params.set('tab', next.segment);
     if (next.segment !== 'staff' && next.subView !== 'connected') params.set('view', next.subView);
     if (next.search) params.set('search', next.search);
+    if (next.segment !== 'staff' && next.subView === 'discover') {
+      if (next.city) params.set('city', next.city);
+      if (next.sort !== 'name_asc') params.set('sort', next.sort);
+      if (next.page > 1) params.set('page', String(next.page));
+    }
     if (next.profileId) params.set('profile', next.profileId);
     const query = params.toString();
     return `${baseHref}${query ? `?${query}` : ''}`;
@@ -851,19 +872,46 @@ export function PartnerNetworkScreen({
                 placeholder="Search partners"
                 aria-label="Search partners"
               />
+              {discovering ? (
+                <>
+                  {sort !== 'name_asc' ? <input type="hidden" name="sort" value={sort} /> : null}
+                  <SearchInput
+                    name="city"
+                    key={`city:${city}`}
+                    defaultValue={city}
+                    maxLength={100}
+                    placeholder="City"
+                    aria-label="Filter by city"
+                  />
+                </>
+              ) : null}
               <Button type="submit" variant="secondary">
                 Search
               </Button>
-              {search ? (
+              {search || (discovering && city) ? (
                 <Link
                   className={styles['clearSearch']}
-                  href={hrefFor({ search: '', profileId: undefined })}
+                  href={hrefFor({ search: '', city: '', page: 1, profileId: undefined })}
                 >
                   Clear
                 </Link>
               ) : null}
             </form>
           )
+        ) : null}
+        {discovering ? (
+          <nav className={styles['subTabs']} aria-label="Sort partners">
+            {DISCOVER_SORTS.map((item) => (
+              <Link
+                key={item.value}
+                href={hrefFor({ sort: item.value, page: 1, profileId: undefined })}
+                className={sort === item.value ? styles['subTabActive'] : ''}
+                aria-current={sort === item.value ? 'true' : undefined}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
         ) : null}
         {subView === 'requests' && segment !== 'staff' ? (
           requests.length ? (
@@ -939,7 +987,9 @@ export function PartnerNetworkScreen({
             title="No partners found"
             description={
               subView === 'discover'
-                ? 'No partners are available to discover right now.'
+                ? search || city || page > 1
+                  ? 'Try a different name or city, or clear the search.'
+                  : 'No partners are available to discover right now.'
                 : 'Try a different search or explore the discover view.'
             }
             action={
@@ -954,6 +1004,21 @@ export function PartnerNetworkScreen({
             }
           />
         )}
+        {discovering && (pageCount > 1 || page > 1) ? (
+          <nav className={styles['discoverPages']} aria-label="Discover pages">
+            {page > 1 ? (
+              <Link href={hrefFor({ page: Math.min(page - 1, pageCount), profileId: undefined })}>
+                Previous
+              </Link>
+            ) : null}
+            <span>
+              Page {page} of {pageCount} · {data.discoverTotal ?? 0} partners
+            </span>
+            {page < pageCount ? (
+              <Link href={hrefFor({ page: page + 1, profileId: undefined })}>Next</Link>
+            ) : null}
+          </nav>
+        ) : null}
       </div>
     </PageContainer>
   );

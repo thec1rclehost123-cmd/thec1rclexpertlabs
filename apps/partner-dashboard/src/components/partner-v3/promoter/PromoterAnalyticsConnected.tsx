@@ -143,8 +143,8 @@ export function PromoterAnalyticsConnected({
           </span>
         </section>
         <p className={styles['limitNotice']}>
-          RSVPs: {number.format(summary.activeRsvpCount)} active of{' '}
-          {number.format(summary.historicalRsvpConversions)} historical acquisitions.
+          Free RSVPs from your links: {number.format(summary.historicalRsvpConversions)} in total,{' '}
+          {number.format(summary.activeRsvpCount)} still active.
         </p>
         {!summary.complete || !summary.refundValueComplete ? (
           <p className={styles['limitNotice']} role="status">

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { isApiClientError } from '@c1rcle/api-client';
 import {
   eventCodeCreateBodySchema,
   eventCodeDtoSchema,
@@ -392,7 +393,11 @@ export function ConnectedScannerScreen({
                     sessionType: 'staff',
                   },
                   startShiftResponseSchema,
-                );
+                ).catch((cause: unknown) => {
+                  // A refused code ends this attempt, so the next code needs a new key.
+                  if (isApiClientError(cause) && !cause.isRetryable) startIntentKey.current = null;
+                  throw cause;
+                });
                 if (!started.permissions.canScan)
                   throw new Error('This door code cannot scan tickets.');
                 startIntentKey.current = null;

@@ -125,6 +125,38 @@
 .clearSearch:hover {
   color: var(--partner-v3-ink);
 }
+.discoverPages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 24px;
+  color: var(--partner-v3-ink-muted);
+  font-size: 13px;
+}
+.discoverPages a {
+  color: var(--partner-v3-ink);
+  font-weight: 700;
+}
+.connectConfirm {
+  display: grid;
+  gap: 12px;
+}
+.connectConfirm h3,
+.connectConfirm p {
+  margin: 0;
+}
+.connectConfirm h3 {
+  color: var(--partner-v3-ink);
+  font-size: 15px;
+  outline: none;
+}
+.connectConfirm p {
+  color: var(--partner-v3-ink-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
 .partnerGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
