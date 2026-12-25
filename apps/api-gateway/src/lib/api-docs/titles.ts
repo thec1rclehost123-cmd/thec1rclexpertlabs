@@ -129,6 +129,9 @@ export const TITLES: Readonly<Record<string, string>> = {
   'POST /admin/support/tickets/:ticketId/priority': 'Change the priority of a support ticket',
   // Door
   'GET /door/check-ins/:checkInId': 'Get a check-in',
+  'GET /door/events/:eventId/draft': 'Get your saved door draft',
+  'PUT /door/events/:eventId/draft': 'Save your door draft',
+  'DELETE /door/events/:eventId/draft': 'Delete your door draft',
   'POST /door/check-ins': 'Scan a ticket and let the guest in',
   'POST /door/check-ins/verify': 'Check a ticket without letting the guest in',
   'POST /door/check-ins/confirm': 'Confirm entry for a couple ticket',

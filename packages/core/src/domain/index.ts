@@ -6,6 +6,7 @@ export * from './models/venue.js';
 export * from './models/event.js';
 export { hasEventEnded } from './models/event-policy.js';
 export type * from './models/event-draft.js';
+export type * from './models/door-draft.js';
 export * from './models/event-catalog.js';
 export * from './models/ticket-addon.js';
 export * from './models/partnership.js';
