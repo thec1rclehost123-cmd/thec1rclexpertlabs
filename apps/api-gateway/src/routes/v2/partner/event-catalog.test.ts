@@ -170,16 +170,16 @@ describe('unique ticket tier names within an event', () => {
     await server.close();
   });
 
-  it('needs a new Idempotency-Key after a duplicate-name error', async () => {
+  it('accepts a corrected name after a duplicate-name error, with the same key or a new one', async () => {
     const server = await buildServer();
     const event = await seed(server);
     await addTier(server, event, 'VIP');
     const headers = write(event.org);
     expect((await addTier(server, event, 'VIP', { headers })).statusCode).toBe(409);
-    const reused = await addTier(server, event, 'VIP Gold', { headers });
-    expect(reused.statusCode).toBe(409);
-    expect(reused.json()).not.toHaveProperty('fieldErrors');
-    expect((await addTier(server, event, 'VIP Gold')).statusCode).toBe(201);
+    // Nothing was saved, so the refused request does not use up its key.
+    expect((await addTier(server, event, 'VIP Gold', { headers })).statusCode).toBe(201);
+    expect((await addTier(server, event, 'VIP Silver')).statusCode).toBe(201);
+    expect((await tierNames(event.eventId)).sort()).toEqual(['VIP', 'VIP Gold', 'VIP Silver']);
     await server.close();
   });
 

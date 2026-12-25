@@ -27,7 +27,7 @@ import type { ActorContext } from '@c1rcle/core/application';
 import type { Venue } from '@c1rcle/core/domain';
 
 import { WRONG_ORGANIZATION_MESSAGE } from '../../../lib/user-messages.js';
-import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
+import { isIdempotencyConflict, isRefusal, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
 
@@ -497,6 +497,7 @@ export default async function partnerVenueRoutes(fastify: FastifyInstance) {
         commandName: 'venue-calendar.block',
         idempotencyKey: v2Headers['idempotency-key'],
         context: { path: { venueId }, body },
+        nothingWasWritten: isRefusal,
         run: async () => {
           const block = await services.venueCalendar.block(actor, { venueId, ...body });
           const validated = validateV2Response(reply, request, venueSlotDtoSchema, block);
@@ -540,6 +541,7 @@ export default async function partnerVenueRoutes(fastify: FastifyInstance) {
         commandName: 'venue-calendar.publish-availability',
         idempotencyKey: v2Headers['idempotency-key'],
         context: { path: { venueId }, body },
+        nothingWasWritten: isRefusal,
         run: async () => {
           const slot = await services.venueCalendar.publishAvailability(actor, {
             venueId,

@@ -6,7 +6,22 @@
  */
 
 import { type IdempotencyService, type IdempotentResult } from '@c1rcle/core/application';
-import { IdempotencyConflictError, IdempotencyInFlightError } from '@c1rcle/core/domain';
+import {
+  ConflictError,
+  DeviceNotAuthorizedError,
+  EventNotFoundError,
+  ForbiddenError,
+  IdempotencyConflictError,
+  IdempotencyInFlightError,
+  InternalCheckError,
+  InternalConflictError,
+  InvalidOperationError,
+  NotFoundError,
+  PromoterAssignmentNotFoundError,
+  SlotRequestNotFoundError,
+  StateTransitionError,
+  VenueNotFoundError,
+} from '@c1rcle/core/domain';
 
 import type { FastifyRequest } from 'fastify';
 
@@ -82,6 +97,33 @@ export function stableStringify(value: unknown): string {
       .join(',')}}`;
   }
   return JSON.stringify(value);
+}
+
+const REFUSALS = [
+  ConflictError,
+  DeviceNotAuthorizedError,
+  EventNotFoundError,
+  ForbiddenError,
+  InvalidOperationError,
+  NotFoundError,
+  PromoterAssignmentNotFoundError,
+  SlotRequestNotFoundError,
+  StateTransitionError,
+  VenueNotFoundError,
+];
+
+/**
+ * For `nothingWasWritten`: true when the command said no (a broken rule, a
+ * missing record, no access, a duplicate). The user can then correct the form
+ * and send it again with the same key.
+ *
+ * Use it only on a command whose checks all come before its first save, or in
+ * the same transaction. On any other command a retry could save twice. Internal
+ * checks and unexpected errors never count: a save may already be under way.
+ */
+export function isRefusal(error: unknown): boolean {
+  if (error instanceof InternalCheckError || error instanceof InternalConflictError) return false;
+  return REFUSALS.some((refusal) => error instanceof refusal);
 }
 
 /** True when the error is an idempotency conflict → map to 409 `conflict`. */
