@@ -425,7 +425,9 @@ describe('CheckoutService.createRsvp', () => {
 
     await expect(
       service.createRsvp({ actor: actor('user_1'), eventId: 'evt_1', tierId: 'tier_1' }),
-    ).rejects.toThrow(/individually verified attendee claim/);
+    ).rejects.toThrow(
+      "Group RSVPs aren't available. Each person needs to RSVP from their own account.",
+    );
     await expect(orders.getById(rsvpOrderId('evt_1', 'user_1'))).resolves.toBeNull();
   });
 
@@ -697,7 +699,7 @@ describe('M3 RSVP authoritative sale windows', () => {
         tierId: 'tier_1',
       });
       if (allowed) await expect(result).resolves.toMatchObject({ order: { status: 'paid' } });
-      else await expect(result).rejects.toThrow(/sales are closed/);
+      else await expect(result).rejects.toThrow('RSVPs are closed for this event.');
     },
   );
   it('does not acquire a stale published event after admission has closed', async () => {
@@ -804,7 +806,9 @@ describe('M3 V1 door requirements without provisional M5 enablement', () => {
       seedTier(catalog, { audienceType });
       await expect(
         service.createRsvp({ actor: actor('user_1'), eventId: 'evt_1', tierId: 'tier_1' }),
-      ).rejects.toThrow(/Confirm/);
+      ).rejects.toThrow(
+        'Please confirm that everyone in your group meets the rules for this ticket.',
+      );
       const result = await service.createRsvp({
         actor: actor('user_1'),
         eventId: 'evt_1',
@@ -840,7 +844,7 @@ it('supports acknowledged paid Couple checkout with provisional eligibility flag
       eventId: 'evt_1',
       lines: [{ tierId: 'tier_1', quantity: 1 }],
     }),
-  ).rejects.toThrow(/Confirm/);
+  ).rejects.toThrow('Please confirm that everyone in your group meets the rules for this ticket.');
   const { pricing } = await service.quote({
     actor: actor('user_1'),
     eventId: 'evt_1',
@@ -954,7 +958,7 @@ describe('M3 acquisition ownership and retry boundaries', () => {
         ...(state === 'invitation-pending' ? { pendingTransferId: 'TRF-held' } : {}),
       });
       await expect(service.cancelRsvp(result.order.id, actor('user_1'))).rejects.toThrow(
-        /unused RSVP/,
+        "This RSVP has already been used, so it can't be cancelled.",
       );
       expect(await deps.repositories.orders.getById(result.order.id)).toMatchObject({
         status: 'paid',
@@ -963,7 +967,7 @@ describe('M3 acquisition ownership and retry boundaries', () => {
       expect(await deps.inventory.getAvailableQuantity('evt_1', 'tier_1')).toBe(0);
       await expect(
         service.createRsvp({ actor: actor('user_2'), eventId: 'evt_1', tierId: 'tier_1' }),
-      ).rejects.toThrow(/inventory/);
+      ).rejects.toThrow(/no RSVP spots left/);
     },
   );
 });

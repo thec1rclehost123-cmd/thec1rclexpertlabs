@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { InvalidOperationError } from '../../domain/errors.js';
+import { InternalCheckError } from '../../domain/errors.js';
 import { computeSettlementSplit, createLedgerEntry } from '../../domain/models/ledger.js';
 import { validateSaleAllocation } from '../../domain/models/sale-allocation.js';
 import { requireOrgAccess } from '../context.js';
@@ -154,9 +154,7 @@ export function createFinanceService(deps: FinanceServiceDeps): FinanceService {
       promoterCommission < 0 ||
       promoterCommission > input.grossAmount - calculated.platformFee - calculated.venueShare
     ) {
-      throw new InvalidOperationError(
-        'Promoter commission exceeds the distributable ticket revenue',
-      );
+      throw new InternalCheckError('Promoter commission exceeds the distributable ticket revenue');
     }
     const split = {
       ...calculated,
@@ -246,7 +244,7 @@ export function createFinanceService(deps: FinanceServiceDeps): FinanceService {
             row.organizationId !== expected.organizationId ||
             row.amount !== expected.amount
           )
-            throw new InvalidOperationError(
+            throw new InternalCheckError(
               'Original sale allocation conflicts with immutable ledger',
             );
         }
@@ -259,7 +257,7 @@ export function createFinanceService(deps: FinanceServiceDeps): FinanceService {
       const persisted = await ledger.findByOrder(input.orderId);
       validateExisting(persisted);
       if (entries.some((entry) => !persisted.some((row) => row.entryType === entry.entryType)))
-        throw new InvalidOperationError('Original sale compatibility ledger is incomplete');
+        throw new InternalCheckError('Original sale compatibility ledger is incomplete');
       return persisted;
     }
     return ledger.createBatch(entries);
@@ -575,8 +573,7 @@ export function createFinanceService(deps: FinanceServiceDeps): FinanceService {
         reconciliationPaise: 0,
       },
       readModel: 'legacy_ledger_v1',
-      settlementUnavailableReason:
-        'Settlement eligibility requires the controlled journal transition.',
+      settlementUnavailableReason: "Payout amounts aren't ready to show yet.",
     };
   }
 

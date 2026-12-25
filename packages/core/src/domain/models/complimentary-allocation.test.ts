@@ -25,7 +25,7 @@ function allocation(quota = 1) {
 
 describe('complimentary allocations', () => {
   it('requires an auditable reason and a positive explicit quota', () => {
-    expect(() => allocation(0)).toThrow(/positive integer/);
+    expect(() => allocation(0)).toThrow('The number of free tickets must be 1 or more.');
     expect(() =>
       createComplimentaryAllocation({
         id: 'comp_alloc_1',
@@ -38,7 +38,7 @@ describe('complimentary allocations', () => {
         createdBy: 'admin_1',
         now,
       }),
-    ).toThrow(/requires a reason/);
+    ).toThrow(/enter a reason/);
   });
 
   it('issues named claims up to quota and refuses another claim', () => {
@@ -68,7 +68,7 @@ describe('complimentary allocations', () => {
         issuedBy: 'admin_2',
         now,
       }),
-    ).toThrow(/quota is exhausted/);
+    ).toThrow('All the free tickets have been given out.');
   });
 
   it('requires an unused ticket and reason to revoke; revocation does not restore quota', () => {
@@ -96,6 +96,6 @@ describe('complimentary allocations', () => {
         unused: false,
         now,
       }),
-    ).toThrow(/unused/);
+    ).toThrow("This free ticket has already been used, so it can't be cancelled.");
   });
 });

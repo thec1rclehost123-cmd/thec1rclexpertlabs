@@ -176,7 +176,9 @@ describe('the two confirmation paths race', () => {
 
 describe('entitlement issuance', () => {
   it('refuses to issue for an unpaid order', () => {
-    expect(() => issueEntitlements({ order: order(), now: T0 })).toThrow(/only for a paid order/);
+    expect(() => issueEntitlements({ order: order(), now: T0 })).toThrow(
+      'Tickets can only be given after the order is paid.',
+    );
   });
 
   it('issues one entitlement per unit with deterministic ids', () => {
@@ -360,7 +362,7 @@ describe('scanning', () => {
 
   it('refuses to scan a voided ticket', () => {
     const voided = voidEntitlement(coupleEntitlement(), T0);
-    expect(() => scanEntitlement(voided, T0)).toThrow(/voided/);
+    expect(() => scanEntitlement(voided, T0)).toThrow(/cancelled/);
     expect(remainingAdmissions(voided)).toBe(0);
   });
 

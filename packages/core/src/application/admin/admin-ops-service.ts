@@ -1,4 +1,10 @@
-import { ConflictError, InvalidOperationError, NotFoundError } from '../../domain/errors.js';
+import {
+  ConflictError,
+  InvalidOperationError,
+  NotFoundError,
+  InternalConflictError,
+  InternalCheckError,
+} from '../../domain/errors.js';
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
 import { isExecutable } from '../../domain/models/admin-authority.js';
 import { snapshotBookingFeePolicy } from '../../domain/models/booking-fee-policy.js';
@@ -270,7 +276,10 @@ export class AdminOperationsService {
       account.orderId !== entitlement.orderId ||
       account.eventId !== entitlement.eventId
     ) {
-      throw new ConflictError('Cover account provenance does not match the ticket');
+      throw new InternalConflictError(
+        'Cover account provenance does not match the ticket',
+        "This cover doesn't match the ticket. Please ask the finance team to check it.",
+      );
     }
     const entries = await this.deps.repositories.eventCoverAccounts.listEntries(account.id);
     const reconciliation = reconcileEventCoverAccount(account, entries);
@@ -313,11 +322,14 @@ export class AdminOperationsService {
   ) {
     const admin = await this.authority.authorize(adminUserId, 'EVENT_COVER_REDEMPTION_REVERSE');
     if (this.deps.config.features.m5CoverAccountingApproved !== true) {
-      throw new ConflictError('Cover accounting approval is required for redemption reversals');
+      throw new InternalConflictError(
+        'Cover accounting approval is required for redemption reversals',
+        "Cover payments can't be reversed yet. Please ask the finance team.",
+      );
     }
     const normalizedReason = reason.trim();
     if (normalizedReason.length < 8 || normalizedReason.length > 500) {
-      throw new InvalidOperationError('A reversal reason between 8 and 500 characters is required');
+      throw new InvalidOperationError('Please enter a reason of 8 to 500 characters.');
     }
     const entitlement = await this.entitlements.getById(entitlementId);
     if (!entitlement) throw new NotFoundError('Ticket', entitlementId);
@@ -328,12 +340,18 @@ export class AdminOperationsService {
       account.orderId !== entitlement.orderId ||
       account.eventId !== entitlement.eventId
     ) {
-      throw new ConflictError('Cover account provenance does not match the ticket');
+      throw new InternalConflictError(
+        'Cover account provenance does not match the ticket',
+        "This cover doesn't match the ticket. Please ask the finance team to check it.",
+      );
     }
     const entries = await this.deps.repositories.eventCoverAccounts.listEntries(account.id);
     const reconciliation = reconcileEventCoverAccount(account, entries);
     if (!reconciliation.balanced) {
-      throw new ConflictError('Cover ledger must reconcile before a redemption can be reversed');
+      throw new InternalConflictError(
+        'Cover ledger must reconcile before a redemption can be reversed',
+        'This cover balance needs to be checked before the payment can be reversed.',
+      );
     }
     const capture = entries.find(
       (entry) => entry.id === captureEntryId && entry.type === 'capture',
@@ -381,13 +399,13 @@ export class AdminOperationsService {
     const admin = await this.authority.authorize(adminUserId, 'TICKET_TRANSFER_FREEZE');
     const normalizedReason = reason.trim();
     if (normalizedReason.length < 5 || normalizedReason.length > 500) {
-      throw new InvalidOperationError('A freeze reason between 5 and 500 characters is required');
+      throw new InvalidOperationError('Please enter a reason of 5 to 500 characters.');
     }
     const existing = await this.entitlements.getTicketTransfer(transferId);
     if (!existing) throw new NotFoundError('Ticket transfer', transferId);
     if (existing.status === 'frozen') return existing;
     if (existing.status !== 'pending') {
-      throw new ConflictError('Only a pending ticket transfer can be frozen');
+      throw new ConflictError('Only a transfer that is still waiting can be put on hold.');
     }
     const entitlement = await this.entitlements.getById(existing.entitlementId);
     if (!entitlement) throw new NotFoundError('Ticket', existing.entitlementId);
@@ -444,7 +462,7 @@ export class AdminOperationsService {
     const admin = await this.authority.authorize(adminUserId, 'TICKET_TRANSFER_RELEASE');
     const normalizedReason = reason.trim();
     if (normalizedReason.length < 5 || normalizedReason.length > 500) {
-      throw new InvalidOperationError('A release reason between 5 and 500 characters is required');
+      throw new InvalidOperationError('Please enter a reason of 5 to 500 characters.');
     }
     const existing = await this.entitlements.getTicketTransfer(transferId);
     if (!existing) throw new NotFoundError('Ticket transfer', transferId);
@@ -819,7 +837,7 @@ export class AdminOperationsService {
         current.bookingFeePolicy?.version === next.version &&
         JSON.stringify(snapshotBookingFeePolicy(current.bookingFeePolicy)) !== JSON.stringify(next)
       ) {
-        throw new ConflictError('A changed booking fee policy requires a new version');
+        throw new ConflictError('Please use a new version number for the changed booking fee.');
       }
     }
     const updated: PlatformSettings = {
@@ -1096,10 +1114,10 @@ export class AdminOperationsService {
     const admin = await this.authority.authorize(adminUserId, 'COMMISSION_ADJUST');
     const proposal = await this.authority.getProposal(adminUserId, proposalId);
     if (proposal.action !== 'COMMISSION_ADJUST') {
-      throw new InvalidOperationError('This proposal does not adjust a commission');
+      throw new InvalidOperationError("This request isn't for changing a commission.");
     }
     if (!isExecutable(proposal)) {
-      throw new InvalidOperationError('This proposal has not been approved by a second admin');
+      throw new InvalidOperationError('A second admin needs to approve this request first.');
     }
     const { organizationId, platformFeePercent } = readCommissionPayload(proposal.payload);
     const org = await this.organizations.getById(organizationId);
@@ -1419,10 +1437,16 @@ function readCommissionPayload(payload: Record<string, unknown>): {
   const organizationId = payload.organizationId;
   const platformFeePercent = payload.platformFeePercent;
   if (typeof organizationId !== 'string' || organizationId.length === 0) {
-    throw new InvalidOperationError('Proposal payload is missing `organizationId`');
+    throw new InternalCheckError(
+      'Proposal payload is missing `organizationId`',
+      'Please choose an organization for this request.',
+    );
   }
   if (typeof platformFeePercent !== 'number') {
-    throw new InvalidOperationError('Proposal payload is missing `platformFeePercent`');
+    throw new InternalCheckError(
+      'Proposal payload is missing `platformFeePercent`',
+      'Please enter the platform fee for this request.',
+    );
   }
   return { organizationId, platformFeePercent };
 }

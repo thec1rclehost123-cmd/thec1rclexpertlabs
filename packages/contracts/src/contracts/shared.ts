@@ -171,7 +171,10 @@ export const opaqueIdSchema = z
   .string()
   .min(1)
   .max(64)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Invalid opaque id format');
+  .regex(
+    /^[A-Za-z0-9][A-Za-z0-9_-]*$/,
+    'Something on this page is out of date. Please refresh it and try again.',
+  );
 export type OpaqueId = z.infer<typeof opaqueIdSchema>;
 
 export const cursorSchema = z.string().min(1).max(256);
@@ -187,12 +190,18 @@ export const idempotencyKeySchema = z
   .string()
   .min(1)
   .max(128)
-  .regex(/^[A-Za-z0-9_-]+$/, 'Invalid Idempotency-Key format');
+  .regex(
+    /^[A-Za-z0-9_-]+$/,
+    'Something on this page is out of date. Please refresh it and try again.',
+  );
 export type IdempotencyKey = z.infer<typeof idempotencyKeySchema>;
 
 export const versionHeaderSchema = z
   .string()
-  .regex(/^[1-9][0-9]*$/, 'If-Match must be a positive integer version');
+  .regex(
+    /^[1-9][0-9]*$/,
+    'Something on this page is out of date. Please refresh it and try again.',
+  );
 export type IfMatchVersion = z.infer<typeof versionHeaderSchema>;
 
 export const organizationIdSchema = opaqueIdSchema;

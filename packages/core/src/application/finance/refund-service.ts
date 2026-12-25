@@ -6,6 +6,8 @@ import {
   InvalidOperationError,
   NotFoundError,
   VersionConflictError,
+  InternalCheckError,
+  InternalConflictError,
 } from '../../domain/errors.js';
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
 import { newVersionedEntity } from '../../domain/identity.js';
@@ -125,7 +127,9 @@ export class RefundService {
       request.orderId !== command.orderId ||
       request.intakeFingerprint !== this.intakeFingerprint(command)
     ) {
-      throw new ConflictError('Refund intake key was already used with different request details');
+      throw new ConflictError(
+        'This refund was already sent with different details. Please refresh the page and try again.',
+      );
     }
     return { request, order: await this.requireOrder(request.orderId) };
   }
@@ -274,8 +278,9 @@ export class RefundService {
     const order = await this.requireOrder(original.orderId);
     const context = await this.authoritativeRefundContext(order);
     if (!context || context.cause === 'guest_request')
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         'Policy remedy requires authoritative cancellation or qualifying material change',
+        'This extra refund is only possible if the event was cancelled or changed in a big way.',
       );
     const result = await requestOriginalPolicyRemedy(this.deps, {
       originalRequestId,
@@ -325,7 +330,9 @@ export class RefundService {
     if (replay) return replay;
     const order = await this.requireOrder(command.orderId);
     if (order.status !== 'paid') {
-      throw new InvalidOperationError(`Order ${order.id} is not paid — nothing to refund`);
+      throw new InvalidOperationError(
+        "This order hasn't been paid for, so there's nothing to refund.",
+      );
     }
     const remaining = refundableBalance(order);
     const orderEntitlements = await this.entitlements.getByOrderId(order.id);
@@ -345,29 +352,32 @@ export class RefundService {
     if (order.refundSnapshot) {
       const context = await this.authoritativeRefundContext(order);
       if (!context)
-        throw new InvalidOperationError('Event details are required to establish refund cause');
+        throw new InvalidOperationError(
+          "We couldn't find the event for this order, so the refund can't start.",
+        );
       sourceEventVersion = context.eventVersion;
       if (command.refundCause === 'organizer_cancel' && context.cause !== 'organizer_cancel')
         throw new InvalidOperationError(
-          'Organizer cancellation refund requires authoritative cancellation',
+          'This refund reason only works if the event has been cancelled.',
         );
       if (command.refundCause === 'material_change' && context.cause === 'guest_request')
         throw new InvalidOperationError(
-          'Material-change refund requires an authoritative qualifying event change',
+          "This refund reason only works if the event's date, time or place has changed.",
         );
       const cause = context.cause;
       quoted = quoteOriginalRefund(order, targetEntitlementIds, cause);
       if (command.amountPaise !== undefined && command.amountPaise !== quoted.amountPaise)
         throw new InvalidOperationError(
-          'Refund amount must match the original purchase policy quote',
+          "The refund amount must match the amount allowed by this order's refund policy.",
         );
       amountPaise = quoted.amountPaise;
     }
     if (amountPaise === undefined || !Number.isSafeInteger(amountPaise) || amountPaise <= 0)
-      throw new InvalidOperationError('A positive explicit amount is required for legacy refunds');
+      throw new InvalidOperationError('Please enter a refund amount of more than ₹0.');
     if (amountPaise > remaining)
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         `Refund of ${amountPaise} exceeds order ${order.id}'s refundable balance of ${remaining}`,
+        "The refund can't be more than the amount left on this order.",
       );
     if (
       ticketLines.length > 0 &&
@@ -376,7 +386,7 @@ export class RefundService {
         orderEntitlements.filter((ticket) => ticket.status !== 'void').length
     )
       throw new InvalidOperationError(
-        'Refunding the full remaining order balance requires selecting every active ticket',
+        'To refund the full amount, please select all the active tickets.',
       );
 
     const coverAccounts = await this.getCoverAccounts(order, orderEntitlements);
@@ -555,7 +565,7 @@ export class RefundService {
           !request.providerRefundId
         )
           throw new ConflictError(
-            'Event refund policy changed; reject and recreate this request under the full original-purchase policy before execution',
+            "The event's refund policy has changed. Please reject this request and create a new one.",
           );
         if (
           request.executionAttempts > 0 ||
@@ -599,8 +609,8 @@ export class RefundService {
     if (request.status === 'executing' && request.providerRefundId === null) {
       throw new ConflictError(
         request.failureReason
-          ? 'Refund provider result requires reconciliation before retry'
-          : 'Refund execution is already in progress or requires reconciliation',
+          ? "The payment company hasn't confirmed the last try. Please check its result before you try again."
+          : "This refund is already being processed. Please don't start it again.",
       );
     }
     if (request.status === 'approved' || request.status === 'failed') {
@@ -624,10 +634,14 @@ export class RefundService {
         if (winner.status === 'rejected' || winner.status === 'failed') {
           await this.releaseCoverRefundFreeze(order.id, request.id, this.deps.config.clock.now());
         }
-        throw new ConflictError('Refund execution is already in progress');
+        throw new ConflictError(
+          "This refund is already being processed. Please don't start it again.",
+        );
       }
     } else if (request.status !== 'executing') {
-      throw new InvalidOperationError(`Refund request is ${request.status}, not executable`);
+      throw new InvalidOperationError(
+        `This refund can't be processed because it is ${request.status.replaceAll('_', ' ')}.`,
+      );
     }
 
     const orderAlreadyApplied = order.appliedRefundRequestIds.includes(request.id);
@@ -636,9 +650,16 @@ export class RefundService {
       await this.orders.save(order);
     }
     if (order.status !== 'refund_requested' && !orderAlreadyApplied) {
-      throw new InvalidOperationError(`Order ${order.id} is not locked for refund`);
+      throw new InternalCheckError(
+        `Order ${order.id} is not locked for refund`,
+        "This order isn't ready for a refund yet. Please refresh the page and try again.",
+      );
     }
-    if (!order.paymentId) throw new InvalidOperationError('Order has no provider payment id');
+    if (!order.paymentId)
+      throw new InternalCheckError(
+        'Order has no provider payment id',
+        "We couldn't find the payment for this order, so it can't be refunded automatically.",
+      );
 
     // This convergence step runs before every provider call. If request
     // creation crashed midway through freezing a multi-ticket selection, the
@@ -685,7 +706,9 @@ export class RefundService {
         const detail = error instanceof Error ? error.message : 'unknown provider error';
         request = markRefundExecutionUncertain(request, detail, now);
         await this.refundRequests.save(request);
-        throw new ConflictError('Refund provider result is uncertain; order remains locked');
+        throw new ConflictError(
+          "The payment company hasn't confirmed this refund yet. Please don't start it again. The order stays on hold until it's checked.",
+        );
       }
       // Persist provider success outside the provider-call catch. If this save
       // fails, retaining the execution lock is safer than falsely marking the
@@ -705,7 +728,10 @@ export class RefundService {
         order.paymentId,
       );
       if (request.providerRefundId && recorded?.refunds[request.providerRefundId] !== undefined) {
-        throw new ConflictError('Provider refund conflicts with a recorded processed refund');
+        throw new InternalConflictError(
+          'Provider refund conflicts with a recorded processed refund',
+          "This refund doesn't match the payment company's records. Please ask the finance team to check it.",
+        );
       }
       const failed = markRefundFailed(request, 'Provider definitively rejected the refund', now);
       await this.refundRequests.save(failed);
@@ -738,7 +764,7 @@ export class RefundService {
     }
     if (request.providerStatus !== 'processed' || !request.providerRefundId) {
       throw new ConflictError(
-        `Provider refund is ${request.providerStatus ?? 'pending'}; awaiting authoritative completion`,
+        'The payment company is still processing this refund. Please check again later.',
       );
     }
 
@@ -779,9 +805,14 @@ export class RefundService {
         : [];
     const settledTicketClaims = selectedTickets.map((ticket) => {
       if (!ticket || ticket.orderId !== order.id)
-        throw new InvalidOperationError('Refund ticket selection no longer matches the order');
+        throw new InvalidOperationError(
+          'The tickets on this order have changed. Please refresh the page and select them again.',
+        );
       const line = order.lines.find((row) => row.tierId === ticket.tierId);
-      if (!line) throw new InvalidOperationError('Refund ticket tier no longer matches the order');
+      if (!line)
+        throw new InvalidOperationError(
+          'The ticket types on this order have changed. Please refresh the page and try again.',
+        );
       return {
         entitlementId: ticket.id,
         tierId: ticket.tierId,
@@ -805,7 +836,9 @@ export class RefundService {
             );
       for (const entitlement of targets) {
         if (!entitlement || entitlement.orderId !== order.id) {
-          throw new InvalidOperationError('Refund ticket selection no longer matches the order');
+          throw new InvalidOperationError(
+            'The tickets on this order have changed. Please refresh the page and select them again.',
+          );
         }
         if (refundedOrder.status === 'refunded' && entitlement.upgradeFromEntitlementId) {
           await this.entitlements.restoreForUpgradeRefund({
@@ -860,7 +893,10 @@ export class RefundService {
     meta?: AuditRequestMeta,
   ): Promise<AdminRefundRequest> {
     if (request.status !== 'settled' || !request.providerRefundId)
-      throw new InvalidOperationError('Refund settlement evidence is incomplete');
+      throw new InternalCheckError(
+        'Refund settlement evidence is incomplete',
+        'Some payment details for this refund are missing. Please ask the finance team to check it.',
+      );
     if (!request.executionActor || !request.settlementAudit) {
       const now = this.deps.config.clock.now();
       const recovered = {
@@ -884,14 +920,20 @@ export class RefundService {
         if (!(error instanceof VersionConflictError)) throw error;
         request = await this.requireRefundRequest(request.id);
         if (request.status !== 'settled' || !request.executionActor || !request.settlementAudit)
-          throw new ConflictError('Refund settlement audit recovery changed concurrently');
+          throw new InternalConflictError(
+            'Refund settlement audit recovery changed concurrently',
+            'This refund was just updated. Please refresh the page and try again.',
+          );
       }
     }
     const actor = request.executionActor;
     const audit = request.settlementAudit;
     const providerRefundId = request.providerRefundId;
     if (!actor || !audit || !providerRefundId)
-      throw new InvalidOperationError('Refund execution attribution is unavailable');
+      throw new InternalCheckError(
+        'Refund execution attribution is unavailable',
+        'Some details of this refund are missing. Please ask the finance team to check it.',
+      );
     // Keep the existing policy remedy workflow independent and replayable.
     await this.queueSettledPolicyRemedy(request, admin.id);
     await this.deps.outbox.append(
@@ -942,10 +984,13 @@ export class RefundService {
     const request = await this.requireRefundRequest(refundRequestId);
     const order = await this.requireOrder(request.orderId);
     if (!command.reason.trim() || command.reason.length > 2000) {
-      throw new InvalidOperationError('Refund reconciliation requires an operator reason');
+      throw new InvalidOperationError('Please enter a reason for this refund check.');
     }
     if (request.providerRefundId && request.providerRefundId !== command.providerRefundId) {
-      throw new ConflictError('A different provider refund is already linked');
+      throw new InternalConflictError(
+        'A different provider refund is already linked',
+        'Another refund is already linked to this request. Please ask the finance team to check it.',
+      );
     }
     if (request.status === 'settled') return { request, order };
     if (
@@ -953,7 +998,7 @@ export class RefundService {
       !order.paymentId ||
       order.organizationId !== request.organizationId
     ) {
-      throw new ConflictError('Only an executing refund can be reconciled');
+      throw new ConflictError('Only a refund that is being processed can be checked.');
     }
     const audit = {
       targetType: 'refund_request',
@@ -980,13 +1025,19 @@ export class RefundService {
       fact.receipt !== request.executionIdempotencyKey ||
       !['pending', 'processed', 'failed'].includes(fact.status)
     ) {
-      throw new ConflictError('Provider refund does not match the original execution');
+      throw new InternalConflictError(
+        'Provider refund does not match the original execution',
+        "This refund doesn't match the payment company's records. Please ask the finance team to check it.",
+      );
     }
     if (
       (request.providerStatus === 'processed' || request.providerStatus === 'failed') &&
       request.providerStatus !== fact.status
     ) {
-      throw new ConflictError('Provider refund conflicts with a saved terminal fact');
+      throw new InternalConflictError(
+        'Provider refund conflicts with a saved terminal fact',
+        "This refund doesn't match the payment company's records. Please ask the finance team to check it.",
+      );
     }
     const payment = await this.deps.repositories.providerPayments.findByPaymentId(order.paymentId);
     const processedAmount = payment?.refunds[fact.id];
@@ -994,7 +1045,10 @@ export class RefundService {
       processedAmount !== undefined &&
       (fact.status !== 'processed' || processedAmount !== fact.amountPaise)
     ) {
-      throw new ConflictError('Provider refund conflicts with a recorded processed refund');
+      throw new InternalConflictError(
+        'Provider refund conflicts with a recorded processed refund',
+        "This refund doesn't match the payment company's records. Please ask the finance team to check it.",
+      );
     }
     await this.authority.record(admin, {
       ...audit,
@@ -1066,8 +1120,9 @@ export class RefundService {
       return count + line.quantity * attendeeUnits;
     }, 0);
     if (linked.length !== expectedCoverCount) {
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         'Cover refund is unavailable until every purchased cover entitlement has its ledger account',
+        "The cover on this order isn't ready to be refunded yet. Please try again later.",
       );
     }
     for (const account of linked) {
@@ -1079,7 +1134,10 @@ export class RefundService {
         account.eventId !== order.eventId ||
         (line?.coverUnitPricePaise ?? 0) !== account.issuedPaise
       ) {
-        throw new InvalidOperationError('Cover account provenance does not match the refund order');
+        throw new InternalCheckError(
+          'Cover account provenance does not match the refund order',
+          "The cover on this order doesn't match the refund. Please ask the finance team to check it.",
+        );
       }
     }
     return linked;
@@ -1121,7 +1179,7 @@ export class RefundService {
       ).then((results) => results.every(Boolean)));
     if (!eligible) {
       throw new InvalidOperationError(
-        'Event cover refunds require the full unused balance, an eligible saved Venue policy, and a full-order refund',
+        "Cover can only be refunded if none of it was used, the Venue's policy allows it and the whole order is refunded.",
       );
     }
   }
@@ -1140,7 +1198,9 @@ export class RefundService {
     for (const entitlementId of request.targetEntitlementIds) {
       const entitlement = await this.entitlements.getById(entitlementId);
       if (!entitlement || entitlement.orderId !== request.orderId) {
-        throw new InvalidOperationError('Refund ticket selection no longer matches the order');
+        throw new InvalidOperationError(
+          'The tickets on this order have changed. Please refresh the page and select them again.',
+        );
       }
       const frozen = freezeEntitlementForRefund(entitlement, request.id, now);
       if (frozen !== entitlement) await this.entitlements.save(frozen);

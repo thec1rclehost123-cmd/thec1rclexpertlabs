@@ -57,7 +57,7 @@ export interface DisputeCreateInput {
 
 export function createDispute(input: DisputeCreateInput): Dispute {
   if (input.amount <= 0) {
-    throw new InvalidOperationError('Dispute amount must be a positive number of paise');
+    throw new InvalidOperationError('The dispute amount must be more than ₹0.');
   }
   const now = input.now ?? new Date();
   return {
@@ -80,7 +80,7 @@ export function createDispute(input: DisputeCreateInput): Dispute {
 export function beginReview(dispute: Dispute, now: Date = new Date()): Dispute {
   if (dispute.status !== 'open') {
     throw new InvalidOperationError(
-      `Cannot begin review on a dispute that is ${dispute.status}, not open`,
+      `This dispute is ${dispute.status.replaceAll('_', ' ')}, so a review can't be started.`,
     );
   }
   return { ...bumpVersion(dispute, now), status: 'under_review' };
@@ -92,10 +92,10 @@ export function resolveDispute(
   now: Date = new Date(),
 ): Dispute {
   if (dispute.status === 'resolved') {
-    throw new InvalidOperationError('Dispute is already resolved');
+    throw new InvalidOperationError('This dispute is already resolved.');
   }
   if (dispute.resolutionIntent)
-    throw new InvalidOperationError('Admin resolution is already in progress');
+    throw new InvalidOperationError('An admin is already resolving this dispute.');
   return {
     ...bumpVersion(dispute, now),
     status: 'resolved',
@@ -119,7 +119,7 @@ export function adminResolveDispute(
   now: Date = new Date(),
 ): Dispute {
   if (dispute.status === 'resolved') {
-    throw new InvalidOperationError('Dispute is already resolved');
+    throw new InvalidOperationError('This dispute is already resolved.');
   }
   return {
     ...bumpVersion(dispute, now),

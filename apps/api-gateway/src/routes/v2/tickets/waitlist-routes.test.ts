@@ -57,7 +57,7 @@ describe('V1 waitlist boundaries', () => {
         });
         expect(response.statusCode, response.body).toBe(410);
         expect(response.json()).toEqual({
-          error: { code: 'not_available', message: 'Waitlists are not available in V1.' },
+          error: { code: 'not_available', message: "Waitlists aren't available yet." },
         });
         for (const call of calls) expect(call).not.toHaveBeenCalled();
       } finally {

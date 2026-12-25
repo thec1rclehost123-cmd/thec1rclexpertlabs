@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError } from '../../domain/errors.js';
+import { ConflictError, NotFoundError, InternalConflictError } from '../../domain/errors.js';
 
 import type { EntityId } from '../../domain/identity.js';
 import type {
@@ -16,7 +16,10 @@ export class MemoryEventCoverPolicyRepository implements EventCoverPolicyReposit
     const current = this.proposals.get(proposal.id);
     if (current) {
       if (JSON.stringify(current) === JSON.stringify(proposal)) return;
-      throw new ConflictError('Cover policy proposal id is already used');
+      throw new InternalConflictError(
+        'Cover policy proposal id is already used',
+        'This was already sent. Please refresh the page to see the result.',
+      );
     }
     this.proposals.set(proposal.id, proposal);
   }
@@ -47,7 +50,7 @@ export class MemoryEventCoverPolicyRepository implements EventCoverPolicyReposit
       ) {
         return current;
       }
-      throw new ConflictError('Cover policy proposal has already been accepted');
+      throw new ConflictError('This cover policy has already been accepted.');
     }
     this.acceptances.set(acceptance.proposalId, acceptance);
     return acceptance;
@@ -70,6 +73,8 @@ export function assertAcceptanceMatchesProposal(
     acceptance.proposalVersion !== proposal.policyVersion ||
     acceptance.termsDigest !== proposal.termsDigest
   ) {
-    throw new ConflictError('Cover policy acceptance does not match the exact proposal version');
+    throw new ConflictError(
+      'The cover policy was updated. Please refresh the page and review it again.',
+    );
   }
 }

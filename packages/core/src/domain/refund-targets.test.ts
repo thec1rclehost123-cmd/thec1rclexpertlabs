@@ -22,7 +22,7 @@ describe('attendee-specific refund targeting', () => {
   it('rejects ambiguous legacy partial quantities but permits selecting the entire tier', () => {
     expect(() =>
       selectRefundTargets(tickets, { ticketLines: [{ tierId: 'general', quantity: 1 }] }),
-    ).toThrow('specific ticket');
+    ).toThrow('Please select exactly which tickets to refund.');
     expect(
       selectRefundTargets(tickets, { ticketLines: [{ tierId: 'general', quantity: 2 }] })
         .targetEntitlementIds,

@@ -37,7 +37,7 @@ describe.runIf(process.env.FIRESTORE_EMULATOR_HOST)('Unique tier names (emulator
       if (result.status === 'rejected') {
         expect(result.reason).toMatchObject({
           code: 'conflict',
-          fieldErrors: { name: ['Ticket tier name must be unique.'] },
+          fieldErrors: { name: ['Each ticket type needs a different name.'] },
         });
       }
     }

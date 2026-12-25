@@ -7,6 +7,7 @@ import {
 } from '@c1rcle/contracts/client';
 import {
   decideExternalLocationReview,
+  DomainError,
   EventNotFoundError,
   ForbiddenError,
 } from '@c1rcle/core/domain';
@@ -14,6 +15,7 @@ import { z } from 'zod';
 
 import type { Event } from '@c1rcle/core/domain';
 
+import { NO_PERMISSION_MESSAGE, userMessageOf } from '../../../lib/user-messages.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { requestMeta } from '../../../lib/v2-request-meta.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
@@ -21,7 +23,7 @@ import { createV2Services } from '../../../lib/v2-services.js';
 import { requireUserId } from '../onboarding.js';
 import { mapDomainError } from '../partner/events.js';
 
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 /**
  * ─── Admin event actions (Phase 7 admin) ─────────────────────────────────────
@@ -55,11 +57,18 @@ function eventToDto(event: Event) {
   };
 }
 
+/** Only our own errors are shown; anything unexpected is logged, not sent to the browser. */
+function reviewErrorText(request: FastifyRequest, error: unknown): string {
+  if (error instanceof DomainError) return userMessageOf(request, error, NO_PERMISSION_MESSAGE);
+  request.log.error({ err: error }, 'external_venue_review_failed');
+  return NO_PERMISSION_MESSAGE;
+}
+
 export default async function adminEventActionRoutes(fastify: FastifyInstance) {
   const reviewer = async (userId: string) => {
     const admin = await services.adminAuthority.requireAdmin(userId);
     if (!['admin', 'ops', 'super'].includes(admin.role))
-      throw new Error('External venue review requires an admin, ops, or super role');
+      throw new ForbiddenError('Only an admin can review outside venues.');
     return admin;
   };
 
@@ -104,7 +113,7 @@ export default async function adminEventActionRoutes(fastify: FastifyInstance) {
       } catch (error) {
         return reply.status(403).send({
           code: 'forbidden',
-          message: error instanceof Error ? error.message : 'Forbidden',
+          message: reviewErrorText(request, error),
         });
       }
     },
@@ -131,7 +140,7 @@ export default async function adminEventActionRoutes(fastify: FastifyInstance) {
       const admin = await reviewer(userId).catch((error: unknown) => {
         reply.status(403).send({
           code: 'forbidden',
-          message: error instanceof Error ? error.message : 'Forbidden',
+          message: reviewErrorText(request, error),
         });
         return undefined;
       });
@@ -153,7 +162,9 @@ export default async function adminEventActionRoutes(fastify: FastifyInstance) {
               (member) => member.userId === userId && member.capabilities.includes('host'),
             )
           )
-            throw new ForbiddenError('Hosts cannot review their own external venue requests');
+            throw new ForbiddenError(
+              "You can't review your own venue request. Another admin must do it.",
+            );
           const updated = decideExternalLocationReview(event, {
             approved: body.decision === 'approve',
             reviewerId: userId,

@@ -33,12 +33,12 @@ export class EventCoverRedemptionService {
     input: CreateEventCoverRedemptionInput,
     idempotencyKey?: string,
   ) {
-    if (!actor.userId) throw new UnauthorizedError('A Venue session is required');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in as a Venue to do this.');
     if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise <= 0) {
-      throw new ConflictError('Cover redemption amount must be positive whole paise');
+      throw new ConflictError('The cover amount must be more than ₹0.');
     }
     if (!Number.isSafeInteger(input.grossSpendPaise) || input.grossSpendPaise < input.amountPaise) {
-      throw new ConflictError('Cover amount cannot exceed the verified purchase total');
+      throw new ConflictError("The cover amount can't be more than the bill total.");
     }
     const account = await this.deps.repositories.eventCoverAccounts.getByEntitlement(
       input.entitlementId,
@@ -52,7 +52,7 @@ export class EventCoverRedemptionService {
       entitlement.status !== 'valid' ||
       entitlement.pendingTransferId
     ) {
-      throw new ConflictError('Cover redemption is unavailable while ticket ownership is changing');
+      throw new ConflictError("Cover can't be used while this ticket is being transferred.");
     }
     if (
       actor.organizationId !== account.venueOrganizationId ||
@@ -69,17 +69,21 @@ export class EventCoverRedemptionService {
       input.terminalId,
     );
     if (!device || device.status !== 'active' || device.venueId !== event.venueId) {
-      throw new ForbiddenError('This Venue terminal is not authorized for event cover');
+      throw new ForbiddenError(
+        "This device isn't allowed to accept cover. Please ask your manager.",
+      );
     }
     const now = this.deps.config.clock.now();
     if (
       now.getTime() < Date.parse(proposal.terms.redemptionOpensAt) ||
       now.getTime() >= Date.parse(proposal.terms.redemptionClosesAt)
     ) {
-      throw new ConflictError('Event cover is outside its approved redemption window');
+      throw new ConflictError(
+        "Cover can't be used at this time. Please check the event's cover hours.",
+      );
     }
     if (input.grossSpendPaise < proposal.terms.minimumSpendPaise) {
-      throw new ConflictError('Purchase does not meet the Venue minimum spend');
+      throw new ConflictError("The bill is below the Venue's minimum spend for using cover.");
     }
     const categories = [...new Set(input.categories.map((category) => category.trim()))];
     if (
@@ -90,19 +94,17 @@ export class EventCoverRedemptionService {
           proposal.terms.excludedCategories.includes(category),
       )
     ) {
-      throw new ConflictError('Purchase categories are not eligible under the accepted policy');
+      throw new ConflictError("Cover can't be used for some of the items on this bill.");
     }
     if (input.containsAlcohol) {
       // Age assurance is not yet integrated into scanner redemption, so fail closed.
-      throw new ConflictError('Alcohol-containing purchases require an approved age-check flow');
+      throw new ConflictError("Cover can't be used for alcohol because an age check is needed.");
     }
     if (!proposal.terms.partialRedemption && input.amountPaise !== account.remainingPaise) {
-      throw new ConflictError(
-        'This cover policy requires redemption of the full remaining balance',
-      );
+      throw new ConflictError('The full cover balance must be used in one go.');
     }
     if (!proposal.terms.splitTender && input.amountPaise !== input.grossSpendPaise) {
-      throw new ConflictError('This cover policy does not allow split tender');
+      throw new ConflictError("Cover can't be combined with another payment for this bill.");
     }
     const challenge: EventCoverRedemptionChallenge = {
       ...newVersionedEntity(now),
@@ -129,12 +131,12 @@ export class EventCoverRedemptionService {
       confirmedAt: null,
       consumedAt: null,
     };
-    if (!challenge.guestUserId) throw new ConflictError('Cover is not assigned to a Guest holder');
+    if (!challenge.guestUserId) throw new ConflictError("This cover isn't linked to a guest yet.");
     return this.deps.repositories.eventCoverAccounts.createRedemptionChallenge(challenge);
   }
 
   async confirmChallenge(actor: ActorContext, challengeId: EntityId) {
-    if (!actor.userId) throw new UnauthorizedError('A Guest session is required');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in as a guest to do this.');
     let challenge =
       await this.deps.repositories.eventCoverAccounts.getRedemptionChallenge(challengeId);
     if (challenge) challenge = await this.expireIfElapsed(challenge);
@@ -153,11 +155,11 @@ export class EventCoverRedemptionService {
       challenge.entitlementId,
     );
     if (!account || account.id !== challenge.accountId || account.status !== 'active') {
-      throw new ConflictError('Event cover is not available for redemption');
+      throw new ConflictError("This cover can't be used right now.");
     }
     const guest = await this.deps.repositories.users.getById(actor.userId);
     if (!guest?.emailVerified) {
-      throw new ConflictError('Verify your account before confirming event cover redemption');
+      throw new ConflictError('Please verify your account before you use your cover.');
     }
     await this.requireCurrentPolicy(challenge.eventId, account.policyVersion);
     return this.deps.repositories.eventCoverAccounts.confirmRedemptionChallenge(
@@ -168,7 +170,7 @@ export class EventCoverRedemptionService {
   }
 
   async getChallengeForGuest(actor: ActorContext, challengeId: EntityId) {
-    if (!actor.userId) throw new UnauthorizedError('A Guest session is required');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in as a guest to do this.');
     let challenge =
       await this.deps.repositories.eventCoverAccounts.getRedemptionChallenge(challengeId);
     if (challenge) challenge = await this.expireIfElapsed(challenge);
@@ -179,7 +181,7 @@ export class EventCoverRedemptionService {
   }
 
   async getChallengeForVenue(actor: ActorContext, challengeId: EntityId) {
-    if (!actor.userId) throw new UnauthorizedError('A Venue session is required');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in as a Venue to do this.');
     let challenge =
       await this.deps.repositories.eventCoverAccounts.getRedemptionChallenge(challengeId);
     if (challenge) challenge = await this.expireIfElapsed(challenge);
@@ -194,7 +196,7 @@ export class EventCoverRedemptionService {
   }
 
   async consumeChallenge(actor: ActorContext, challengeId: EntityId) {
-    if (!actor.userId) throw new UnauthorizedError('A Venue session is required');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in as a Venue to do this.');
     let challenge =
       await this.deps.repositories.eventCoverAccounts.getRedemptionChallenge(challengeId);
     if (challenge) challenge = await this.expireIfElapsed(challenge);
@@ -209,7 +211,7 @@ export class EventCoverRedemptionService {
       challenge.entitlementId,
     );
     if (!account || account.id !== challenge.accountId) {
-      throw new ConflictError('Event cover account is unavailable');
+      throw new ConflictError("This cover isn't available right now.");
     }
     const { event } = await this.requireCurrentPolicy(challenge.eventId, account.policyVersion);
     const device = await this.deps.repositories.scannerDevices.findByDevice(
@@ -217,7 +219,9 @@ export class EventCoverRedemptionService {
       challenge.terminalId,
     );
     if (!device || device.status !== 'active' || device.venueId !== event.venueId) {
-      throw new ForbiddenError('This Venue terminal is no longer authorized');
+      throw new ForbiddenError(
+        'This device is no longer allowed to accept cover. Please ask your manager.',
+      );
     }
     return this.deps.repositories.eventCoverAccounts.consumeConfirmedRedemption(
       challengeId,
@@ -230,7 +234,8 @@ export class EventCoverRedemptionService {
     const event = await this.deps.repositories.events.getById(eventId);
     if (!event || !event.venueId) throw new NotFoundError('Event cover', eventId);
     const venue = await this.deps.repositories.venues.getById(event.venueId);
-    if (!venue || venue.status !== 'active') throw new ConflictError('Venue is not active');
+    if (!venue || venue.status !== 'active')
+      throw new ConflictError("This Venue isn't active right now.");
     const proposals = await this.deps.repositories.eventCoverPolicies.listProposalsByEvent(eventId);
     for (const proposal of proposals) {
       if (policyVersion && proposal.policyVersion !== policyVersion) continue;
@@ -238,7 +243,7 @@ export class EventCoverRedemptionService {
       const acceptance = await this.deps.repositories.eventCoverPolicies.getAcceptance(proposal.id);
       if (isEventCoverPolicyAccepted(proposal, acceptance)) return { event, proposal };
     }
-    throw new ConflictError('No currently accepted Venue policy is available for redemption');
+    throw new ConflictError("The Venue hasn't accepted a cover policy for this event.");
   }
 
   private async expireIfElapsed(challenge: EventCoverRedemptionChallenge) {

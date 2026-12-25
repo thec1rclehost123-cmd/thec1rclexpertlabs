@@ -373,7 +373,9 @@ describe('bounded checkout ticket upgrades', () => {
         holdId: hold.id,
         _idempotencyKey: 'upgrade-failed-payment-confirmation',
       }),
-    ).rejects.toThrow(/has not been captured/);
+    ).rejects.toThrow(
+      "Your payment isn't complete yet. Please wait a moment and check again before you pay again.",
+    );
     expect(await state.deps.repositories.entitlements.getById(source.id)).toMatchObject({
       status: 'valid',
       version: source.version,
@@ -427,7 +429,7 @@ describe('bounded checkout ticket upgrades', () => {
         lines: [{ tierId: 'tier_premium', quantity: 1 }],
         upgradeFromEntitlementId: source.id,
       }),
-    ).rejects.toThrow(/not eligible/);
+    ).rejects.toThrow("This ticket can't be upgraded.");
 
     await state.deps.repositories.entitlements.claimAdmission(source.id, source.eventId, {
       now: NOW,
@@ -439,14 +441,14 @@ describe('bounded checkout ticket upgrades', () => {
         lines: [{ tierId: 'tier_premium', quantity: 1 }],
         upgradeFromEntitlementId: source.id,
       }),
-    ).rejects.toThrow(/not eligible/);
+    ).rejects.toThrow("This ticket can't be upgraded.");
     await expect(
       state.service.createPaymentIntent({
         actor: actor('user_1'),
         holdId: hold.id,
         idempotencyKey: 'upgrade-after-source-scan',
       }),
-    ).rejects.toThrow(/source ticket changed/);
+    ).rejects.toThrow(/ticket changed before you paid/);
   });
 
   it('retires the original pass only after captured payment fulfills the replacement', async () => {
@@ -611,7 +613,7 @@ describe('event-wide active paid-unit limit', () => {
     ]);
     await expect(
       holdLinesFor(service, 'user_1', 'eleven', [{ tierId: 'tier_2', quantity: 1 }]),
-    ).rejects.toThrow(/maximum of 10 paid admission units/);
+    ).rejects.toThrow(/up to 10 paid tickets/);
   });
 
   it('keeps concurrent holds within ten units by hold sequence', async () => {
@@ -642,7 +644,7 @@ describe('event-wide active paid-unit limit', () => {
     });
     await expect(
       holdLinesFor(service, 'user_2', 'group-over-capacity', [{ tierId: 'group', quantity: 1 }]),
-    ).rejects.toThrow(/Insufficient inventory/);
+    ).rejects.toThrow(/There aren't enough .* tickets left/);
   });
 
   it('applies tier per-user caps to per-person group attendees', async () => {
@@ -666,7 +668,7 @@ describe('event-wide active paid-unit limit', () => {
       holdLinesFor(service, 'user_1', 'capped-group-hold', [
         { tierId: 'capped-group', quantity: 1 },
       ]),
-    ).rejects.toThrow(/maximum of 2 per user/);
+    ).rejects.toThrow(/up to 2 Capped group tickets/);
   });
 });
 
@@ -719,9 +721,7 @@ describe('a promo code must be redeemable', () => {
     await seedTier(catalog);
     await catalog.savePromo(promo({ startsAt: '2027-01-01T00:00:00.000Z' }));
 
-    await expect(holdFor(service, 'user_1', 'k1', 'SAVE50')).rejects.toThrow(
-      /not started|not valid|not yet/i,
-    );
+    await expect(holdFor(service, 'user_1', 'k1', 'SAVE50')).rejects.toThrow("can't be used yet.");
   });
 
   it('does not apply a deactivated code', async () => {
@@ -729,9 +729,7 @@ describe('a promo code must be redeemable', () => {
     await seedTier(catalog);
     await catalog.savePromo({ ...promo(), isActive: false });
 
-    await expect(holdFor(service, 'user_1', 'k1', 'SAVE50')).rejects.toThrow(
-      /not active|not valid|deactivated|inactive/i,
-    );
+    await expect(holdFor(service, 'user_1', 'k1', 'SAVE50')).rejects.toThrow("isn't active");
   });
 
   it('does not apply a code whose redemption limit is used up', async () => {
@@ -777,7 +775,9 @@ describe('inventory is never oversold', () => {
     await carts.release(hold.id);
 
     // The buyer still holds a valid ticket, so the seat must still be unavailable.
-    await expect(holdFor(service, 'user_b', 'key-b')).rejects.toThrow(/inventory/i);
+    await expect(holdFor(service, 'user_b', 'key-b')).rejects.toThrow(
+      /There aren't enough .* tickets left/,
+    );
   });
 });
 
@@ -878,7 +878,9 @@ describe('promo redemption limits count every redemption record', () => {
       await catalog.savePromo(limited({ maxRedemptions: 1 }));
       await redemptions.create(record(recordedUnder));
 
-      await expect(holdFor(service, 'user_1', 'k1', 'ONCE')).rejects.toThrow(/redemption limit/i);
+      await expect(holdFor(service, 'user_1', 'k1', 'ONCE')).rejects.toThrow(
+        'has already been used the maximum number of times.',
+      );
     }
   });
 
@@ -988,7 +990,7 @@ describe('an amount the payment provider would refuse is refused up front', () =
           },
         ],
       }),
-    ).rejects.toThrow(/cannot be purchased with a free RSVP/);
+    ).rejects.toThrow("Add-ons can't be bought with a free RSVP.");
   });
 
   it('still allows the smallest chargeable total (exactly 100 paise)', async () => {
@@ -1094,7 +1096,7 @@ describe('an amount the payment provider would refuse is refused up front', () =
         attribution: null,
         idempotencyKey: 'sold-out-addon',
       }),
-    ).rejects.toThrow(/Insufficient inventory for a selected ticket add-on/);
+    ).rejects.toThrow("There aren't enough of the add-on you chose. Please choose fewer.");
   });
 
   it('blocks new add-on quotes and holds while the approval gate is off', async () => {

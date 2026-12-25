@@ -66,7 +66,7 @@ export default async function paymentRoutes(fastify: FastifyInstance) {
           reply,
           request,
           holdId,
-          new UnauthorizedError('Authentication is required to recover a payment'),
+          new UnauthorizedError('Please sign in to check your payment.'),
         );
         return reply;
       }
@@ -100,7 +100,7 @@ export default async function paymentRoutes(fastify: FastifyInstance) {
           reply,
           request,
           holdId,
-          new UnauthorizedError('Authentication is required to recover a payment'),
+          new UnauthorizedError('Please sign in to check your payment.'),
         );
         return reply;
       }
@@ -137,7 +137,7 @@ export default async function paymentRoutes(fastify: FastifyInstance) {
           reply,
           request,
           body.holdId,
-          new UnauthorizedError('Authentication is required to book tickets'),
+          new UnauthorizedError('Please sign in to book tickets.'),
         );
         return reply;
       }
@@ -210,7 +210,7 @@ export default async function paymentRoutes(fastify: FastifyInstance) {
           reply,
           request,
           paymentId,
-          new UnauthorizedError('Authentication is required to book tickets'),
+          new UnauthorizedError('Please sign in to book tickets.'),
         );
         return reply;
       }

@@ -178,10 +178,10 @@ export class OrganizationService {
     // The owner is a fixed point of the tenancy: reported as the domain rule it
     // always was, ahead of the rank checks.
     if (target?.role === 'owner') {
-      throw new InvalidOperationError('The owner role cannot be changed');
+      throw new InvalidOperationError("The owner's role can't be changed.");
     }
     if (userId === actor.userId) {
-      throw new ForbiddenError('You cannot change your own role');
+      throw new ForbiddenError("You can't change your own role.");
     }
     if (target) assertCanManageRole(actor.role, target.role);
     assertCanGrantRole(actor.role, role);
@@ -283,7 +283,7 @@ export class OrganizationService {
   async listMyInvitations(email: string): Promise<OrganizationInvitation[]> {
     const normalized = normalizeEmail(email);
     if (!normalized.includes('@')) {
-      throw new InvalidOperationError('A valid email address is required');
+      throw new InvalidOperationError('Please enter a valid email address.');
     }
     const items = await this.deps.repositories.invitations.listPendingByEmail(normalized);
     return items.filter((invitation) => effectiveInvitationStatus(invitation) === 'pending');
@@ -306,7 +306,9 @@ export class OrganizationService {
       email,
     );
     if (existing) {
-      throw new InvalidOperationError('An invitation for this email is already pending');
+      throw new InvalidOperationError(
+        'This person has already been invited. Please wait for them to accept.',
+      );
     }
     // Inviting a current member produces a pending invitation that serves no
     // purpose — fail fast so the manager hears about it now instead of the
@@ -322,7 +324,7 @@ export class OrganizationService {
         return null;
       });
     if (existingUserId && org.members.some((m) => m.userId === existingUserId)) {
-      throw new InvalidOperationError('User is already a member of this organization');
+      throw new InvalidOperationError('This person is already a member of this organization.');
     }
 
     const invitation = createInvitation({
@@ -426,7 +428,9 @@ export class OrganizationService {
     const invitation = await this.fetchOwnedInvitation(actor, invitationId);
     assertCanManageRole(actor.role, invitation.role);
     if (effectiveInvitationStatus(invitation) !== 'pending') {
-      throw new InvalidOperationError('Only a pending invitation can be resent');
+      throw new InvalidOperationError(
+        "This invitation has already been answered or cancelled, so it can't be sent again.",
+      );
     }
     const org = await this.repo.getById(invitation.organizationId);
     if (!org) throw new OrganizationNotFoundError(invitation.organizationId);
@@ -487,7 +491,9 @@ export class OrganizationService {
     command: AcceptInvitationCommand,
   ): Promise<Organization> {
     if (command.userId !== actor.userId) {
-      throw new ForbiddenError('Invitation recipient must be the authenticated user');
+      throw new ForbiddenError(
+        'This invitation was sent to a different email. Please sign in with that email.',
+      );
     }
     const org = await this.deps.repositories.invitations.acceptForUser(
       command.invitationId,
@@ -515,7 +521,7 @@ export class OrganizationService {
   async suspend(actor: ActorContext, organizationId: EntityId): Promise<Organization> {
     requireOrgAccess(actor, organizationId);
     if (actor.role !== 'admin' && actor.role !== 'owner') {
-      throw new ForbiddenError('Only admins can suspend an organization');
+      throw new ForbiddenError('Only a C1RCLE admin can suspend an organization.');
     }
     const org = await this.repo.getById(organizationId);
     if (!org) throw new OrganizationNotFoundError(organizationId);

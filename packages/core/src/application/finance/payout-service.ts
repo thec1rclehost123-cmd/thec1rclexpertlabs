@@ -97,7 +97,7 @@ export function createPayoutService(deps: PayoutServiceDeps): PayoutService {
       : await bankAccounts.findDefaultByOrganization(input.organizationId);
     if (!bankAccount) throw new NotFoundError('BankAccount', input.bankAccountId ?? 'default');
     if (bankAccount.organizationId !== input.organizationId) {
-      throw new ForbiddenError('Bank account does not belong to this organization');
+      throw new ForbiddenError('This bank account belongs to a different organization.');
     }
 
     const payoutId = deterministicFinancialId(

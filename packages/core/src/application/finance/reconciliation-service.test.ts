@@ -187,7 +187,7 @@ describe('ReconciliationService', () => {
     if (!item) return;
 
     await expect(service.resolve(item.id, ' ', 'admin_2')).rejects.toThrow(
-      'Resolution requires a reason',
+      'Please enter a reason for resolving this.',
     );
     const resolved = await service.resolve(item.id, 'Provider record reviewed', 'admin_2');
     const replay = await service.resolve(item.id, 'ignored on replay', 'admin_2');

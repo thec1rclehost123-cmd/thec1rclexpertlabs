@@ -30,13 +30,13 @@ export class EventCoverPolicyService {
     const event = await this.deps.repositories.events.getById(eventId);
     if (!event) throw new NotFoundError('Event', eventId);
     requireOrgAccess(actor, event.organizationId);
-    if (!actor.userId) throw new UnauthorizedError('A signed-in Host user is required');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in as a Host to do this.');
     if (event.status !== 'draft' && event.status !== 'review') {
-      throw new ConflictError('Cover terms must be approved before event publication');
+      throw new ConflictError('The cover terms must be approved before the event is published.');
     }
     const venue = event.venueId ? await this.deps.repositories.venues.getById(event.venueId) : null;
     if (!venue || venue.status !== 'active') {
-      throw new ConflictError('Cover requires an active participating Venue');
+      throw new ConflictError('This event needs an active Venue to offer cover.');
     }
     const versionedTerms: EventCoverPolicyTerms = {
       ...terms,
@@ -50,7 +50,7 @@ export class EventCoverPolicyService {
         venue.id,
       );
       if (!partnership || partnership.status !== 'active') {
-        throw new ConflictError('Cover requires an active Host/Venue partnership');
+        throw new ConflictError('The Host and Venue need an active partnership to offer cover.');
       }
     }
     const proposal = proposeEventCoverPolicy({
@@ -69,21 +69,25 @@ export class EventCoverPolicyService {
   async accept(actor: ActorContext, eventId: EntityId, proposalId: EntityId) {
     if (this.deps.config.features.m5CoverPolicyFixtures !== true) {
       throw new ServiceUnavailableError(
-        'Cover policy acceptance is disabled until reviewed policy approval is recorded',
+        "Cover policies can't be accepted yet. Please try again later.",
       );
     }
     const proposal = await this.deps.repositories.eventCoverPolicies.getProposal(proposalId);
     if (!proposal) throw new NotFoundError('Cover policy proposal', proposalId);
     if (proposal.terms.eventId !== eventId) {
-      throw new ConflictError('Cover policy proposal does not belong to this event');
+      throw new ConflictError('This cover policy is for a different event.');
     }
     const event = await this.deps.repositories.events.getById(proposal.terms.eventId);
     if (!event) throw new NotFoundError('Event', proposal.terms.eventId);
     if (event.organizationId !== proposal.hostOrganizationId) {
-      throw new ConflictError('Cover policy Host no longer matches the event owner');
+      throw new ConflictError(
+        'The Host of this event has changed. Please create a new cover policy.',
+      );
     }
     if (event.status !== 'draft' && event.status !== 'review') {
-      throw new ConflictError('Cover policy cannot be accepted after event publication');
+      throw new ConflictError(
+        "This cover policy can't be accepted because the event is already published.",
+      );
     }
     const venue = event.venueId ? await this.deps.repositories.venues.getById(event.venueId) : null;
     if (
@@ -91,17 +95,19 @@ export class EventCoverPolicyService {
       venue.status !== 'active' ||
       venue.organizationId !== proposal.venueOrganizationId
     ) {
-      throw new ConflictError('Cover policy Venue no longer matches the event');
+      throw new ConflictError(
+        'The Venue for this event has changed. Please create a new cover policy.',
+      );
     }
     requireOrgAccess(actor, venue.organizationId);
-    if (!actor.userId) throw new UnauthorizedError('A signed-in Venue user is required');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in as a Venue to do this.');
     if (event.organizationId !== venue.organizationId) {
       const partnership = await this.deps.repositories.partnerships.findByPair(
         event.organizationId,
         venue.id,
       );
       if (!partnership || partnership.status !== 'active') {
-        throw new ConflictError('Cover requires an active Host/Venue partnership');
+        throw new ConflictError('The Host and Venue need an active partnership to offer cover.');
       }
     }
     const acceptance = acceptEventCoverPolicy({

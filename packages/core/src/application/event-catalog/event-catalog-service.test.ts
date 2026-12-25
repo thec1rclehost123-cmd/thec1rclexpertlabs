@@ -296,7 +296,7 @@ describe('Host ticket tier limits', () => {
           audienceType,
         },
       ),
-    ).rejects.toThrow('not available in V1');
+    ).rejects.toThrow("This ticket type isn't available yet.");
   });
 });
 
@@ -387,6 +387,8 @@ describe('Host Promoter commission proposal validation', () => {
           eligibleTierIds: [],
         },
       ),
-    ).rejects.toThrow(/at least one paid ticket tier/);
+    ).rejects.toThrow(
+      'Please choose at least one paid ticket type for Promoter commission. You can skip this only if every ticket is a free RSVP.',
+    );
   });
 });

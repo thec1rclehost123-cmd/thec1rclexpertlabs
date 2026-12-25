@@ -164,9 +164,7 @@ function assertGuestReachablePosterUrl(imageUrl: string | null | undefined): voi
   try {
     url = new URL(imageUrl);
   } catch {
-    throw new InvalidOperationError(
-      'Use a public HTTPS poster URL; local addresses are not allowed.',
-    );
+    throw new InvalidOperationError('Please use a public poster link that starts with https://');
   }
 
   const host = url.hostname.toLowerCase().replace(/\.$/, '');
@@ -200,9 +198,7 @@ function assertGuestReachablePosterUrl(imageUrl: string | null | undefined): voi
     privateIpv4 ||
     privateIpv6
   ) {
-    throw new InvalidOperationError(
-      'Use a public HTTPS poster URL; local and private addresses are not allowed.',
-    );
+    throw new InvalidOperationError('Please use a public poster link that starts with https://');
   }
 }
 
@@ -225,32 +221,34 @@ export class EventService {
       (visibilityMode === 'code' || visibilityMode === 'invited') &&
       this.deps.config.features.m5PrivateAccess !== true
     ) {
-      throw new InvalidOperationError('Private event access is not enabled for this deployment');
+      throw new InvalidOperationError("Private events aren't available right now.");
     }
     if (
       command.addressDisclosure === 'after_grant' &&
       visibilityMode !== 'code' &&
       visibilityMode !== 'invited'
     ) {
-      throw new InvalidOperationError('After-grant address disclosure requires a private event');
+      throw new InvalidOperationError(
+        'Only private events can hide the address until a guest gets access.',
+      );
     }
     const isHost = actor.capabilities.includes('host');
     const externalLocation = command.externalLocation;
     if (externalLocation) {
       if (!isHost || command.venueId !== null || command.slotRequestId) {
         throw new InvalidOperationError(
-          'External event locations are available to Hosts without Venue slots',
+          'Only a Host can use an outside location, and only without a Venue time slot.',
         );
       }
     } else {
-      if (!command.venueId) throw new InvalidOperationError('Choose a Venue');
+      if (!command.venueId) throw new InvalidOperationError('Please choose a Venue.');
       await this.assertVenueAccess(actor, command.venueId);
     }
     let acceptedRequest: SlotRequest | null = null;
     if (isHost && !externalLocation) {
       if (!command.slotRequestId) {
         throw new InvalidOperationError(
-          'Hosts must create events from an accepted Venue slot request',
+          'Before you create this event, the Venue must accept your time slot request.',
         );
       }
       acceptedRequest = await this.deps.repositories.slotRequests.getById(command.slotRequestId);
@@ -262,7 +260,7 @@ export class EventService {
         !acceptedRequest.slotId
       ) {
         throw new InvalidOperationError(
-          'The accepted Venue slot request is unavailable for this Host',
+          "We couldn't find an accepted Venue time slot for you. Please check your slot requests.",
         );
       }
       const slot = await this.deps.repositories.venueSlots.getSlotById(acceptedRequest.slotId);
@@ -280,7 +278,7 @@ export class EventService {
         end <= start
       ) {
         throw new InvalidOperationError(
-          'Event date and time must fit within the accepted Venue slot',
+          "The event's date and time must be inside the time slot the Venue accepted.",
         );
       }
       if (acceptedRequest.eventId) {
@@ -313,7 +311,7 @@ export class EventService {
               JSON.stringify(command.refundPolicy ?? { kind: 'organizer_reviewed' });
           if (sameCreateCommand) return existingEvent;
           throw new InvalidOperationError(
-            'The accepted Venue slot request is unavailable for this Host',
+            "We couldn't find an accepted Venue time slot for you. Please check your slot requests.",
           );
         }
         // A prior create may have claimed the request then failed before the
@@ -331,10 +329,12 @@ export class EventService {
             end > Date.parse(event.startAt),
         )
       ) {
-        throw new InvalidOperationError('The accepted Venue slot conflicts with another event');
+        throw new InvalidOperationError('Another event is already using this Venue time slot.');
       }
     } else if (!isHost && command.slotRequestId) {
-      throw new InvalidOperationError('Only a Host can create an event from a Host slot request');
+      throw new InvalidOperationError(
+        'Only the Host who asked for this time slot can create the event.',
+      );
     }
     if (command.venueId) {
       const overlappingSlots = await this.deps.repositories.venueSlots.listOverlappingSlots(
@@ -352,7 +352,9 @@ export class EventService {
           !(!isHost && slot.status === 'open'),
       );
       if (conflictingSlot) {
-        throw new InvalidOperationError('The event conflicts with a Venue calendar slot');
+        throw new InvalidOperationError(
+          'The Venue is already booked at this time. Please choose another time.',
+        );
       }
     }
     const privateVisibility = visibilityMode === 'code' || visibilityMode === 'invited';
@@ -436,7 +438,7 @@ export class EventService {
   }> {
     requireOrgAccess(actor, actor.organizationId);
     if (!ALLOWED_POSTER_CONTENT_TYPES.includes(command.contentType)) {
-      throw new InvalidOperationError('Poster must be a JPEG, PNG, or WebP image');
+      throw new InvalidOperationError('Please upload a JPEG, PNG or WebP image for the poster.');
     }
     const extension = CONTENT_TYPE_EXTENSION[command.contentType];
     const key = `posters/${actor.organizationId}/${this.deps.config.ids()}.${extension}`;
@@ -512,7 +514,7 @@ export class EventService {
   async getVenueOperationalEvents(actor: ActorContext) {
     requireOrgAccess(actor, actor.organizationId);
     if (!actor.capabilities.includes('venue')) {
-      throw new ForbiddenError('Venue access is required to list Venue events');
+      throw new ForbiddenError('You need access to this Venue to see its events.');
     }
     const venuePage = await this.deps.repositories.venues.listByOrganization(actor.organizationId, {
       cursor: null,
@@ -634,7 +636,7 @@ export class EventService {
   async getForVenueOrganization(actor: ActorContext, eventId: EntityId) {
     requireOrgAccess(actor, actor.organizationId);
     if (!actor.capabilities.includes('venue')) {
-      throw new ForbiddenError('Venue access is required to read Venue events');
+      throw new ForbiddenError('You need access to this Venue to see its events.');
     }
     const event = await this.repo.getById(eventId);
     if (!event?.venueId || !isVenueAssociatedEventEligible(event, actor.organizationId)) {
@@ -852,14 +854,16 @@ export class EventService {
       (nextVisibilityMode === 'code' || nextVisibilityMode === 'invited') &&
       this.deps.config.features.m5PrivateAccess !== true
     ) {
-      throw new InvalidOperationError('Private event access is not enabled for this deployment');
+      throw new InvalidOperationError("Private events aren't available right now.");
     }
     if (
       nextAddressDisclosure === 'after_grant' &&
       nextVisibilityMode !== 'code' &&
       nextVisibilityMode !== 'invited'
     ) {
-      throw new InvalidOperationError('After-grant address disclosure requires a private event');
+      throw new InvalidOperationError(
+        'Only private events can hide the address until a guest gets access.',
+      );
     }
     if (command.expectedVersion !== null && event.version !== command.expectedVersion) {
       throw new VersionConflictError(command.expectedVersion, event.version);
@@ -882,7 +886,9 @@ export class EventService {
     if (actor.capabilities.includes('host') && scheduleChange) {
       if (event.externalLocation) {
         if (slotRequestId !== undefined || nextVenueId !== null)
-          throw new InvalidOperationError('External-location events cannot use Venue slots');
+          throw new InvalidOperationError(
+            "An event at an outside location can't use a Venue time slot.",
+          );
       } else {
         approvedRequest = await this.assertHostRescheduleFitsAcceptedSlot(
           actor,
@@ -895,7 +901,7 @@ export class EventService {
         requestedChanges.venueId = approvedRequest.venueId;
       }
     } else if (slotRequestId !== undefined || nextVenueId !== event.venueId) {
-      throw new InvalidOperationError('Only a Host can apply a Venue-approved slot request');
+      throw new InvalidOperationError('Only a Host can use a time slot the Venue approved.');
     }
     const isPrivate = nextVisibilityMode === 'code' || nextVisibilityMode === 'invited';
     const imageChanged = Object.hasOwn(command.changes, 'imageUrl');
@@ -920,7 +926,7 @@ export class EventService {
         Date.parse(nextStartAt) <= this.deps.config.clock.now().getTime()
       ) {
         throw new InvalidOperationError(
-          'Rescheduling requires a postponed event and a future replacement date',
+          'Only a postponed event can be moved, and the new date must be in the future.',
         );
       }
       transitionEventStatus(event.status, 'published');
@@ -966,7 +972,7 @@ export class EventService {
     const event = await this.fetchOwned(actor, eventId);
     if (event.externalLocation && event.externalLocation.review.status !== 'approved')
       throw new InvalidOperationError(
-        'C1RCLE must approve the external venue before this event can enter publication review',
+        'C1RCLE must approve the venue before you can send this event for review.',
       );
     const updated = transitionEvent(event, 'review', this.deps.config.clock.now());
     if (updated === event) return event;
@@ -988,19 +994,17 @@ export class EventService {
     const event = await this.fetchOwned(actor, eventId);
     if (event.externalLocation && event.externalLocation.review.status !== 'approved')
       throw new InvalidOperationError(
-        'C1RCLE must approve the external venue before this event can be published',
+        'C1RCLE must approve the venue before you can publish this event.',
       );
     this.assertPrivateAccessEnabled(event);
     if (event.status === 'postponed')
-      throw new InvalidOperationError(
-        'Announce a replacement date before resuming a postponed event',
-      );
+      throw new InvalidOperationError('This event is postponed. Please announce a new date first.');
     if (event.status !== 'review' && event.status !== 'scheduled') {
       return transitionEvent(event, 'published', this.deps.config.clock.now());
     }
     if (!event.summary.trim() || !event.description.trim()) {
       throw new InvalidOperationError(
-        'Add a guest-facing summary and description before publishing',
+        'Please add a short summary and a description for guests before you publish.',
       );
     }
     const tiers = await this.deps.repositories.catalog.listTiers(event.id);
@@ -1063,7 +1067,7 @@ export class EventService {
     assertGuestReachablePosterUrl(event.imageUrl);
     if (!event.summary.trim() || !event.description.trim()) {
       throw new InvalidOperationError(
-        'Add a guest-facing summary and description before publishing',
+        'Please add a short summary and a description for guests before you publish.',
       );
     }
     this.assertPrivateAccessEnabled(event);
@@ -1107,7 +1111,7 @@ export class EventService {
   ): Promise<Event> {
     const event = await this.fetchOwned(actor, eventId);
     if (!actor.capabilities.includes('host'))
-      throw new InvalidOperationError('Only the Host can resubmit an external venue request');
+      throw new InvalidOperationError('Only the Host can send the venue for review again.');
     const updated = resubmitExternalLocation(event, submission, this.deps.config.clock.now());
     await this.repo.save(updated);
     return updated;
@@ -1128,13 +1132,11 @@ export class EventService {
     const event = await this.fetchOwned(actor, eventId);
     if (event.externalLocation && event.externalLocation.review.status !== 'approved')
       throw new InvalidOperationError(
-        'C1RCLE must approve the external venue before sales can resume',
+        'C1RCLE must approve the venue before ticket sales can start again.',
       );
     this.assertPrivateAccessEnabled(event);
     if (event.status === 'postponed')
-      throw new InvalidOperationError(
-        'Announce a replacement date before resuming a postponed event',
-      );
+      throw new InvalidOperationError('This event is postponed. Please announce a new date first.');
     const updated = transitionEvent(event, 'published', this.deps.config.clock.now());
     if (updated === event) return event;
     await this.repo.save(updated);
@@ -1230,7 +1232,7 @@ export class EventService {
       (event.visibilityMode === 'code' || event.visibilityMode === 'invited') &&
       this.deps.config.features.m5PrivateAccess !== true
     ) {
-      throw new InvalidOperationError('Private event access is not enabled for this deployment');
+      throw new InvalidOperationError("Private events aren't available right now.");
     }
   }
 
@@ -1267,14 +1269,14 @@ export class EventService {
 
     if (acceptedRequests.length === 0 || !endAt) {
       throw new InvalidOperationError(
-        'A Host reschedule requires its active Venue-approved time slot',
+        'To move this event, you need a time slot the Venue has approved.',
       );
     }
     const start = Date.parse(startAt);
     const end = Date.parse(endAt);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
       throw new InvalidOperationError(
-        'Host event timing must remain within its Venue-approved slot',
+        "The event's time must stay inside the time slot the Venue approved.",
       );
     }
     for (const request of acceptedRequests) {
@@ -1300,8 +1302,8 @@ export class EventService {
     }
     throw new InvalidOperationError(
       preferredRequestId
-        ? 'The selected Venue slot request is not an accepted, booked slot for this event'
-        : 'Host event timing must remain within its Venue-approved slot',
+        ? "The time slot you chose isn't booked for this event."
+        : "The event's time must stay inside the time slot the Venue approved.",
     );
   }
 
@@ -1352,7 +1354,7 @@ export class EventService {
     );
     if (storagePath === null) {
       throw new InvalidOperationError(
-        'Private events require artwork hosted in managed storage so public access can be revoked',
+        'For a private event, please upload the images here instead of using a web link.',
       );
     }
     this.deps.logger.info('events.private_poster_public_read_revoked', {
@@ -1421,13 +1423,9 @@ export class EventService {
       (to === 'review' || to === 'published') &&
       event.externalLocation.review.status !== 'approved'
     )
-      throw new InvalidOperationError(
-        'C1RCLE must approve the external venue before this event can progress',
-      );
+      throw new InvalidOperationError('C1RCLE must approve the venue before you can continue.');
     if (event.status === 'postponed' && to === 'published')
-      throw new InvalidOperationError(
-        'Announce a replacement date before resuming a postponed event',
-      );
+      throw new InvalidOperationError('This event is postponed. Please announce a new date first.');
     const updated = transitionEvent(event, to, this.deps.config.clock.now());
     if (updated === event) return event;
     await this.repo.save(updated);
@@ -1477,7 +1475,7 @@ function validateCompensationForPublish(
       compensation.globalRatePercent < 0 ||
       compensation.globalRatePercent > 100
     ) {
-      throw new InvalidOperationError('Global commission must be between 0 and 100 percent');
+      throw new InvalidOperationError('Commission must be between 0% and 100%.');
     }
     return;
   }
@@ -1487,20 +1485,22 @@ function validateCompensationForPublish(
       !Number.isInteger(compensation.salaryAmountPaise) ||
       compensation.salaryAmountPaise <= 0
     ) {
-      throw new InvalidOperationError('Salary amount must be greater than zero');
+      throw new InvalidOperationError('The salary must be more than ₹0.');
     }
     if (compensation.salaryPeriod === null) {
-      throw new InvalidOperationError('Salary period is required');
+      throw new InvalidOperationError('Please choose how often the salary is paid.');
     }
     return;
   }
   for (const tierId of tierIds) {
     const rate = compensation.tierRates[tierId];
     if (rate === undefined)
-      throw new InvalidOperationError('Every ticket tier needs a commission before publishing');
+      throw new InvalidOperationError(
+        'Please set a commission for every ticket type before you publish.',
+      );
     if (!Number.isInteger(rate) || rate < 0 || rate > 100)
       throw new InvalidOperationError(
-        'Ticket commissions must be whole numbers between 0 and 100 percent',
+        'Ticket commission must be a whole number between 0% and 100%.',
       );
   }
 }

@@ -72,7 +72,9 @@ describe.runIf(EMULATOR)('M5 event cover policy Firestore transactions', () => {
       });
       await expect(
         repository.acceptProposal({ ...acceptance, termsDigest: '0'.repeat(64) }),
-      ).rejects.toThrow(/exact proposal version/);
+      ).rejects.toThrow(
+        'The cover policy was updated. Please refresh the page and review it again.',
+      );
     } finally {
       await Promise.all([proposals.doc(proposalId).delete(), acceptances.doc(proposalId).delete()]);
       await db.terminate();

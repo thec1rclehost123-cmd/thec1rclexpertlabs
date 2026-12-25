@@ -275,16 +275,14 @@ export function isWalletFrozen(wallet: CoverWallet): boolean {
 
 export function freezeWallet(wallet: CoverWallet, now?: Date): CoverWallet {
   if (!isWalletActive(wallet)) {
-    throw new InvalidOperationError(`Cannot freeze a wallet that is ${wallet.status}, not active`);
+    throw new InvalidOperationError(`This wallet is ${wallet.status}, so it can't be put on hold.`);
   }
   return { ...bumpVersion(wallet, now ?? new Date()), status: 'frozen' };
 }
 
 export function unfreezeWallet(wallet: CoverWallet, now?: Date): CoverWallet {
   if (!isWalletFrozen(wallet)) {
-    throw new InvalidOperationError(
-      `Cannot unfreeze a wallet that is ${wallet.status}, not frozen`,
-    );
+    throw new InvalidOperationError("This wallet isn't on hold.");
   }
   return { ...bumpVersion(wallet, now ?? new Date()), status: 'active' };
 }
@@ -297,7 +295,7 @@ export function canWalletDebit(wallet: CoverWallet, amount: number): boolean {
 
 export function applyCredit(wallet: CoverWallet, input: CoverWalletCreditInput): CoverWallet {
   if (!isWalletActive(wallet)) {
-    throw new InvalidOperationError('Wallet is not active');
+    throw new InvalidOperationError("This wallet isn't active.");
   }
   const now = input.now ?? new Date();
   return {
@@ -311,10 +309,10 @@ export function applyCredit(wallet: CoverWallet, input: CoverWalletCreditInput):
 
 export function applyDebit(wallet: CoverWallet, input: CoverWalletDebitInput): CoverWallet {
   if (!isWalletActive(wallet)) {
-    throw new InvalidOperationError('Wallet is not active');
+    throw new InvalidOperationError("This wallet isn't active.");
   }
   if (wallet.balance < input.amount) {
-    throw new InvalidOperationError('Insufficient balance');
+    throw new InvalidOperationError("There isn't enough balance in this wallet.");
   }
   const now = input.now ?? new Date();
   const newBalance = wallet.balance - input.amount;
@@ -336,7 +334,7 @@ export function applyRefund(
   now: Date = new Date(),
 ): CoverWallet {
   if (!isWalletActive(wallet)) {
-    throw new InvalidOperationError('Wallet is not active');
+    throw new InvalidOperationError("This wallet isn't active.");
   }
   return {
     ...bumpVersion(wallet, now),

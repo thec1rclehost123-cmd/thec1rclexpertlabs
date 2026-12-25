@@ -117,7 +117,9 @@ export function requiresDualControl(action: AdminAction): boolean {
 
 export function assertCanInitiate(role: AdminRole, action: AdminAction): void {
   if (!canInitiate(role, action)) {
-    throw new ForbiddenError(`Role "${role}" cannot perform ${action} (tier ${tierOf(action)})`);
+    throw new ForbiddenError(
+      "Your admin role doesn't allow this action. Please ask a super admin.",
+    );
   }
 }
 
@@ -181,7 +183,7 @@ export function updatePlatformAdminRole(
   now?: Date,
 ): PlatformAdmin {
   if (!ADMIN_ROLES.includes(role)) {
-    throw new InvalidOperationError(`Unknown admin role: ${role}`);
+    throw new InvalidOperationError('Please choose a valid admin role.');
   }
   if (admin.role === role) return admin;
   return { ...bumpVersion(admin, now ?? new Date()), role };
@@ -220,10 +222,12 @@ export function proposeAction(input: ProposeActionInput): ProposedAction {
   if (!requiresDualControl(input.action)) {
     // Proposing a lower-tier action would imply a second signature that the
     // system does not actually require — misleading in the audit trail.
-    throw new InvalidOperationError(`${input.action} does not require dual control`);
+    throw new InvalidOperationError(
+      "This action doesn't need a second admin's approval. You can do it directly.",
+    );
   }
   if (input.reason.trim().length === 0) {
-    throw new InvalidOperationError('A proposed action requires a reason');
+    throw new InvalidOperationError('Please enter a reason for this request.');
   }
 
   return {
@@ -253,11 +257,11 @@ function resolve(
   input: ResolveActionInput,
 ): ProposedAction {
   if (proposal.status !== 'pending') {
-    throw new InvalidOperationError(`This proposal is already ${proposal.status}`);
+    throw new InvalidOperationError(`This request is already ${proposal.status}.`);
   }
   // The whole point of dual control: a second pair of eyes, not the same pair.
   if (input.resolvedBy === proposal.proposedBy) {
-    throw new ForbiddenError('A proposal cannot be resolved by the admin who raised it');
+    throw new ForbiddenError('You made this request, so another admin must approve or reject it.');
   }
   assertCanInitiate(input.resolverRole, proposal.action);
 
@@ -292,10 +296,10 @@ export function cancelProposal(
   now?: Date,
 ): ProposedAction {
   if (proposal.status !== 'pending') {
-    throw new InvalidOperationError(`This proposal is already ${proposal.status}`);
+    throw new InvalidOperationError(`This request is already ${proposal.status}.`);
   }
   if (cancelledBy !== proposal.proposedBy) {
-    throw new ForbiddenError('Only the proposer can cancel their proposal');
+    throw new ForbiddenError('Only the admin who made this request can cancel it.');
   }
   return { ...bumpVersion(proposal, now ?? new Date()), status: 'cancelled' };
 }

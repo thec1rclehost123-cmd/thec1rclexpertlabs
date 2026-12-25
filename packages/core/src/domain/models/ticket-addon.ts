@@ -110,24 +110,26 @@ export function createTicketAddon(input: CreateTicketAddonInput): TicketAddon {
   const salesStartAt = input.salesStartAt ?? null;
   const salesEndAt = input.salesEndAt ?? null;
 
-  if (!name || name.length > 120) throw new InvalidOperationError('Add-on name is invalid');
-  if (description.length > 1000) throw new InvalidOperationError('Add-on description is too long');
+  if (!name || name.length > 120)
+    throw new InvalidOperationError('Please enter a valid name for the add-on.');
+  if (description.length > 1000)
+    throw new InvalidOperationError('The add-on description is too long. Please make it shorter.');
   if (!TICKET_ADDON_KINDS.includes(input.kind))
-    throw new InvalidOperationError('Unsupported ticket add-on kind');
+    throw new InvalidOperationError("This type of add-on isn't supported.");
   if (!Number.isSafeInteger(input.priceInPaise) || input.priceInPaise <= 0)
-    throw new InvalidOperationError('Add-on price must be a positive whole number of paise');
+    throw new InvalidOperationError('The add-on price must be more than ₹0.');
   if (!Number.isSafeInteger(input.quantity) || input.quantity < 0)
-    throw new InvalidOperationError('Add-on quantity must be a non-negative whole number');
+    throw new InvalidOperationError('The add-on quantity must be a whole number, 0 or more.');
   if (!Number.isSafeInteger(maxPerEntitlement) || maxPerEntitlement < 1 || maxPerEntitlement > 10)
     throw new InvalidOperationError('Add-on limit per ticket must be between 1 and 10');
   if (
     (salesStartAt !== null && !Number.isFinite(Date.parse(salesStartAt))) ||
     (salesEndAt !== null && !Number.isFinite(Date.parse(salesEndAt)))
   ) {
-    throw new InvalidOperationError('Add-on sale dates must be valid ISO timestamps');
+    throw new InvalidOperationError('Please choose valid sale dates for the add-on.');
   }
   if (salesStartAt && salesEndAt && Date.parse(salesEndAt) <= Date.parse(salesStartAt)) {
-    throw new InvalidOperationError('Add-on sales must end after they start');
+    throw new InvalidOperationError('The add-on sale must end after it starts.');
   }
 
   const now = input.now ?? new Date();

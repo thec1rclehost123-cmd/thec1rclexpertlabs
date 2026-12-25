@@ -86,9 +86,15 @@ describe('freezeWallet / unfreezeWallet', () => {
   });
 
   it('rejects freezing a wallet that is already frozen, terminated, or closed', () => {
-    expect(() => freezeWallet(wallet({ status: 'frozen' }), T0)).toThrow(/not active/);
-    expect(() => freezeWallet(wallet({ status: 'terminated' }), T0)).toThrow(/not active/);
-    expect(() => freezeWallet(wallet({ status: 'closed' }), T0)).toThrow(/not active/);
+    expect(() => freezeWallet(wallet({ status: 'frozen' }), T0)).toThrow(
+      ", so it can't be put on hold.",
+    );
+    expect(() => freezeWallet(wallet({ status: 'terminated' }), T0)).toThrow(
+      ", so it can't be put on hold.",
+    );
+    expect(() => freezeWallet(wallet({ status: 'closed' }), T0)).toThrow(
+      ", so it can't be put on hold.",
+    );
   });
 
   it('unfreezes a frozen wallet back to active', () => {
@@ -99,8 +105,12 @@ describe('freezeWallet / unfreezeWallet', () => {
   });
 
   it('rejects unfreezing a wallet that is not frozen', () => {
-    expect(() => unfreezeWallet(wallet({ status: 'active' }), T0)).toThrow(/not frozen/);
-    expect(() => unfreezeWallet(wallet({ status: 'terminated' }), T0)).toThrow(/not frozen/);
+    expect(() => unfreezeWallet(wallet({ status: 'active' }), T0)).toThrow(
+      "This wallet isn't on hold.",
+    );
+    expect(() => unfreezeWallet(wallet({ status: 'terminated' }), T0)).toThrow(
+      "This wallet isn't on hold.",
+    );
   });
 });
 
@@ -152,7 +162,7 @@ describe('applyCredit', () => {
         idempotencyKey: 'idem-1',
         now: T0,
       }),
-    ).toThrow('Wallet is not active');
+    ).toThrow("This wallet isn't active.");
   });
 });
 
@@ -192,12 +202,12 @@ describe('applyDebit', () => {
 
   it('rejects a debit larger than the balance', () => {
     const before = wallet({ status: 'active', balance: 100 });
-    expect(() => debit(before, 500)).toThrow('Insufficient balance');
+    expect(() => debit(before, 500)).toThrow("There isn't enough balance in this wallet.");
   });
 
   it('rejects debiting a frozen wallet', () => {
     const frozen = wallet({ status: 'frozen', balance: 1000 });
-    expect(() => debit(frozen, 100)).toThrow('Wallet is not active');
+    expect(() => debit(frozen, 100)).toThrow("This wallet isn't active.");
   });
 });
 
@@ -212,6 +222,6 @@ describe('applyRefund', () => {
 
   it('rejects refunding a non-active wallet', () => {
     const terminated = wallet({ status: 'terminated' });
-    expect(() => applyRefund(terminated, 100, T0)).toThrow('Wallet is not active');
+    expect(() => applyRefund(terminated, 100, T0)).toThrow("This wallet isn't active.");
   });
 });

@@ -67,7 +67,7 @@ export function unsetDefault(account: BankAccount, now: Date = new Date()): Bank
 export function removeBankAccount(account: BankAccount): void {
   if (account.isDefault) {
     throw new InvalidOperationError(
-      'Cannot remove the default bank account — set another account as default first',
+      'This is your default bank account. Please set another account as default before you remove it.',
     );
   }
 }

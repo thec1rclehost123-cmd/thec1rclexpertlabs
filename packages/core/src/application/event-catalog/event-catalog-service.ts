@@ -5,6 +5,7 @@ import {
   InvalidOperationError,
   PromoterAssignmentNotFoundError,
   VersionConflictError,
+  InternalCheckError,
 } from '../../domain/errors.js';
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
 import {
@@ -240,7 +241,7 @@ export class EventCatalogService {
   async createTier(actor: ActorContext, command: CreateTierCommand): Promise<TicketTier> {
     await this.assertEventOwned(actor, command.eventId);
     if (command.audienceType === 'STUDENT' || command.audienceType === 'MEMBER')
-      throw new InvalidOperationError('This ticket category is not available in V1');
+      throw new InvalidOperationError("This ticket type isn't available yet.");
     const tier = createTicketTier({
       id: command.id ?? this.deps.config.ids(),
       eventId: command.eventId,
@@ -313,7 +314,7 @@ export class EventCatalogService {
       ...(command.priceInPaise === undefined ? {} : { priceInPaise: command.priceInPaise }),
     };
     if (Object.keys(changes).length === 0)
-      throw new InvalidOperationError('A tier change is required');
+      throw new InvalidOperationError('Please change at least one detail before you save.');
     const sameChanges = Object.entries(changes).every(
       ([key, value]) => tier[key as keyof TicketTier] === value,
     );
@@ -488,7 +489,7 @@ export class EventCatalogService {
               !(assignment.expiresAt && Date.parse(assignment.expiresAt) <= now.getTime()))),
       )
     ) {
-      throw new ConflictError('An active or pending assignment already exists for this event');
+      throw new ConflictError('This Promoter is already invited or assigned to this event.');
     }
     const assignment = createPromoterAssignment({
       id: this.deps.config.ids(),
@@ -761,7 +762,7 @@ function validatePromoterCommissionAssignment(
       );
     if (!rsvpOnlyEvent || !zeroCommissionTerms) {
       throw new InvalidOperationError(
-        'Select at least one paid ticket tier for Promoter commission. Only RSVP-only events can have no commission-eligible tiers.',
+        'Please choose at least one paid ticket type for Promoter commission. You can skip this only if every ticket is a free RSVP.',
       );
     }
   }
@@ -773,10 +774,12 @@ function validatePromoterCommissionAssignment(
         ),
     )
   ) {
-    throw new InvalidOperationError('Commission terms include an ineligible ticket tier');
+    throw new InvalidOperationError("One of the ticket types you chose can't have commission.");
   }
   if (Object.keys(term.tierRates ?? {}).some((tierId) => !requestedTierIds.includes(tierId))) {
-    throw new InvalidOperationError('Commission terms include a tier outside the assignment');
+    throw new InvalidOperationError(
+      "One of the ticket types isn't part of this Promoter's assignment.",
+    );
   }
   for (const tier of eventTiers.filter((candidate) => requestedTierIds.includes(candidate.id))) {
     const tierTerms = term.tierRates?.[tier.id] ?? term;
@@ -790,8 +793,9 @@ function validatePromoterCommissionAssignment(
         shares.venueShareRate,
       )
     ) {
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         `Promoter commission exceeds distributable ticket value for tier ${tier.id}`,
+        'The Promoter commission is higher than what you earn from one of the ticket types. Please lower it.',
       );
     }
   }

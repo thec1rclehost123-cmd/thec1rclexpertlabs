@@ -3,6 +3,7 @@ import {
   InvalidOperationError,
   ProposalNotFoundError,
   UnauthorizedError,
+  InternalCheckError,
 } from '../../domain/errors.js';
 import {
   approveProposal,
@@ -85,7 +86,7 @@ export class AdminAuthorityService {
   async requireAdmin(userId: EntityId): Promise<PlatformAdmin> {
     const admin = await this.admins.getById(userId);
     if (!admin || !admin.isActive) {
-      throw new UnauthorizedError('Platform admin authority required');
+      throw new UnauthorizedError('Only C1RCLE admins can do this.');
     }
     return admin;
   }
@@ -276,16 +277,16 @@ export class AdminAuthorityService {
     const admin = await this.authorize(userId, 'ADMIN_PROVISION');
     const proposal = await this.requireProposal(proposalId);
     if (proposal.action !== 'ADMIN_PROVISION') {
-      throw new InvalidOperationError('This proposal does not provision an admin');
+      throw new InvalidOperationError("This request isn't for adding an admin.");
     }
     if (!isExecutable(proposal)) {
-      throw new ForbiddenError('This proposal has not been approved by a second admin');
+      throw new ForbiddenError('A second admin needs to approve this request first.');
     }
 
     const { userId: newUserId, email, role } = readProvisionPayload(proposal.payload);
     const existing = await this.admins.getById(newUserId);
     if (existing?.isActive) {
-      throw new InvalidOperationError('That user is already a platform admin');
+      throw new InvalidOperationError('This person is already an admin.');
     }
 
     const created = createPlatformAdmin({
@@ -324,15 +325,15 @@ export class AdminAuthorityService {
     const admin = await this.authorize(userId, 'ADMIN_ROLE_UPDATE');
     const proposal = await this.requireProposal(proposalId);
     if (proposal.action !== 'ADMIN_ROLE_UPDATE') {
-      throw new InvalidOperationError('This proposal does not update an admin role');
+      throw new InvalidOperationError("This request isn't for changing an admin's role.");
     }
     if (!isExecutable(proposal)) {
-      throw new ForbiddenError('This proposal has not been approved by a second admin');
+      throw new ForbiddenError('A second admin needs to approve this request first.');
     }
 
     const { targetUserId, role } = readRoleUpdatePayload(proposal.payload);
     const target = await this.admins.getById(targetUserId);
-    if (!target) throw new InvalidOperationError(`No such admin: ${targetUserId}`);
+    if (!target) throw new InvalidOperationError("We couldn't find this admin.");
 
     // Demoting the last active `super` would leave nobody able to propose
     // any future TIER3 action (all of them require `super` to propose) —
@@ -343,7 +344,9 @@ export class AdminAuthorityService {
       const { items } = await this.admins.list({ limit: 1000, cursor: null });
       const activeSupers = items.filter((a) => a.role === 'super' && a.isActive).length;
       if (activeSupers <= 1) {
-        throw new InvalidOperationError('Cannot demote the last active super admin');
+        throw new InvalidOperationError(
+          "This is the last active super admin, so their role can't be changed.",
+        );
       }
     }
 
@@ -374,15 +377,15 @@ export class AdminAuthorityService {
   ): Promise<PlatformAdmin> {
     const admin = await this.requireAdmin(userId);
     if (admin.role !== 'super') {
-      throw new ForbiddenError('Only a super admin can revoke platform authority');
+      throw new ForbiddenError('Only a super admin can remove admin access.');
     }
     if (admin.id === targetUserId) {
       // Locking the last super admin out of their own console is a real
       // outage; make it a deliberate two-person act instead.
-      throw new InvalidOperationError('An admin cannot revoke their own authority');
+      throw new InvalidOperationError("You can't remove your own admin access.");
     }
     const target = await this.admins.getById(targetUserId);
-    if (!target) throw new InvalidOperationError(`No such admin: ${targetUserId}`);
+    if (!target) throw new InvalidOperationError("We couldn't find this admin.");
     const revoked = deactivatePlatformAdmin(target, this.deps.config.clock.now());
     await this.admins.save(revoked);
     await this.record(admin, {
@@ -420,13 +423,22 @@ function readProvisionPayload(payload: Record<string, unknown>): {
   const email = payload.email;
   const role = payload.role;
   if (typeof userId !== 'string' || userId.length === 0) {
-    throw new InvalidOperationError('Proposal payload is missing `userId`');
+    throw new InternalCheckError(
+      'Proposal payload is missing `userId`',
+      'Please choose a person for this request.',
+    );
   }
   if (typeof email !== 'string' || email.length === 0) {
-    throw new InvalidOperationError('Proposal payload is missing `email`');
+    throw new InternalCheckError(
+      'Proposal payload is missing `email`',
+      'Please enter an email address for this request.',
+    );
   }
   if (typeof role !== 'string' || !ADMIN_ROLES.includes(role as AdminRole)) {
-    throw new InvalidOperationError('Proposal payload is missing a valid `role`');
+    throw new InternalCheckError(
+      'Proposal payload is missing a valid `role`',
+      'Please choose a valid role for this request.',
+    );
   }
   return { userId, email, role: role as AdminRole };
 }
@@ -438,10 +450,16 @@ function readRoleUpdatePayload(payload: Record<string, unknown>): {
   const targetUserId = payload.targetUserId;
   const role = payload.role;
   if (typeof targetUserId !== 'string' || targetUserId.length === 0) {
-    throw new InvalidOperationError('Proposal payload is missing `targetUserId`');
+    throw new InternalCheckError(
+      'Proposal payload is missing `targetUserId`',
+      'Please choose a person for this request.',
+    );
   }
   if (typeof role !== 'string' || !ADMIN_ROLES.includes(role as AdminRole)) {
-    throw new InvalidOperationError('Proposal payload is missing a valid `role`');
+    throw new InternalCheckError(
+      'Proposal payload is missing a valid `role`',
+      'Please choose a valid role for this request.',
+    );
   }
   return { targetUserId, role: role as AdminRole };
 }

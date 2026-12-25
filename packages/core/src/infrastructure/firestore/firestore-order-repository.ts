@@ -1,4 +1,9 @@
-import { ConflictError, InvalidOperationError, VersionConflictError } from '../../domain/errors.js';
+import {
+  ConflictError,
+  VersionConflictError,
+  InternalConflictError,
+  InternalCheckError,
+} from '../../domain/errors.js';
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
 import { completeOrderFulfilment } from '../../domain/models/fulfilment.js';
 import { bookingReferenceForOrderId } from '../../domain/models/order.js';
@@ -92,7 +97,7 @@ export class FirestoreOrderRepository implements OrderRepository {
           );
         })
       )
-        throw new ConflictError('Fulfillment journal lines are incomplete');
+        throw new InternalConflictError('Fulfillment journal lines are incomplete');
       const paymentSnap = order?.paymentId
         ? await tx.get(this.db.collection('v2_provider_payments').doc(order.paymentId))
         : null;
@@ -122,7 +127,7 @@ export class FirestoreOrderRepository implements OrderRepository {
             JSON.stringify(storedEvent.payload.receiptFacts) !==
               JSON.stringify(input.event.payload.receiptFacts)))
       )
-        throw new ConflictError('Fulfillment intent identity conflict');
+        throw new InternalConflictError('Fulfillment intent identity conflict');
       if (result !== order) tx.set(orderRef, toDoc(result));
       if (!storedEvent) tx.create(eventRef, outboxDocument(input.event));
       else if (!storedEvent.payload.receiptFacts) tx.update(eventRef, { payload: input.event });
@@ -165,7 +170,7 @@ export class FirestoreOrderRepository implements OrderRepository {
   async acquireRsvp(input: RsvpAcquisition) {
     const line = input.order.lines[0];
     const purchaserId = input.order.userId;
-    if (!line || !purchaserId) throw new InvalidOperationError('Invalid RSVP allocation');
+    if (!line || !purchaserId) throw new InternalCheckError('Invalid RSVP allocation');
     const ref = this.collection.doc(input.order.id);
     const sequence = this.db.collection('v2_hold_sequences').doc(input.order.eventId);
     return this.db.runTransaction(async (tx) => {
@@ -184,7 +189,7 @@ export class FirestoreOrderRepository implements OrderRepository {
       if (existingData) {
         const order = toOrder(existingData);
         if (order.userId !== input.order.userId || order.status !== 'paid')
-          throw new ConflictError('This RSVP is no longer available');
+          throw new ConflictError('This RSVP is no longer available.');
         return { order, entitlements: tickets.docs.map((doc) => entitlementFromDoc(doc.data())) };
       }
       assertRsvpCapacity(

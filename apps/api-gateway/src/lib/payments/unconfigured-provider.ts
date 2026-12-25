@@ -23,7 +23,9 @@ import type {
  */
 export class UnconfiguredPaymentProvider implements PaymentProvider {
   private fail(): never {
-    throw new ServiceUnavailableError('Payments are not configured on this deployment.');
+    throw new ServiceUnavailableError(
+      "Payments aren't available right now. Please try again later.",
+    );
   }
 
   createOrder(_request: PaymentOrderRequest): Promise<PaymentOrderResponse> {

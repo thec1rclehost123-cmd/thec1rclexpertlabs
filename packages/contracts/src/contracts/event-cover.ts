@@ -31,7 +31,7 @@ function validateRedemptionWindow(
     context.addIssue({
       code: 'custom',
       path: ['redemptionClosesAt'],
-      message: 'Redemption must close after it opens.',
+      message: 'The closing time must be after the opening time.',
     });
   }
 }

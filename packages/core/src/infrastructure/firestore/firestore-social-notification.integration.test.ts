@@ -53,7 +53,7 @@ describe.runIf(EMULATOR)('social event-change responses (Firestore emulator)', (
           'refund_requested',
           '2026-10-28T12:03:00.000Z',
         ),
-      ).rejects.toThrow(/different response is already recorded/);
+      ).rejects.toThrow("You've already given a different answer for this event change.");
     } finally {
       await db.collection('v2_social_notifications').doc(id).delete();
     }

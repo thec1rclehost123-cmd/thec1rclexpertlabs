@@ -4,6 +4,8 @@ import fp from 'fastify-plugin';
 import type { ActorContext } from '@c1rcle/core/application';
 import type { OrganizationRole } from '@c1rcle/core/domain';
 
+import { SIGN_IN_MESSAGE, WRONG_ORGANIZATION_MESSAGE } from '../lib/user-messages.js';
+
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /**
@@ -227,7 +229,7 @@ export default fp<RbacPluginOptions>(
             actor = options.resolveActor(request);
           } catch {
             // Resolver throws Unauthorized/Forbidden on the firestore driver.
-            return deny(reply, request, 401, 'unauthorized', 'Authentication required');
+            return deny(reply, request, 401, 'unauthorized', SIGN_IN_MESSAGE);
           }
         }
         if (!actor) {
@@ -236,7 +238,7 @@ export default fp<RbacPluginOptions>(
             { route: request.url },
             'requirePermission ran without an authenticated actor',
           );
-          return deny(reply, request, 401, 'unauthorized', 'Authentication required');
+          return deny(reply, request, 401, 'unauthorized', SIGN_IN_MESSAGE);
         }
 
         if (!roleHasPermission(actor.role, permission)) {
@@ -245,7 +247,7 @@ export default fp<RbacPluginOptions>(
             request,
             403,
             'forbidden',
-            `Role "${actor.role}" does not hold "${permission}"`,
+            "Your role doesn't allow this. Please ask your organization's owner or manager for access.",
           );
         }
 
@@ -253,13 +255,7 @@ export default fp<RbacPluginOptions>(
         const params = request.params as Record<string, string | undefined> | undefined;
         const pathOrganizationId = params?.organizationId;
         if (pathOrganizationId && pathOrganizationId !== actor.organizationId) {
-          return deny(
-            reply,
-            request,
-            403,
-            'forbidden',
-            'X-Organization-Id does not match the organization in the path',
-          );
+          return deny(reply, request, 403, 'forbidden', WRONG_ORGANIZATION_MESSAGE);
         }
       };
       return Object.assign(handler, { [ROUTE_PERMISSION]: permission });

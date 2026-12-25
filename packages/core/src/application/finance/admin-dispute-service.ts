@@ -1,4 +1,9 @@
-import { ConflictError, InvalidOperationError, NotFoundError } from '../../domain/errors.js';
+import {
+  ConflictError,
+  InvalidOperationError,
+  NotFoundError,
+  InternalConflictError,
+} from '../../domain/errors.js';
 import { bumpVersion } from '../../domain/identity.js';
 import { adminResolveDispute } from '../../domain/models/dispute.js';
 import { journalTotals } from '../../domain/models/financial-journal.js';
@@ -45,23 +50,24 @@ export class AdminDisputeService {
     let dispute = await this.requireDispute(disputeId);
     const note = resolutionNote.trim();
     if (!note || note.length > 2000 || !Number.isSafeInteger(dispute.amount) || dispute.amount <= 0)
-      throw new InvalidOperationError(
-        'Dispute resolution requires a reason and positive integer paise',
-      );
+      throw new InvalidOperationError('Please enter a reason and an amount of more than ₹0.');
     const intent = dispute.resolutionIntent;
     if (intent && (intent.outcome !== outcome || intent.resolutionNote !== note))
-      throw new ConflictError('A different dispute resolution is already in progress');
+      throw new ConflictError('Another resolution is already in progress for this dispute.');
     if (dispute.status === 'resolved') {
       if (dispute.resolution !== outcome || (outcome === 'upheld' && !intent))
         throw new ConflictError(
-          'Dispute is already resolved; use a separately approved financial adjustment',
+          'This dispute is already resolved. Please ask for a separate adjustment.',
         );
       await this.recordResolution(dispute);
       return dispute;
     }
     const journal = outcome === 'upheld' ? await this.requireCorrectionJournal(dispute) : null;
     if (intent && intent.journalId !== (journal?.id ?? null))
-      throw new ConflictError('The identified dispute journal changed');
+      throw new InternalConflictError(
+        'The identified dispute journal changed',
+        'This dispute was just updated. Please refresh the page and try again.',
+      );
     const now = this.deps.config.clock.now();
     if (!intent) {
       dispute = await this.disputes.save({
@@ -127,7 +133,7 @@ export class AdminDisputeService {
   private async requireCorrectionJournal(dispute: Dispute): Promise<FinancialJournal> {
     const adjustmentRequired = () =>
       new ConflictError(
-        'This claim does not identify an exact reversible partner entry; use a separately approved financial adjustment',
+        "We couldn't find the exact payment to reverse. Please ask for a separate adjustment.",
       );
     const order = await this.orders.getById(dispute.orderId);
     if (!order) throw new NotFoundError('order', dispute.orderId);
@@ -195,7 +201,7 @@ export class AdminDisputeService {
           reversal.source.type !== 'partner_dispute_reversal' || reversal.source.id !== dispute.id,
       )
     )
-      throw new ConflictError('The identified entry has already been corrected');
+      throw new ConflictError('This payment has already been corrected.');
     // A committed own reversal is already authoritative; finish its interrupted resolution
     // even if a later refund has since changed the order. No additional money is posted.
     if (

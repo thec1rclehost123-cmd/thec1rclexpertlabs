@@ -96,7 +96,7 @@ export class PartnershipService {
     // default to the venue's own org and every venue invite would fail as
     // "cannot partner with itself".
     if (command.initiatedBy === 'venue' && venue.organizationId !== actor.organizationId) {
-      throw new ForbiddenError('Only the venue owner can invite a host to this venue');
+      throw new ForbiddenError("Only the Venue's owner can invite a Host.");
     }
     const hostOrganizationId =
       command.initiatedBy === 'host' ? actor.organizationId : this.needHostOrganizationId(command);
@@ -106,11 +106,13 @@ export class PartnershipService {
     if (existing && isLive(existing)) {
       // v1's "Partnership already requested or active" — one live relationship
       // per pair, so approving is never ambiguous about which request it answers.
-      throw new InvalidOperationError('A live partnership already exists for this pair');
+      throw new InvalidOperationError(
+        'You already have a partnership or request with this partner.',
+      );
     }
     if (existing && existing.status === 'blocked') {
       // A block is terminal and must not be routed around by re-requesting.
-      throw new ForbiddenError('This partnership is blocked');
+      throw new ForbiddenError('This partnership is blocked.');
     }
 
     const partnership = createPartnership({
@@ -160,9 +162,7 @@ export class PartnershipService {
   private needHostOrganizationId(command: RequestPartnershipCommand): EntityId {
     const id = command.hostOrganizationId;
     if (id === undefined) {
-      throw new InvalidOperationError(
-        'hostOrganizationId is required for a venue-initiated invite',
-      );
+      throw new InvalidOperationError('Please choose a Host to invite.');
     }
     return id;
   }

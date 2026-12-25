@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError } from '../../domain/errors.js';
+import { ConflictError, NotFoundError, InternalConflictError } from '../../domain/errors.js';
 import { isEventCoverPolicyAccepted } from '../../domain/models/event-cover.js';
 
 import type { EntityId } from '../../domain/identity.js';
@@ -38,7 +38,10 @@ export class FirestoreEventCoverPolicyRepository implements EventCoverPolicyRepo
         ) {
           return;
         }
-        throw new ConflictError('Cover policy proposal id is already used');
+        throw new InternalConflictError(
+          'Cover policy proposal id is already used',
+          'This was already sent. Please refresh the page to see the result.',
+        );
       }
       tx.create(ref, proposalDocument(proposal));
     });
@@ -72,7 +75,7 @@ export class FirestoreEventCoverPolicyRepository implements EventCoverPolicyRepo
       const proposal = toProposal(proposalSnapshot.data() ?? {});
       if (!isEventCoverPolicyAccepted(proposal, acceptance)) {
         throw new ConflictError(
-          'Cover policy acceptance does not match the exact proposal version',
+          'The cover policy was updated. Please refresh the page and review it again.',
         );
       }
       if (acceptanceSnapshot.exists) {
@@ -83,7 +86,7 @@ export class FirestoreEventCoverPolicyRepository implements EventCoverPolicyRepo
         ) {
           return current;
         }
-        throw new ConflictError('Cover policy proposal has already been accepted');
+        throw new ConflictError('This cover policy has already been accepted.');
       }
       tx.create(acceptanceRef, acceptanceDocument(acceptance));
       return acceptance;

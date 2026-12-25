@@ -48,9 +48,10 @@ export class SupportService {
     ticketId: EntityId,
     reason: string,
   ): Promise<SupportTicket> {
-    if (!userId) throw new UnauthorizedError('Sign in to request a refund');
+    if (!userId) throw new UnauthorizedError('Please sign in to ask for a refund.');
     const user = await this.deps.repositories.users.getById(userId);
-    if (!user?.emailVerified) throw new UnauthorizedError('A verified account is required');
+    if (!user?.emailVerified)
+      throw new UnauthorizedError('Please verify your account to continue.');
     const ticket = await this.deps.repositories.entitlements.getById(ticketId);
     const order = ticket ? await this.deps.repositories.orders.getById(ticket.orderId) : null;
     const event = ticket ? await this.deps.repositories.events.getById(ticket.eventId) : null;
@@ -62,11 +63,11 @@ export class SupportService {
     const now = this.deps.config.clock.now();
     const eligibility = refundReviewEligibility(event, order, ticket, userId, now);
     if (!eligibility.allowed)
-      throw new InvalidOperationError(
-        eligibility.reason ?? 'This ticket is unavailable for refund review',
-      );
+      throw new InvalidOperationError(eligibility.reason ?? "This ticket can't be refunded.");
     if (!reason.trim() || reason.trim().length > 2000)
-      throw new InvalidOperationError('Explain your refund request in up to 2000 characters');
+      throw new InvalidOperationError(
+        'Please tell us why you want a refund, in up to 2,000 characters.',
+      );
     const created = createSupportTicket({
       id,
       subject: `Refund request: ${event.title}`,

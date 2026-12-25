@@ -38,8 +38,12 @@ describe('adjustPlatformFeePercent', () => {
 
   it('rejects a percent outside 0-100', () => {
     const before = org();
-    expect(() => adjustPlatformFeePercent(before, -1, new Date())).toThrow(/0 and 100/);
-    expect(() => adjustPlatformFeePercent(before, 101, new Date())).toThrow(/0 and 100/);
+    expect(() => adjustPlatformFeePercent(before, -1, new Date())).toThrow(
+      'The platform fee must be a whole number between 0% and 100%.',
+    );
+    expect(() => adjustPlatformFeePercent(before, 101, new Date())).toThrow(
+      'The platform fee must be a whole number between 0% and 100%.',
+    );
   });
 
   it('rejects a non-integer percent', () => {

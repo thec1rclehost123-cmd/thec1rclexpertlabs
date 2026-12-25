@@ -40,7 +40,7 @@ describe('createPayout', () => {
 
   it('rejects an amount below the ₹100 minimum', () => {
     expect(() => createPayout(input({ amount: MINIMUM_PAYOUT_PAISE - 1 }))).toThrow(
-      /below the minimum/,
+      'The smallest payout you can ask for is ₹100.',
     );
   });
 
@@ -64,10 +64,10 @@ describe('payout FSM', () => {
   it('cannot mark paid without valid evidence or with requester self-approval', () => {
     const processing = beginProcessing(createPayout(input()));
     expect(() => markPayoutPaid(processing, { ...evidence, transferReference: ' ' })).toThrow(
-      /transfer reference/,
+      'Please enter the bank transfer reference number.',
     );
     expect(() => markPayoutPaid(processing, { ...evidence, approvedBy: 'user_1' })).toThrow(
-      /requester cannot approve/i,
+      'You asked for this payout, so someone else must approve it.',
     );
     expect(() =>
       markPayoutPaid(processing, { ...evidence, proof: { ...evidence.proof, sha256: 'bad' } }),
@@ -76,12 +76,12 @@ describe('payout FSM', () => {
 
   it('cannot begin processing a payout that is already processing', () => {
     const processing = beginProcessing(createPayout(input()));
-    expect(() => beginProcessing(processing)).toThrow(/not requested/);
+    expect(() => beginProcessing(processing)).toThrow(", so it can't be started again.");
   });
 
   it('cannot mark paid a payout still in requested state', () => {
     const requested = createPayout(input());
-    expect(() => markPayoutPaid(requested, evidence)).toThrow(/not processing/);
+    expect(() => markPayoutPaid(requested, evidence)).toThrow(", so it can't be marked as paid.");
   });
 
   it('can fail from requested or processing, not from paid', () => {
@@ -133,6 +133,6 @@ describe('admin freeze/release', () => {
 
   it('refuses to release a payout that was never frozen', () => {
     const requested = createPayout(input());
-    expect(() => releasePayout(requested)).toThrow(/not frozen/);
+    expect(() => releasePayout(requested)).toThrow("This payout isn't on hold.");
   });
 });

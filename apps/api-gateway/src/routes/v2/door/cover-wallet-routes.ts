@@ -15,6 +15,13 @@ import { z } from 'zod';
 
 import type { CoverWallet, CoverWalletReconciliation } from '@c1rcle/core/domain';
 
+import {
+  NOT_FOUND_MESSAGE,
+  NO_PERMISSION_MESSAGE,
+  SERVER_ERROR_MESSAGE,
+  SIGN_IN_MESSAGE,
+  userMessageOf,
+} from '../../../lib/user-messages.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
@@ -238,7 +245,7 @@ export default async function phase5CoverWalletRoutes(fastify: FastifyInstance) 
           // no offline/online concept — this check has to live here.
           if (!body.isOnline) {
             throw new InvalidOperationError(
-              'Offline debits are not permitted (blocked at the API layer, v1 rule)',
+              'You need an internet connection to charge this wallet.',
             );
           }
           const { wallet } = await services.coverWallet.debitWallet(
@@ -629,7 +636,7 @@ export function mapDomainError(
     reply.status(404).send(
       buildV2ErrorResponse({
         status: 404,
-        message: known.message ?? 'Not found',
+        message: userMessageOf(request, error, NOT_FOUND_MESSAGE),
         code: 'not_found',
         requestId: request.id,
       }),
@@ -642,7 +649,7 @@ export function mapDomainError(
     reply.status(401).send(
       buildV2ErrorResponse({
         status: 401,
-        message: known.message ?? 'Authentication required',
+        message: userMessageOf(request, error, SIGN_IN_MESSAGE),
         code: 'unauthorized',
         requestId: request.id,
       }),
@@ -657,7 +664,9 @@ export function mapDomainError(
     reply.status(status).send(
       buildV2ErrorResponse({
         status,
-        message: options.hideForbidden ? 'Not found' : (known.message ?? 'Forbidden'),
+        message: options.hideForbidden
+          ? NOT_FOUND_MESSAGE
+          : userMessageOf(request, error, NO_PERMISSION_MESSAGE),
         code,
         requestId: request.id,
       }),
@@ -668,7 +677,7 @@ export function mapDomainError(
     reply.status(409).send(
       buildV2ErrorResponse({
         status: 409,
-        message: known.message ?? 'Version conflict',
+        message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
         code: 'conflict',
         requestId: request.id,
         details: {
@@ -687,7 +696,7 @@ export function mapDomainError(
     reply.status(409).send(
       buildV2ErrorResponse({
         status: 409,
-        message: known.message ?? 'Idempotency conflict',
+        message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
         code: 'conflict',
         requestId: request.id,
         details: { idempotencyKey: options.conflictId },
@@ -699,7 +708,7 @@ export function mapDomainError(
     reply.status(409).send(
       buildV2ErrorResponse({
         status: 409,
-        message: known.message ?? 'Illegal state transition',
+        message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
         code: 'conflict',
         requestId: request.id,
       }),
@@ -710,7 +719,7 @@ export function mapDomainError(
     reply.status(400).send(
       buildV2ErrorResponse({
         status: 400,
-        message: known.message ?? 'Invalid operation',
+        message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
         code: 'validation',
         requestId: request.id,
       }),
@@ -723,7 +732,7 @@ export function mapDomainError(
   reply.status(500).send(
     buildV2ErrorResponse({
       status: 500,
-      message: 'Internal server error',
+      message: SERVER_ERROR_MESSAGE,
       code: 'server',
       requestId: request.id,
     }),

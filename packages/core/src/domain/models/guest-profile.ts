@@ -73,7 +73,9 @@ function assertAdult(dateOfBirth: string, now: Date): void {
     Number.isNaN(birth.getTime()) ||
     birth.toISOString().slice(0, 10) !== dateOfBirth
   ) {
-    throw new InvalidOperationError('Date of birth must be YYYY-MM-DD.');
+    throw new InvalidOperationError(
+      'Please enter your date of birth as year-month-day, for example 2000-12-25.',
+    );
   }
   let age = now.getUTCFullYear() - birth.getUTCFullYear();
   const hadBirthday =
@@ -81,7 +83,7 @@ function assertAdult(dateOfBirth: string, now: Date): void {
     (now.getUTCMonth() === birth.getUTCMonth() && now.getUTCDate() >= birth.getUTCDate());
   if (!hadBirthday) age -= 1;
   if (age < 18) {
-    throw new InvalidOperationError('Guest must be at least 18 years old.');
+    throw new InvalidOperationError('You must be at least 18 years old.');
   }
 }
 

@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 
-import { ConflictError, InvalidOperationError, NotFoundError } from '../../domain/errors.js';
+import {
+  ConflictError,
+  InvalidOperationError,
+  NotFoundError,
+  InternalCheckError,
+  InternalConflictError,
+} from '../../domain/errors.js';
 import { quoteOriginalRefund } from '../../domain/models/purchase-refund-snapshot.js';
 import { createRefundRequest } from '../../domain/models/refund-request.js';
 
@@ -32,8 +38,9 @@ export async function requestOriginalPolicyRemedy(
     original.targetEntitlementIds.length === 0 ||
     !['organizer_cancel', 'material_change'].includes(input.cause)
   )
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       'A policy remedy requires a settled original Guest ticket refund and qualifying change',
+      'This extra refund is only possible after the first refund is complete and the event has changed.',
     );
   const order = await repos.orders.getById(original.orderId);
   if (!order) throw new NotFoundError('Order', original.orderId);
@@ -41,11 +48,13 @@ export async function requestOriginalPolicyRemedy(
   const existing = await repos.refundRequests.getById(id);
   if (existing) {
     if (existing.orderId !== order.id || existing.remedyForRefundRequestId !== original.id)
-      throw new ConflictError('Policy remedy request identity does not match');
+      throw new InternalConflictError('Policy remedy request identity does not match');
     return { request: existing, order };
   }
   if (order.status !== 'paid')
-    throw new ConflictError('Another refund must finish before requesting the policy remedy');
+    throw new ConflictError(
+      'Another refund for this order is still in progress. Please wait for it to finish.',
+    );
   const [tickets, requests, settings] = await Promise.all([
     repos.entitlements.getByOrderId(order.id),
     repos.refundRequests.listByOrder(order.id),
@@ -56,14 +65,17 @@ export async function requestOriginalPolicyRemedy(
       ['pending', 'approved', 'executing', 'failed'].includes(request.status),
     )
   )
-    throw new ConflictError('Another refund must finish before requesting the policy remedy');
+    throw new ConflictError(
+      'Another refund for this order is still in progress. Please wait for it to finish.',
+    );
   if (
     original.targetEntitlementIds.some(
       (id) => !tickets.some((ticket) => ticket.id === id && ticket.status === 'void'),
     )
   )
-    throw new ConflictError(
+    throw new InternalConflictError(
       'Original admission refund must finish invalidating its selected tickets',
+      'The first refund for this order is still in progress. Please wait for it to finish.',
     );
   const full = quoteOriginalRefund(order, original.targetEntitlementIds, input.cause);
   const components: RefundComponents = {
@@ -76,7 +88,10 @@ export async function requestOriginalPolicyRemedy(
   for (const key of Object.keys(components) as (keyof RefundComponents)[]) {
     const remaining = full.components[key] - original.refundComponents[key];
     if (!Number.isSafeInteger(remaining) || remaining < 0)
-      throw new ConflictError('Original refund components do not support this policy remedy');
+      throw new InternalConflictError(
+        'Original refund components do not support this policy remedy',
+        'There is nothing more to refund for this order.',
+      );
     components[key] = remaining;
   }
   const amountPaise =
@@ -86,7 +101,7 @@ export async function requestOriginalPolicyRemedy(
     components.feeTaxPaise +
     components.otherPaidPaise;
   if (amountPaise <= 0 || order.refundedPaise + amountPaise > order.grandTotalPaise)
-    throw new InvalidOperationError('No supported remaining policy remedy is available');
+    throw new InvalidOperationError('There is nothing more to refund for this order.');
   const now = deps.config.clock.now();
   const request = createRefundRequest({
     id,

@@ -75,7 +75,7 @@ export function updateVenueMenu(venue: Venue, input: UpdateMenuInput): Venue {
   for (const section of input.sections) {
     for (const item of section.items) {
       if (item.pricePaise !== null && item.pricePaise !== undefined && item.pricePaise < 0) {
-        throw new InvalidOperationError(`Menu item "${item.name}" cannot have a negative price`);
+        throw new InvalidOperationError(`The price of "${item.name}" can't be less than ₹0.`);
       }
     }
   }
@@ -247,24 +247,26 @@ export function createVenueAvailabilitySlot(input: {
   const start = Date.parse(input.startTime);
   const end = Date.parse(input.endTime);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-    throw new InvalidOperationError('Availability end time must be after its start time');
+    throw new InvalidOperationError('The end time must be after the start time.');
   }
   if (start <= input.now.getTime()) {
-    throw new InvalidOperationError('Availability must start in the future');
+    throw new InvalidOperationError('The start time must be in the future.');
   }
   if (end - start > MAX_OFFERED_SLOT_DURATION_MS) {
-    throw new InvalidOperationError('Availability cannot exceed 24 hours');
+    throw new InvalidOperationError("A time slot can't be longer than 24 hours.");
   }
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: input.timezone }).format(input.now);
   } catch {
-    throw new InvalidOperationError('A valid IANA timezone is required');
+    throw new InvalidOperationError('Please choose a valid time zone.');
   }
   if (!input.label.trim() || input.label.length > 200) {
-    throw new InvalidOperationError('Availability label must be between 1 and 200 characters');
+    throw new InvalidOperationError(
+      'Please enter a name of 1 to 200 characters for this time slot.',
+    );
   }
   if ((input.notes?.length ?? 0) > 2000) {
-    throw new InvalidOperationError('Availability notes cannot exceed 2000 characters');
+    throw new InvalidOperationError('Notes can be up to 2,000 characters.');
   }
   return {
     id: input.id,
@@ -292,16 +294,16 @@ export function setVenueSlotRequestState(
   now: Date,
 ): VenueSlot {
   if (status === 'pending' && slot.status !== 'open') {
-    throw new InvalidOperationError('Only open availability can be requested');
+    throw new InvalidOperationError("This time slot isn't open for requests.");
   }
   if (status === 'booked' && (slot.status !== 'pending' || slot.slotRequestId !== requestId)) {
-    throw new InvalidOperationError('Only the pending request may reserve this slot');
+    throw new InvalidOperationError('This time slot is reserved for another request.');
   }
   if (status === 'open' && slot.status !== 'pending') {
-    throw new InvalidOperationError('Only a pending slot request can release availability');
+    throw new InvalidOperationError('This slot request has already been answered.');
   }
   if (status === 'cancelled' && slot.status !== 'booked') {
-    throw new InvalidOperationError('Only a booked slot can be cancelled');
+    throw new InvalidOperationError("This time slot isn't booked, so it can't be cancelled.");
   }
   return bumpVersion(
     {
@@ -323,7 +325,7 @@ export function createVenueBlock(input: {
   now?: Date;
 }): VenueSlot {
   if (new Date(input.endTime) <= new Date(input.startTime)) {
-    throw new InvalidOperationError('Block end time must be after its start time');
+    throw new InvalidOperationError('The end time must be after the start time.');
   }
   return {
     id: input.id,
@@ -352,7 +354,7 @@ export function createVenueBlock(input: {
 export function cancelVenueBlock(slot: VenueSlot, now?: Date): VenueSlot {
   if (slot.status === 'cancelled') return slot;
   if (slot.status !== 'blocked') {
-    throw new InvalidOperationError('Only blocked slots can be unblocked');
+    throw new InvalidOperationError("This time slot isn't blocked.");
   }
   return bumpVersion({ ...slot, status: 'cancelled' }, now ?? new Date());
 }
@@ -360,7 +362,9 @@ export function cancelVenueBlock(slot: VenueSlot, now?: Date): VenueSlot {
 /** Remove an unused published offer without affecting held or booked slots. */
 export function unpublishVenueAvailability(slot: VenueSlot, now?: Date): VenueSlot {
   if (slot.status !== 'open') {
-    throw new InvalidOperationError('Only unused open availability can be unpublished');
+    throw new InvalidOperationError(
+      "This time slot is already requested or booked, so it can't be removed.",
+    );
   }
   return bumpVersion({ ...slot, status: 'cancelled' }, now ?? new Date());
 }
@@ -406,7 +410,7 @@ export function assertSlotRangeFree(
     .find((slot) => doSlotRangesOverlap(slot.startTime, slot.endTime, startTime, endTime));
   if (clash) {
     throw new InvalidOperationError(
-      `Block overlaps the existing ${clash.status} slot "${clash.label}" (${clash.startTime} – ${clash.endTime})`,
+      `This time overlaps "${clash.label}" (${clash.startTime} – ${clash.endTime}), which is ${clash.status}. Please choose another time.`,
     );
   }
 }
@@ -456,7 +460,9 @@ export function transitionSlotRequestStatus(
   to: SlotRequestStatus,
 ): SlotRequestStatus {
   if (from === to) {
-    throw new InvalidOperationError('Slot request already in that state');
+    throw new InvalidOperationError(
+      'This slot request has already been updated. Please refresh the page.',
+    );
   }
   return transitionStatus(from, to, SLOT_REQUEST_TRANSITIONS);
 }
@@ -468,7 +474,7 @@ export function transitionSlotRequest(
   reason?: string,
 ): SlotRequest {
   if (to === 'rejected' && !reason?.trim()) {
-    throw new InvalidOperationError('A rejection reason is required');
+    throw new InvalidOperationError('Please enter a reason for rejecting this request.');
   }
   const next = transitionSlotRequestStatus(request.status, to);
   return bumpVersion(

@@ -1,4 +1,4 @@
-import { InvalidOperationError } from '../errors.js';
+import { InvalidOperationError, InternalCheckError } from '../errors.js';
 
 import {
   feeAtBasisPoints,
@@ -59,7 +59,7 @@ export function applyPercent(paise: number, percent: number): number {
     percent < 0 ||
     percent > 100
   ) {
-    throw new InvalidOperationError('Invalid amount or percentage');
+    throw new InternalCheckError('Invalid amount or percentage');
   }
   const [mantissa = '0', exponentText] = percent.toString().toLowerCase().split('e');
   const exponent = exponentText === undefined ? 0 : Number(exponentText);
@@ -71,7 +71,7 @@ export function applyPercent(paise: number, percent: number): number {
   const denominator = decimalScale * 100n;
   const result = (BigInt(paise) * percentageNumerator + denominator / 2n) / denominator;
   if (result > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new InvalidOperationError('Discount exceeds supported monetary range');
+    throw new InternalCheckError('Discount exceeds supported monetary range');
   }
   return Number(result);
 }
@@ -146,7 +146,7 @@ export interface CalculatePricingInput {
 
 export function calculatePricing(input: CalculatePricingInput): PricingBreakdown {
   if (input.lines.length === 0) {
-    throw new InvalidOperationError('An order must contain at least one line');
+    throw new InvalidOperationError('Please choose at least one ticket.');
   }
 
   const currency = input.currency ?? input.lines[0]?.tier.currency ?? 'INR';
@@ -160,17 +160,15 @@ export function calculatePricing(input: CalculatePricingInput): PricingBreakdown
       baseAdmissionUnitPricePaise,
     }) => {
       if (!Number.isInteger(quantity) || quantity < 1) {
-        throw new InvalidOperationError(
-          `Quantity for ${tier.name} must be a positive whole number`,
-        );
+        throw new InvalidOperationError(`Please choose at least 1 ${tier.name} ticket.`);
       }
       if (tier.currency !== currency) {
         // Summing paise across currencies produces a number that means nothing.
-        throw new InvalidOperationError('All lines in an order must share one currency');
+        throw new InternalCheckError('All lines in an order must share one currency');
       }
       if (tier.maxPerOrder !== null && quantity > tier.maxPerOrder) {
         throw new InvalidOperationError(
-          `${tier.name} has a maximum of ${tier.maxPerOrder} per order`,
+          `You can buy up to ${tier.maxPerOrder} ${tier.name} tickets in one order.`,
         );
       }
       const coverUnitPricePaise = tier.coverAmountPaise ?? 0;
@@ -312,7 +310,7 @@ function discountFor(promo: PromoCode, lines: PricingLine[]): number {
 export function assertReconciles(breakdown: PricingBreakdown): void {
   const lineSum = breakdown.lines.reduce((sum, line) => sum + line.subtotalPaise, 0);
   if (lineSum !== breakdown.subtotalPaise) {
-    throw new InvalidOperationError('Pricing does not reconcile: lines do not sum to the subtotal');
+    throw new InternalCheckError('Pricing does not reconcile: lines do not sum to the subtotal');
   }
   if (
     breakdown.admissionSubtotalPaise !== undefined &&
@@ -322,7 +320,7 @@ export function assertReconciles(breakdown: PricingBreakdown): void {
       (breakdown.addOnSubtotalPaise ?? 0) !==
       breakdown.subtotalPaise
   ) {
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       'Pricing does not reconcile: admission, cover and add-ons do not sum',
     );
   }
@@ -334,7 +332,7 @@ export function assertReconciles(breakdown: PricingBreakdown): void {
       (breakdown.addOnSubtotalPaise ?? 0) !==
       breakdown.discountedSubtotalPaise
   ) {
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       'Pricing does not reconcile: discounted admission and cover do not sum',
     );
   }
@@ -344,10 +342,10 @@ export function assertReconciles(breakdown: PricingBreakdown): void {
     breakdown.paymentFeePaise +
     breakdown.gstPaise;
   if (expectedTotal !== breakdown.grandTotalPaise) {
-    throw new InvalidOperationError('Pricing does not reconcile: parts do not sum to grand total');
+    throw new InternalCheckError('Pricing does not reconcile: parts do not sum to grand total');
   }
   if (breakdown.grandTotalPaise < 0) {
-    throw new InvalidOperationError('Pricing does not reconcile: negative grand total');
+    throw new InternalCheckError('Pricing does not reconcile: negative grand total');
   }
 }
 

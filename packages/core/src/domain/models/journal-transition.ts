@@ -1,4 +1,4 @@
-import { InvalidOperationError } from '../errors.js';
+import { InternalCheckError } from '../errors.js';
 
 import type { EntityId } from '../identity.js';
 
@@ -53,7 +53,7 @@ export function beginJournalBackfill(
   now: Date,
 ): JournalTransitionState {
   if (state.readModel !== 'legacy_ledger_v1') {
-    throw new InvalidOperationError('Rollback to legacy reads before restarting a backfill');
+    throw new InternalCheckError('Rollback to legacy reads before restarting a backfill');
   }
   return {
     ...state,
@@ -73,7 +73,7 @@ export function completeJournalBackfill(
   now: Date,
 ): JournalTransitionState {
   if (state.phase !== 'backfill') {
-    throw new InvalidOperationError('Only an active backfill can be completed');
+    throw new InternalCheckError('Only an active backfill can be completed');
   }
   return {
     ...state,
@@ -90,7 +90,7 @@ export function recordJournalBackfillCheckpoint(
   now: Date,
 ): JournalTransitionState {
   if (state.phase !== 'backfill') {
-    throw new InvalidOperationError('A backfill checkpoint requires the backfill phase');
+    throw new InternalCheckError('A backfill checkpoint requires the backfill phase');
   }
   return {
     ...state,
@@ -110,7 +110,7 @@ export function recordJournalComparison(
     (state.phase !== 'backfill' && state.phase !== 'comparison') ||
     state.backfillCompletedAt === null
   ) {
-    throw new InvalidOperationError('Comparison requires a completed backfill');
+    throw new InternalCheckError('Comparison requires a completed backfill');
   }
   return {
     ...state,
@@ -127,10 +127,10 @@ export function cutOverJournalReads(
   now: Date,
 ): JournalTransitionState {
   if (state.phase !== 'comparison' || state.comparisonCompletedAt === null) {
-    throw new InvalidOperationError('Journal cutover requires a completed comparison');
+    throw new InternalCheckError('Journal cutover requires a completed comparison');
   }
   if (state.discrepancies.length > 0) {
-    throw new InvalidOperationError('Journal cutover is blocked by comparison discrepancies');
+    throw new InternalCheckError('Journal cutover is blocked by comparison discrepancies');
   }
   return {
     ...state,

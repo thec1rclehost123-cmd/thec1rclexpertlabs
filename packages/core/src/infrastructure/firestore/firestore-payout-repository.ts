@@ -1,4 +1,8 @@
-import { InvalidOperationError, VersionConflictError } from '../../domain/errors.js';
+import {
+  InvalidOperationError,
+  VersionConflictError,
+  InternalCheckError,
+} from '../../domain/errors.js';
 
 import {
   financialJournalDocument,
@@ -52,7 +56,10 @@ export class FirestorePayoutRepository implements PayoutRepository {
       if (existingJournalData) {
         const stored = financialJournalFromDocument(existingJournalData);
         if (!sameFinancialJournal(stored, reservationJournal)) {
-          throw new InvalidOperationError('Payout reservation idempotency conflict');
+          throw new InternalCheckError(
+            'Payout reservation idempotency conflict',
+            'This payout was already sent with different details. Please refresh the page and try again.',
+          );
         }
       }
       if (existingData && existingJournalData) {
@@ -69,7 +76,9 @@ export class FirestorePayoutRepository implements PayoutRepository {
       // missing reservation journal, so only add the amount for a new row.
       const additionalCommitment = existingData ? 0 : payout.amount;
       if (committed + additionalCommitment > payableLimitPaise) {
-        throw new InvalidOperationError('Concurrent payout reservation exceeds available balance');
+        throw new InvalidOperationError(
+          "There isn't enough balance for this payout. Please refresh the page and check your balance.",
+        );
       }
       if (!existingData) tx.create(reference, toDoc(payout));
       if (!existingJournalId) {

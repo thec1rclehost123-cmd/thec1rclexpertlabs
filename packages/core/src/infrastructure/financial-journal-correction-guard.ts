@@ -1,4 +1,4 @@
-import { ConflictError } from '../domain/errors.js';
+import { InternalConflictError } from '../domain/errors.js';
 
 import type { FinancialJournal } from '../domain/models/financial-journal.js';
 
@@ -36,8 +36,9 @@ export function assertPayableCorrections(
           item.lines.some((line) => line.side === 'debit' && touched.has(key(line))),
       )
     )
-      throw new ConflictError(
+      throw new InternalConflictError(
         'The disputed payable has an existing refund correction; use a separately approved adjustment',
+        'This amount was already changed by a refund. Please ask for a separate adjustment.',
       );
     for (const account of touched) {
       const balance = [
@@ -57,8 +58,9 @@ export function assertPayableCorrections(
         0n,
       );
       if (balance < 0n)
-        throw new ConflictError(
+        throw new InternalConflictError(
           'Payable correction changed concurrently; reload the original remaining allocation',
+          'This was just updated. Please refresh the page and try again.',
         );
     }
   }

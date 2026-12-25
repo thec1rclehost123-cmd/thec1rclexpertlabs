@@ -1,4 +1,4 @@
-import { ConflictError, InvalidOperationError } from '../errors.js';
+import { ConflictError, InvalidOperationError, InternalCheckError } from '../errors.js';
 import { bumpVersion, newVersionedEntity } from '../identity.js';
 
 import type { EntityId, VersionedEntity } from '../identity.js';
@@ -35,9 +35,9 @@ export function createWaitlistEntry(input: {
   now?: Date;
 }): WaitlistEntry {
   if (!input.userId)
-    throw new InvalidOperationError('A verified account is required for waitlist entry');
+    throw new InvalidOperationError('Please verify your account before you join the waitlist.');
   if (!Number.isSafeInteger(input.sequence) || input.sequence < 1) {
-    throw new InvalidOperationError('Waitlist sequence must be a positive integer');
+    throw new InternalCheckError('Waitlist sequence must be a positive integer');
   }
   return {
     ...newVersionedEntity(input.now ?? new Date()),
@@ -66,9 +66,9 @@ export function offerWaitlistEntry(
 ): WaitlistEntry {
   const now = input.now ?? new Date();
   if (entry.status === 'offered' && entry.offerReservationId === input.reservationId) return entry;
-  if (entry.status !== 'waiting') throw new ConflictError('Waitlist entry is no longer waiting');
+  if (entry.status !== 'waiting') throw new ConflictError("You're no longer on this waitlist.");
   if (!input.reservationId || Date.parse(input.expiresAt) <= now.getTime()) {
-    throw new InvalidOperationError('Waitlist offer must reserve inventory until a future expiry');
+    throw new InternalCheckError('Waitlist offer must reserve inventory until a future expiry');
   }
   return {
     ...bumpVersion(entry, now),
@@ -85,13 +85,13 @@ export function acceptWaitlistOffer(
 ): WaitlistEntry {
   const now = input.now ?? new Date();
   if (entry.userId !== input.userId)
-    throw new ConflictError('Waitlist offer belongs to another account');
+    throw new ConflictError('This waitlist offer belongs to a different account.');
   if (
     (entry.status !== 'offered' && entry.status !== 'accepted') ||
     !entry.offerExpiresAt ||
     Date.parse(entry.offerExpiresAt) <= now.getTime()
   ) {
-    throw new ConflictError('Waitlist offer is no longer active');
+    throw new ConflictError('This waitlist offer is no longer available.');
   }
   return { ...bumpVersion(entry, now), status: 'accepted', resolvedAt: now.toISOString() };
 }
@@ -104,7 +104,7 @@ export function expireWaitlistOffer(entry: WaitlistEntry, now?: Date): WaitlistE
     !entry.offerExpiresAt ||
     Date.parse(entry.offerExpiresAt) > at.getTime()
   ) {
-    throw new ConflictError('Waitlist offer is not expired');
+    throw new ConflictError('This waitlist offer is still active.');
   }
   return { ...bumpVersion(entry, at), status: 'expired', resolvedAt: at.toISOString() };
 }
@@ -115,9 +115,9 @@ export function cancelWaitlistEntry(
 ): WaitlistEntry {
   const at = input.now ?? new Date();
   if (entry.userId !== input.userId)
-    throw new ConflictError('Waitlist entry belongs to another account');
+    throw new ConflictError('This waitlist spot belongs to a different account.');
   if (entry.status !== 'waiting' && entry.status !== 'offered') {
-    throw new ConflictError('Waitlist entry cannot be cancelled in its current state');
+    throw new ConflictError("This waitlist spot can't be cancelled right now.");
   }
   return { ...bumpVersion(entry, at), status: 'cancelled', resolvedAt: at.toISOString() };
 }

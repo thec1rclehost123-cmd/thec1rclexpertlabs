@@ -492,7 +492,7 @@ describe('applicant onboarding', () => {
       headers: asUser('user_a'),
     });
     expect(early.statusCode).toBe(400);
-    expect(early.json().message).toContain('id_front');
+    expect(early.json().message).toContain('id front');
 
     await uploadRequiredDocuments('user_a', created.id);
     const submitted = await server.inject({
@@ -530,7 +530,9 @@ describe('applicant onboarding', () => {
       },
     });
     expect(response.statusCode).toBe(400);
-    expect(response.json().message).toContain('Use the phone verification flow');
+    expect(response.json().message).toContain(
+      'Please verify the phone number with a code instead.',
+    );
   });
 
   it('validates the dedicated phone proof request before verification', async () => {

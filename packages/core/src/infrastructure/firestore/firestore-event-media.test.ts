@@ -37,6 +37,6 @@ describe('event media persistence boundary', () => {
         media,
         visibilityMode: 'invited',
       }),
-    ).toThrow('public or unlisted');
+    ).toThrow('Gallery and spotlight images can only be added to public or unlisted events.');
   });
 });

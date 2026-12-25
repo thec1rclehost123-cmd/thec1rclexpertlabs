@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { ConflictError, InvalidOperationError, NotFoundError } from '../../domain/errors.js';
+import { NotFoundError, InternalCheckError, InternalConflictError } from '../../domain/errors.js';
 import { quoteOriginalRefund } from '../../domain/models/purchase-refund-snapshot.js';
 import { createRefundRequest } from '../../domain/models/refund-request.js';
 
@@ -20,9 +20,7 @@ export async function requestCaptureCompensation(
   const order = await repos.orders.getById(orderId);
   if (!order) throw new NotFoundError('Order', orderId);
   if (!order.compensationRequired || order.fulfillmentState !== 'pending' || !order.paymentId)
-    throw new InvalidOperationError(
-      'Capture compensation requires a blocked, unfulfilled purchase',
-    );
+    throw new InternalCheckError('Capture compensation requires a blocked, unfulfilled purchase');
   const id = `REF-COMP-${createHash('sha256').update(order.id).digest('hex').slice(0, 32)}`;
   const existing = await repos.refundRequests.getById(id);
   if (existing) {
@@ -31,11 +29,11 @@ export async function requestCaptureCompensation(
       existing.organizationId !== order.organizationId ||
       existing.refundCause !== 'fulfillment_failure'
     )
-      throw new ConflictError('Capture compensation request identity does not match');
+      throw new InternalConflictError('Capture compensation request identity does not match');
     return { request: existing, order };
   }
   if (order.status !== 'paid' || order.refundedPaise !== 0)
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       'Capture compensation requires the original unpaid-refund balance',
     );
   const [tickets, payment, event, journals, settings] = await Promise.all([
@@ -46,7 +44,10 @@ export async function requestCaptureCompensation(
     repos.platformSettings.get(),
   ]);
   if (tickets.length !== 0)
-    throw new ConflictError('Issued admissions require exact-ticket refund review');
+    throw new InternalConflictError(
+      'Issued admissions require exact-ticket refund review',
+      'Tickets were already given for this order, so please select the exact tickets to refund.',
+    );
   if (
     !payment ||
     payment.providerOrderId !== order.paymentIntentId ||
@@ -55,7 +56,9 @@ export async function requestCaptureCompensation(
     payment.capturedPaise !== order.grandTotalPaise ||
     Object.keys(payment.refunds).length !== 0
   )
-    throw new ConflictError('Capture compensation requires matching original provider capture');
+    throw new InternalConflictError(
+      'Capture compensation requires matching original provider capture',
+    );
   if (
     !event ||
     !['collection', 'allocation'].every((kind) =>
@@ -67,7 +70,7 @@ export async function requestCaptureCompensation(
       ),
     )
   )
-    throw new ConflictError(
+    throw new InternalConflictError(
       'Capture compensation requires canonical event and original sale accounting',
     );
   const quoted = quoteOriginalRefund(
@@ -76,7 +79,9 @@ export async function requestCaptureCompensation(
     'fulfillment_failure',
   );
   if (quoted.amountPaise !== order.grandTotalPaise)
-    throw new ConflictError('Capture compensation must return the full original paid amount');
+    throw new InternalConflictError(
+      'Capture compensation must return the full original paid amount',
+    );
   const now = deps.config.clock.now();
   const request = createRefundRequest({
     id,

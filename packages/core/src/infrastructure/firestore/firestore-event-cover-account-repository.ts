@@ -1,4 +1,10 @@
-import { ConflictError, InvalidOperationError, NotFoundError } from '../../domain/errors.js';
+import {
+  ConflictError,
+  InvalidOperationError,
+  NotFoundError,
+  InternalConflictError,
+  InternalCheckError,
+} from '../../domain/errors.js';
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
 import { newVersionedEntity } from '../../domain/identity.js';
 import { currentEntitlementHolderId } from '../../domain/models/entitlement.js';
@@ -74,14 +80,14 @@ export class FirestoreEventCoverAccountRepository implements EventCoverAccountRe
           !sameIssuance(current, account) ||
           !issuanceEntryMatches(issuance, current)
         ) {
-          throw new ConflictError(
+          throw new InternalConflictError(
             'Event cover account already exists with different issuance terms',
           );
         }
         return current;
       }
       if (issuanceSnapshot.exists) {
-        throw new ConflictError('Event cover issuance exists without its account');
+        throw new InternalConflictError('Event cover issuance exists without its account');
       }
       const entry = createIssuanceEntry(account);
       tx.create(accountRef, toAccountDocument(account));
@@ -149,7 +155,10 @@ export class FirestoreEventCoverAccountRepository implements EventCoverAccountRe
       if (challengeSnapshot.exists) {
         const current = toChallenge(challengeSnapshot.data() ?? {});
         if (!sameChallenge(current, challenge)) {
-          throw new ConflictError('Cover redemption challenge id is already used');
+          throw new InternalConflictError(
+            'Cover redemption challenge id is already used',
+            'Please start this cover request again.',
+          );
         }
         return current;
       }
@@ -162,9 +171,7 @@ export class FirestoreEventCoverAccountRepository implements EventCoverAccountRe
         entitlement.status !== 'valid' ||
         entitlement.pendingTransferId
       ) {
-        throw new ConflictError(
-          'Cover redemption is unavailable while ticket ownership is changing',
-        );
+        throw new ConflictError("Cover can't be used while this ticket is being transferred.");
       }
       const account = toAccount(accountSnapshot.data() ?? {});
       const reserveRef = this.entries.doc(
@@ -172,7 +179,9 @@ export class FirestoreEventCoverAccountRepository implements EventCoverAccountRe
       );
       const reserveSnapshot = await tx.get(reserveRef);
       if (reserveSnapshot.exists) {
-        throw new ConflictError('Cover redemption reservation exists without its challenge');
+        throw new InternalConflictError(
+          'Cover redemption reservation exists without its challenge',
+        );
       }
       const reservation = reserveEventCover(account, {
         amountPaise: challenge.amountPaise,
@@ -237,7 +246,7 @@ export class FirestoreEventCoverAccountRepository implements EventCoverAccountRe
       const account = requireAccount(accountSnapshot.data(), challenge.accountId);
       const reserve = reserveSnapshot.exists ? toEntry(reserveSnapshot.data() ?? {}) : null;
       if (!reserve || captureSnapshot.exists || voidSnapshot.exists) {
-        throw new InvalidOperationError('Expired cover request has no pending reservation');
+        throw new InternalCheckError('Expired cover request has no pending reservation');
       }
       const voided = voidEventCoverReservation(account, reserve, [reserve], now);
       tx.set(accountRef, toAccountDocument(voided.account));
@@ -320,7 +329,9 @@ export class FirestoreEventCoverAccountRepository implements EventCoverAccountRe
         !reserveSnap.exists ||
         captureSnap.exists
       ) {
-        throw new InvalidOperationError('Cover redemption is not confirmed or has expired');
+        throw new InvalidOperationError(
+          "This cover request wasn't confirmed or has expired. Please start again.",
+        );
       }
       const reservation = toEntry(reserveSnap.data() ?? {});
       const captured = captureEventCoverReservation(account, reservation, [reservation], now);
@@ -367,7 +378,10 @@ export class FirestoreEventCoverAccountRepository implements EventCoverAccountRe
           existing.reversesEntryId !== capture.id ||
           existing.reason !== reason.trim()
         ) {
-          throw new ConflictError('Event cover reversal operation id is already used');
+          throw new InternalConflictError(
+            'Event cover reversal operation id is already used',
+            'This was already sent. Please refresh the page to see the result.',
+          );
         }
         return { account, entry: existing, replayed: true };
       }
@@ -407,12 +421,15 @@ export class FirestoreEventCoverAccountRepository implements EventCoverAccountRe
           existing.terminalId !== input.terminalId ||
           existing.receiptReference !== input.receiptReference.trim()
         ) {
-          throw new ConflictError('Event cover operation id is already used');
+          throw new InternalConflictError(
+            'Event cover operation id is already used',
+            'This was already sent. Please refresh the page to see the result.',
+          );
         }
         return { account, entry: existing, replayed: true };
       }
       if (captureSnapshot.exists || voidSnapshot.exists) {
-        throw new ConflictError('Event cover operation is already resolved');
+        throw new ConflictError('This cover request is already finished.');
       }
       const transition = reserveEventCover(account, input);
       tx.set(accountRef, toAccountDocument(transition.account));
@@ -444,7 +461,7 @@ export class FirestoreEventCoverAccountRepository implements EventCoverAccountRe
   ) {
     const uniqueIds = [...new Set(entitlementIds)];
     if (uniqueIds.length !== entitlementIds.length) {
-      throw new ConflictError('Refund contains duplicate cover entitlements');
+      throw new InternalConflictError('Refund contains duplicate cover entitlements');
     }
     const refs = uniqueIds.map((id) => this.accounts.doc(eventCoverAccountId(id)));
     return this.db.runTransaction(async (tx) => {
@@ -469,7 +486,7 @@ export class FirestoreEventCoverAccountRepository implements EventCoverAccountRe
   ) {
     const uniqueIds = [...new Set(entitlementIds)];
     if (uniqueIds.length !== entitlementIds.length) {
-      throw new ConflictError('Refund contains duplicate cover entitlements');
+      throw new InternalConflictError('Refund contains duplicate cover entitlements');
     }
     const refs = uniqueIds.map((id) => this.accounts.doc(eventCoverAccountId(id)));
     await this.db.runTransaction(async (tx) => {
@@ -511,13 +528,16 @@ export class FirestoreEventCoverAccountRepository implements EventCoverAccountRe
       if (refundSnapshot.exists) {
         const entry = toEntry(refundSnapshot.data() ?? {});
         if (!refundEntryMatches(entry, account, input)) {
-          throw new ConflictError('Event cover refund operation id is already used');
+          throw new InternalConflictError(
+            'Event cover refund operation id is already used',
+            'This was already sent. Please refresh the page to see the result.',
+          );
         }
         return { account, entry, replayed: true };
       }
       const issuance = issuanceSnapshot.exists ? toEntry(issuanceSnapshot.data() ?? {}) : null;
       if (!issuance || issuance.type !== 'issuance') {
-        throw new InvalidOperationError('Event cover issuance fact is unavailable');
+        throw new InternalCheckError('Event cover issuance fact is unavailable');
       }
       const transition = refundUnusedEventCover(account, input);
       tx.set(accountRef, toAccountDocument(transition.account));

@@ -26,6 +26,7 @@ import { z } from 'zod';
 import type { ActorContext } from '@c1rcle/core/application';
 import type { Venue } from '@c1rcle/core/domain';
 
+import { WRONG_ORGANIZATION_MESSAGE } from '../../../lib/user-messages.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
@@ -131,7 +132,12 @@ const calendarQuery = z.object({
 const updateVenueHeaders = z.looseObject({
   'x-organization-id': opaqueIdSchema,
   'idempotency-key': idempotencyKeySchema,
-  'if-match': z.string().regex(/^[1-9][0-9]*$/, 'If-Match must be a positive integer version'),
+  'if-match': z
+    .string()
+    .regex(
+      /^[1-9][0-9]*$/,
+      'Something on this page is out of date. Please refresh it and try again.',
+    ),
 });
 
 const updateVenueBody = z
@@ -180,7 +186,7 @@ function requirePathOrg(
   reply.status(403).send(
     buildV2ErrorResponse({
       status: 403,
-      message: 'Organization mismatch',
+      message: WRONG_ORGANIZATION_MESSAGE,
       code: 'forbidden',
       requestId: request.id,
     }),

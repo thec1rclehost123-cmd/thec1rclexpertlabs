@@ -1,4 +1,4 @@
-import { ConflictError } from '../errors.js';
+import { InternalConflictError } from '../errors.js';
 import { deterministicDomainEventId } from '../events.js';
 import { bumpVersion } from '../identity.js';
 
@@ -212,7 +212,7 @@ export function completeOrderFulfilment(
     hold.pricing.grandTotalPaise !== order.grandTotalPaise ||
     hold.pricing.currency !== order.currency
   )
-    throw new ConflictError('Fulfillment is missing its exact converted hold');
+    throw new InternalConflictError('Fulfillment is missing its exact converted hold');
   if (
     !providerPayment ||
     providerPayment.id !== order.paymentId ||
@@ -223,14 +223,17 @@ export function completeOrderFulfilment(
     providerPayment.capturedPaise !== order.grandTotalPaise ||
     Object.values(providerPayment.refunds).some((amount) => amount > 0)
   )
-    throw new ConflictError('Fulfillment is missing matching provider capture evidence');
+    throw new InternalConflictError('Fulfillment is missing matching provider capture evidence');
   if (
     !evidence.event ||
     evidence.event.id !== order.eventId ||
     evidence.event.organizationId !== order.organizationId ||
     evidence.event.status === 'cancelled'
   )
-    throw new ConflictError('The event changed before purchase completion');
+    throw new InternalConflictError(
+      'The event changed before purchase completion',
+      "The event changed while you were paying. Please don't pay again. Check your bookings or contact support.",
+    );
   const expected = issueEntitlements({ order });
   if (
     tickets.length !== expected.length ||
@@ -258,9 +261,9 @@ export function completeOrderFulfilment(
       );
     })
   )
-    throw new ConflictError('Fulfillment is missing exact tickets or issuance intents');
+    throw new InternalConflictError('Fulfillment is missing exact tickets or issuance intents');
   if (!saleAccountingComplete(order, ledger, journals))
-    throw new ConflictError('Fulfillment accounting is incomplete');
+    throw new InternalConflictError('Fulfillment accounting is incomplete');
   const providerFee = providerPayment.feePaise + providerPayment.taxOnFeePaise;
   if (
     providerFee > 0 &&
@@ -278,7 +281,7 @@ export function completeOrderFulfilment(
         journalTotals(journal).debitPaise === journalTotals(journal).creditPaise,
     )
   )
-    throw new ConflictError('Provider fee accounting is incomplete');
+    throw new InternalConflictError('Provider fee accounting is incomplete');
   const event = input.event;
   const receipt = orderReceiptFacts(order);
   if (
@@ -290,7 +293,7 @@ export function completeOrderFulfilment(
     event.payload.eventId !== order.eventId ||
     JSON.stringify(event.payload.receiptFacts) !== JSON.stringify(receipt)
   )
-    throw new ConflictError('Fulfillment receipt intent does not match its paid order');
+    throw new InternalConflictError('Fulfillment receipt intent does not match its paid order');
   if (order.fulfillmentState === 'complete') return order;
   return {
     ...bumpVersion(order, input.now),

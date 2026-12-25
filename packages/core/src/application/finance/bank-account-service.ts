@@ -1,5 +1,5 @@
 import { LEGACY_BANK_ENCRYPTION_SALT, LEGACY_BANK_ENCRYPTION_SECRET } from '../../config/index.js';
-import { InvalidOperationError, NotFoundError } from '../../domain/errors.js';
+import { NotFoundError, InternalCheckError } from '../../domain/errors.js';
 import {
   createBankAccount,
   removeBankAccount,
@@ -112,7 +112,10 @@ export function createBankAccountService(deps: BankAccountServiceDeps): BankAcco
     if (!account) throw new NotFoundError('BankAccount', accountId);
     requireOrgAccess(actor, account.organizationId);
     if (!account.encryptedAccountNumber) {
-      throw new InvalidOperationError('Bank account has no stored account number');
+      throw new InternalCheckError(
+        'Bank account has no stored account number',
+        "We couldn't read this bank account. Please add it again.",
+      );
     }
     try {
       return decryptField(

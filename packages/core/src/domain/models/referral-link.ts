@@ -96,7 +96,7 @@ export function createReferralLink(input: CreateReferralLinkInput): ReferralLink
   const code = input.code ? normalizeReferralCode(input.code) : generateReferralCode(input.random);
   if (!CODE_PATTERN.test(code)) {
     throw new InvalidOperationError(
-      'A referral code must be 4–16 characters, letters and digits only',
+      'A referral code must be 4 to 16 letters or numbers, with no spaces.',
     );
   }
   return {

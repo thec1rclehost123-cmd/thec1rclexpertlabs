@@ -66,7 +66,7 @@ it('converges repeated save/unsave without duplicates or social attendance', asy
 });
 it('denies non-Guest and missing identities', async () => {
   for (const id of ['partner', 'missing'])
-    await expect(service.list(id)).rejects.toThrow('Guest account');
+    await expect(service.list(id)).rejects.toThrow('Please verify your account');
 });
 it('paginates a private bookmark list without duplicates', async () => {
   for (let i = 0; i < 23; i++)

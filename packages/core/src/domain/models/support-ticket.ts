@@ -237,10 +237,10 @@ export function slaFor(priority: SupportTicketPriority, at: Date): SupportSla {
 
 export function createSupportTicket(input: CreateSupportTicketInput): SupportTicket {
   if (input.subject.trim().length === 0) {
-    throw new InvalidOperationError('A support ticket requires a subject');
+    throw new InvalidOperationError('Please enter a subject.');
   }
   if (input.description.trim().length === 0) {
-    throw new InvalidOperationError('A support ticket requires a description');
+    throw new InvalidOperationError('Please describe your problem.');
   }
   const now = input.now ?? new Date();
   const base = newVersionedEntity(now);
@@ -292,9 +292,11 @@ export function addCustomerMessage(
   content: string,
   now: Date = new Date(),
 ): SupportTicket {
-  if (content.trim().length === 0) throw new InvalidOperationError('A message cannot be empty');
+  if (content.trim().length === 0) throw new InvalidOperationError('Please write a message.');
   if (isTerminal(ticket) || ticket.deletedAt)
-    throw new InvalidOperationError(`This ticket is ${ticket.status} — messages are closed`);
+    throw new InvalidOperationError(
+      `This support request is ${ticket.status}, so you can't send more messages.`,
+    );
   const at = now.toISOString();
   const message: SupportTicketMessage = {
     id: nextSubId('msg', ticket.messages.length),
@@ -326,9 +328,11 @@ export function addAdminReply(
   content: string,
   now: Date = new Date(),
 ): SupportTicket {
-  if (content.trim().length === 0) throw new InvalidOperationError('A reply cannot be empty');
+  if (content.trim().length === 0) throw new InvalidOperationError('Please write a reply.');
   if (isTerminal(ticket) || ticket.deletedAt)
-    throw new InvalidOperationError(`This ticket is ${ticket.status} — replies are closed`);
+    throw new InvalidOperationError(
+      `This support request is ${ticket.status}, so you can't reply.`,
+    );
   const at = now.toISOString();
   const message: SupportTicketMessage = {
     id: nextSubId('msg', ticket.messages.length),
@@ -358,8 +362,8 @@ export function addInternalNote(
   content: string,
   now: Date = new Date(),
 ): SupportTicket {
-  if (content.trim().length === 0) throw new InvalidOperationError('A note cannot be empty');
-  if (ticket.deletedAt) throw new InvalidOperationError('This ticket is deleted');
+  if (content.trim().length === 0) throw new InvalidOperationError('Please write a note.');
+  if (ticket.deletedAt) throw new InvalidOperationError('This support request was deleted.');
   const note: SupportInternalNote = {
     id: nextSubId('note', ticket.internalNotes.length),
     authorId: admin.userId,
@@ -384,7 +388,9 @@ export function assignTicket(
   now: Date = new Date(),
 ): SupportTicket {
   if (isTerminal(ticket) || ticket.deletedAt)
-    throw new InvalidOperationError(`Cannot assign a ${ticket.status} ticket`);
+    throw new InvalidOperationError(
+      `This support request is ${ticket.status}, so it can't be assigned.`,
+    );
   const status = ticket.status === 'open' ? 'in_progress' : ticket.status;
   const next: SupportTicket = {
     ...bumpVersion(ticket, now),
@@ -411,7 +417,9 @@ export function changeTicketPriority(
   now: Date = new Date(),
 ): SupportTicket {
   if (isTerminal(ticket) || ticket.deletedAt)
-    throw new InvalidOperationError(`Cannot reprioritise a ${ticket.status} ticket`);
+    throw new InvalidOperationError(
+      `This support request is ${ticket.status}, so its priority can't be changed.`,
+    );
   const at = now;
   const next: SupportTicket = {
     ...bumpVersion(ticket, now),
@@ -440,12 +448,12 @@ export function linkTicket(
   adminId: EntityId | null,
   now: Date = new Date(),
 ): SupportTicket {
-  if (ticket.deletedAt) throw new InvalidOperationError('This ticket is deleted');
+  if (ticket.deletedAt) throw new InvalidOperationError('This support request was deleted.');
   const entity = (Object.keys(links) as (keyof SupportTicketLinks)[]).find(
     (key) => links[key] !== undefined,
   );
   if (!entity || links[entity] === null)
-    throw new InvalidOperationError('Link changes must carry at least one entity');
+    throw new InvalidOperationError('Please choose at least one item to link.');
   const next: SupportTicket = {
     ...bumpVersion(ticket, now),
     links: { ...ticket.links, ...links },
@@ -470,7 +478,9 @@ export function escalateTicket(
   now: Date = new Date(),
 ): SupportTicket {
   if (isTerminal(ticket) || ticket.deletedAt)
-    throw new InvalidOperationError(`Cannot escalate a ${ticket.status} ticket`);
+    throw new InvalidOperationError(
+      `This support request is ${ticket.status}, so it can't be escalated.`,
+    );
   const next: SupportTicket = {
     ...bumpVersion(ticket, now),
     status: 'escalated',
@@ -496,8 +506,11 @@ export function resolveTicket(
   now: Date = new Date(),
 ): SupportTicket {
   if (isTerminal(ticket) || ticket.deletedAt)
-    throw new InvalidOperationError(`Cannot resolve a ${ticket.status} ticket`);
-  if (reason.trim().length === 0) throw new InvalidOperationError('Resolving requires a reason');
+    throw new InvalidOperationError(
+      `This support request is ${ticket.status}, so it can't be resolved.`,
+    );
+  if (reason.trim().length === 0)
+    throw new InvalidOperationError('Please enter a reason for resolving this.');
   const at = now.toISOString();
   const next: SupportTicket = {
     ...bumpVersion(ticket, now),
@@ -517,8 +530,9 @@ export function closeTicket(
   adminId: EntityId,
   now: Date = new Date(),
 ): SupportTicket {
-  if (ticket.deletedAt) throw new InvalidOperationError('This ticket is deleted');
-  if (ticket.status === 'closed') throw new InvalidOperationError('This ticket is already closed');
+  if (ticket.deletedAt) throw new InvalidOperationError('This support request was deleted.');
+  if (ticket.status === 'closed')
+    throw new InvalidOperationError('This support request is already closed.');
   const at = now.toISOString();
   const next: SupportTicket = {
     ...bumpVersion(ticket, now),
@@ -546,11 +560,13 @@ export function reopenTicket(
   now: Date = new Date(),
 ): SupportTicket {
   if (!isTerminal(ticket))
-    throw new InvalidOperationError(`Only resolved or closed tickets can be reopened`);
-  if (ticket.deletedAt) throw new InvalidOperationError('This ticket is deleted');
+    throw new InvalidOperationError(
+      'Only a resolved or closed support request can be opened again.',
+    );
+  if (ticket.deletedAt) throw new InvalidOperationError('This support request was deleted.');
   if (ticket.mergedInto)
     throw new InvalidOperationError(
-      'A merged ticket cannot be reopened on its own — reopen its primary',
+      'This support request was merged into another one. Please open the main one instead.',
     );
   const next: SupportTicket = {
     ...bumpVersion(ticket, now),
@@ -591,19 +607,18 @@ export function mergeDuplicateTicket(
   now: Date = new Date(),
 ): { primary: SupportTicket; duplicate: SupportTicket } {
   if (primary.id === duplicate.id)
-    throw new InvalidOperationError('Cannot merge a ticket into itself');
-  if (primary.deletedAt) throw new InvalidOperationError('The primary ticket is deleted');
-  if (duplicate.deletedAt) throw new InvalidOperationError('The duplicate ticket is deleted');
+    throw new InvalidOperationError('Please choose two different support requests to merge.');
+  if (primary.deletedAt) throw new InvalidOperationError('The main support request was deleted.');
+  if (duplicate.deletedAt)
+    throw new InvalidOperationError('The duplicate support request was deleted.');
   if (primary.mergedInto)
-    throw new InvalidOperationError(
-      `Cannot merge: the primary is already merged into ${primary.mergedInto}`,
-    );
+    throw new InvalidOperationError('The main support request is already merged into another one.');
   if (duplicate.mergedInto)
     throw new InvalidOperationError(
-      `Ticket ${duplicate.id.slice(-8).toUpperCase()} is already merged into ${duplicate.mergedInto.slice(-8).toUpperCase()}`,
+      `Support request ${duplicate.id.slice(-8).toUpperCase()} is already merged into ${duplicate.mergedInto.slice(-8).toUpperCase()}.`,
     );
   if (primary.mergedFrom.includes(duplicate.id) || duplicate.mergedFrom.includes(primary.id))
-    throw new InvalidOperationError('These tickets are already merged');
+    throw new InvalidOperationError('These support requests are already merged.');
 
   const suffix = duplicate.id.slice(-8).toUpperCase();
   const annotated = duplicate.messages.map((message) => ({
@@ -661,7 +676,7 @@ export function deleteTicket(
   deletedBy: EntityId,
   now: Date = new Date(),
 ): SupportTicket {
-  if (ticket.deletedAt) throw new InvalidOperationError('This ticket is already deleted');
+  if (ticket.deletedAt) throw new InvalidOperationError('This support request is already deleted.');
   const next: SupportTicket = {
     ...bumpVersion(ticket, now),
     deletedAt: now.toISOString(),
@@ -680,7 +695,7 @@ export function restoreTicket(
   adminId: EntityId,
   now: Date = new Date(),
 ): SupportTicket {
-  if (!ticket.deletedAt) throw new InvalidOperationError('This ticket is not deleted');
+  if (!ticket.deletedAt) throw new InvalidOperationError("This support request isn't deleted.");
   const next: SupportTicket = {
     ...bumpVersion(ticket, now),
     deletedAt: null,

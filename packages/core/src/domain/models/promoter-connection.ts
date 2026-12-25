@@ -64,7 +64,7 @@ export interface CreatePromoterConnectionInput {
 
 export function createPromoterConnection(input: CreatePromoterConnectionInput): PromoterConnection {
   if (input.promoterId === input.targetId) {
-    throw new InvalidOperationError('A promoter cannot connect to themselves');
+    throw new InvalidOperationError("You can't connect with yourself.");
   }
   return {
     id: input.id,
@@ -117,7 +117,7 @@ export function approveConnection(
   now?: Date,
 ): PromoterConnection {
   if (approvingId !== recipientOf(connection)) {
-    throw new InvalidOperationError('Only the recipient can approve this connection');
+    throw new InvalidOperationError('Only the person who got this request can approve it.');
   }
   return transition(connection, 'active', now ?? new Date());
 }
@@ -129,7 +129,7 @@ export function rejectConnection(
   now?: Date,
 ): PromoterConnection {
   if (rejectingId !== recipientOf(connection)) {
-    throw new InvalidOperationError('Only the recipient can reject this connection');
+    throw new InvalidOperationError('Only the person who got this request can decline it.');
   }
   return transition(connection, 'rejected', now ?? new Date(), reason);
 }
@@ -142,7 +142,7 @@ export function blockConnection(
   now?: Date,
 ): PromoterConnection {
   if (!isPartyToConnection(connection, blockingId)) {
-    throw new InvalidOperationError('Only a party to this connection can block it');
+    throw new InvalidOperationError('Only someone in this connection can block it.');
   }
   return transition(connection, 'blocked', now ?? new Date(), reason);
 }
@@ -159,7 +159,7 @@ export function revokeConnection(
   now?: Date,
 ): PromoterConnection {
   if (revokingId !== connection.promoterId) {
-    throw new InvalidOperationError('Only the promoter can revoke this connection');
+    throw new InvalidOperationError('Only the Promoter can end this connection.');
   }
   return transition(connection, 'revoked', now ?? new Date());
 }

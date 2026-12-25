@@ -75,7 +75,7 @@ export const changePasswordSchema = z
   })
   .strict()
   .refine((value) => value.newPassword !== value.currentPassword, {
-    message: 'New password must be different from the current password',
+    message: 'Your new password must be different from your current password.',
     path: ['newPassword'],
   });
 export type ChangePasswordRequest = z.infer<typeof changePasswordSchema>;
@@ -92,7 +92,7 @@ export type OtpSendRequest = z.infer<typeof otpSendRequestSchema>;
 export const otpVerifyRequestSchema = z
   .object({
     email: z.email(),
-    code: z.string().regex(/^\d{6}$/, 'Code must be 6 digits'),
+    code: z.string().regex(/^\d{6}$/, 'The code must be 6 digits.'),
   })
   .strict();
 export type OtpVerifyRequest = z.infer<typeof otpVerifyRequestSchema>;
@@ -108,7 +108,10 @@ export type OtpAckResponse = z.infer<typeof otpAckResponseSchema>;
 /** E.164: `+`, country code, subscriber number — 8 to 15 digits in total. */
 export const phoneNumberSchema = z
   .string()
-  .regex(/^\+[1-9]\d{7,14}$/, 'Phone number must be in international format, e.g. +919876543210');
+  .regex(
+    /^\+[1-9]\d{7,14}$/,
+    'Please enter the phone number with its country code, for example +919876543210.',
+  );
 
 export const phoneOtpSendRequestSchema = z
   .object({
@@ -120,7 +123,7 @@ export type PhoneOtpSendRequest = z.infer<typeof phoneOtpSendRequestSchema>;
 export const phoneOtpVerifyRequestSchema = z
   .object({
     phoneNumber: phoneNumberSchema,
-    code: z.string().regex(/^\d{6}$/, 'Code must be 6 digits'),
+    code: z.string().regex(/^\d{6}$/, 'The code must be 6 digits.'),
   })
   .strict();
 export type PhoneOtpVerifyRequest = z.infer<typeof phoneOtpVerifyRequestSchema>;
@@ -138,7 +141,7 @@ export type EmailOtpSendRequest = z.infer<typeof emailOtpSendRequestSchema>;
 export const emailOtpSignInRequestSchema = z
   .object({
     email: z.email(),
-    code: z.string().regex(/^\d{6}$/, 'Code must be 6 digits'),
+    code: z.string().regex(/^\d{6}$/, 'The code must be 6 digits.'),
   })
   .strict();
 export type EmailOtpSignInRequest = z.infer<typeof emailOtpSignInRequestSchema>;

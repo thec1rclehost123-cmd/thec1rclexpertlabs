@@ -5,6 +5,7 @@ import {
   NotFoundError,
   ServiceUnavailableError,
   UnauthorizedError,
+  InternalConflictError,
 } from '../../domain/errors.js';
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
 import { currentEntitlementHolderId } from '../../domain/models/entitlement.js';
@@ -71,9 +72,12 @@ export class TicketService {
     actor: ActorContext,
   ) {
     if (!actor.userId)
-      throw new UnauthorizedError('A session is required to respond to event changes');
+      throw new UnauthorizedError('Please sign in to respond to this event change.');
     if (!Number.isSafeInteger(eventVersion) || eventVersion < 1) {
-      throw new ConflictError('A valid event-change version is required');
+      throw new InternalConflictError(
+        'A valid event-change version is required',
+        'Please refresh the page to see the latest event details, then respond again.',
+      );
     }
     const entitlement = await this.deps.repositories.entitlements.getById(ticketId);
     if (!entitlement) throw new NotFoundError('Ticket', ticketId);
@@ -100,7 +104,7 @@ export class TicketService {
       entitlement.refundLock ||
       entitlement.pendingTransferId
     ) {
-      throw new ConflictError('This ticket is no longer eligible for an event-change response');
+      throw new ConflictError('You can no longer respond to this event change with this ticket.');
     }
     const subjectId = eventMaterialChangeSubjectId(
       entitlement.eventId,
@@ -164,10 +168,12 @@ export class TicketService {
     actor: ActorContext,
   ): Promise<TicketTransfer> {
     this.requireTransferFeature();
-    if (!actor.userId) throw new UnauthorizedError('A session is required to transfer tickets');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in to transfer tickets.');
     const normalizedEmail = recipientEmail.trim().toLowerCase();
     if (normalizedEmail.length > 254 || !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(normalizedEmail)) {
-      throw new ConflictError('A valid recipient email is required for ticket transfer');
+      throw new ConflictError(
+        'Please enter a valid email address for the person getting this ticket.',
+      );
     }
     const invitedAccount = await this.deps.repositories.users.getByEmail(normalizedEmail);
     const recipientUserId =
@@ -190,12 +196,12 @@ export class TicketService {
     )
       throw new ConflictError('Payment is still processing.');
     if (isFreeRsvp(entitlement)) {
-      throw new ConflictError('Free RSVPs cannot be transferred');
+      throw new ConflictError("Free RSVPs can't be transferred.");
     }
     const cover = await this.deps.repositories.eventCoverAccounts?.getByEntitlement(entitlement.id);
     if (cover && (cover.status !== 'active' || cover.reservedPaise > 0)) {
       throw new ConflictError(
-        'Ticket transfer is unavailable while event cover is reserved or frozen',
+        "This ticket can't be transferred while its cover is being used or is on hold.",
       );
     }
     const now = this.deps.config.clock.now();
@@ -264,7 +270,8 @@ export class TicketService {
     actor: ActorContext,
   ): Promise<{ transfer: TicketTransfer; entitlement?: Entitlement }> {
     this.requireTransferFeature();
-    if (!actor.userId) throw new UnauthorizedError('A session is required to manage transfers');
+    if (!actor.userId)
+      throw new UnauthorizedError('Please sign in to manage your ticket transfers.');
     const existing = await this.deps.repositories.entitlements.getTicketTransfer(transferId);
     if (
       !existing ||
@@ -315,7 +322,7 @@ export class TicketService {
       const reason = event ? eventTransferUnavailableReason(event, now) : 'Event unavailable';
       if (reason) throw new ConflictError(reason);
       if (isFreeRsvp(entitlement)) {
-        throw new ConflictError('Free RSVPs cannot be transferred');
+        throw new ConflictError("Free RSVPs can't be transferred.");
       }
     }
     const profile =
@@ -373,21 +380,27 @@ export class TicketService {
     actor: ActorContext,
   ): Promise<{ requested: true }> {
     this.requireTransferFeature();
-    if (!actor.userId) throw new UnauthorizedError('A session is required to manage transfers');
+    if (!actor.userId)
+      throw new UnauthorizedError('Please sign in to manage your ticket transfers.');
     const transfer = await this.deps.repositories.entitlements.getTicketTransfer(transferId);
     if (!transfer || transfer.senderUserId !== actor.userId) {
       throw new NotFoundError('Ticket transfer', transferId);
     }
     const now = this.deps.config.clock.now();
     if (transfer.status !== 'pending') {
-      throw new ConflictError('Only a pending ticket invitation can be resent');
+      throw new ConflictError(
+        "This invitation can't be sent again because it's already finished or was cancelled.",
+      );
     }
     if (Date.parse(transfer.expiresAt) <= now.getTime()) {
       await this.expireTransferIfNeeded(transfer, actor.userId, now);
       throw new ConflictError('This ticket transfer has expired');
     }
     if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
-      throw new ConflictError('A valid invitation retry key is required');
+      throw new InternalConflictError(
+        'A valid invitation retry key is required',
+        'Please refresh the page and send the invitation again.',
+      );
     }
     const entitlement = await this.deps.repositories.entitlements.getById(transfer.entitlementId);
     if (!entitlement || entitlement.pendingTransferId !== transfer.id) {
@@ -484,6 +497,7 @@ export class TicketService {
     if (this.deps.config.features.m5OfflineTicketManifests === true) {
       throw new ServiceUnavailableError(
         'Online ticket transfers require offline manifests to be disabled',
+        "Ticket transfers aren't available right now.",
       );
     }
   }
@@ -515,7 +529,7 @@ export class TicketService {
   }
 
   async listForUser(actor: ActorContext, query: PaginationQuery): Promise<Page<Entitlement>> {
-    if (!actor.userId) throw new UnauthorizedError('A session is required to list tickets');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in to see your tickets.');
     const page = await this.deps.repositories.entitlements.listByHolder(actor.userId, query);
     const visibility = await Promise.all(
       page.items.map(

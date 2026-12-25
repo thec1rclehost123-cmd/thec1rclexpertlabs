@@ -127,7 +127,9 @@ describe('Guest social privacy and authoritative holder projections', () => {
     'denies ineligible social viewer %s',
     async (id) => {
       await context.social.savePrivacy('guest-b', consent);
-      await expect(context.service.getProfile(id, 'guest-b')).rejects.toThrow('Guest account');
+      await expect(context.service.getProfile(id, 'guest-b')).rejects.toThrow(
+        'Please verify your account',
+      );
     },
   );
   it('withholds staged M4 attendance until canonical completion, then projects each holder/event once', async () => {

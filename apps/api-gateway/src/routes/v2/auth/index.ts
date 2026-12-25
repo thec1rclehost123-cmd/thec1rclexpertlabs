@@ -29,6 +29,13 @@ import type { StaffRotationStore, VerificationProvider } from '@c1rcle/core/doma
 
 import { getBetterAuthTrustedOrigins, getGatewayConfig } from '../../../config/index.js';
 import { extendGuestSessionCookie } from '../../../lib/auth/guest-session-cookie.js';
+import {
+  ACCOUNT_UNAVAILABLE_MESSAGE,
+  authMessageForCode,
+  INVALID_CODE_MESSAGE,
+  SERVER_ERROR_MESSAGE,
+  SIGN_IN_MESSAGE,
+} from '../../../lib/user-messages.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { FirebasePhoneVerificationProvider } from '../../../lib/verification/firebase-phone-verifier.js';
 import {
@@ -64,6 +71,8 @@ import type { z } from 'zod';
  */
 const PARTNER_EMAIL_TAKEN_MESSAGE =
   'This email is already registered. Log in with the same password, or use Forgot password to set one.';
+
+const AUTH_FAILED_MESSAGE = "We couldn't complete this request. Please try again.";
 
 export default async function authRoutes(
   fastify: FastifyInstance,
@@ -108,7 +117,7 @@ export default async function authRoutes(
   /** Do not report a temporary credential as unrestricted on a store outage. */
   const readRotationFlag = (userId: string): Promise<boolean> =>
     rotationStore.isRequired(userId).catch(() => {
-      throw new ServiceUnavailableError('Account access unavailable');
+      throw new ServiceUnavailableError(ACCOUNT_UNAVAILABLE_MESSAGE);
     });
 
   function registerSignup(
@@ -202,7 +211,11 @@ export default async function authRoutes(
         // Every client-side login failure returns one constant body — an
         // unknown email and a wrong password are byte-identical, so there is
         // no account-existence oracle (spec §11.7 / D-024).
-        { genericClientErrorMessage: 'Authentication failed', readRotationFlag },
+        {
+          genericClientErrorMessage:
+            'The email or password is incorrect. Please check them and try again.',
+          readRotationFlag,
+        },
       );
       if (result === undefined) return reply;
       const validated = validateV2Response(reply, request, authBridgeResponseSchema, result);
@@ -248,7 +261,8 @@ export default async function authRoutes(
             buildV2ErrorResponse({
               status: 400,
               code: 'validation',
-              message: 'Invalid recovery origin.',
+              message:
+                "We couldn't start your password reset from this page. Please open the C1RCLE website and try again.",
               requestId: request.id,
             }),
           );
@@ -402,15 +416,12 @@ export default async function authRoutes(
           headers: toWebHeaders(request.headers),
         });
       } catch (error) {
-        const known = error as { status?: number; message?: string };
+        const known = error as { status?: number };
         const status = typeof known?.status === 'number' && known.status >= 500 ? 500 : 400;
         reply.status(status).send(
           buildV2ErrorResponse({
             status,
-            message:
-              status === 500
-                ? 'Authentication request failed'
-                : (known?.message ?? 'Current password is incorrect'),
+            message: status === 500 ? AUTH_FAILED_MESSAGE : authErrorText(request, error),
             requestId: request.id,
           }),
         );
@@ -542,7 +553,7 @@ export default async function authRoutes(
           buildV2ErrorResponse({
             status: 503,
             code: 'server',
-            message: 'Phone verified, but your profile could not be updated. Please try again.',
+            message: "Your phone was verified, but we couldn't save it. Please try again.",
             requestId: request.id,
           }),
         );
@@ -588,12 +599,16 @@ export default async function authRoutes(
         // only a genuine server failure surfaces.
         if (apiErrorStatus(error) >= 500) {
           request.log.error({ err: error }, 'email_otp_send_failed');
-          return sendAuthError(reply, request, { status: 500, message: 'Could not send code' });
+          return sendAuthError(reply, request, {
+            status: 500,
+            message: "We couldn't send your code. Please try again in a few minutes.",
+          });
         }
         request.log.warn({ err: error }, 'email_otp_send_rejected');
       }
       const validated = validateV2Response(reply, request, otpAckResponseSchema, {
-        message: 'If valid, a code has been sent.',
+        message:
+          "If this email can get a code, we've sent one. Please check your inbox and spam folder.",
       });
       if (validated === undefined) return reply;
       return reply.status(200).send(validated);
@@ -624,10 +639,13 @@ export default async function authRoutes(
         role = (found?.user as { role?: unknown } | undefined)?.role;
       } catch (error) {
         request.log.error({ err: error }, 'email_otp_user_lookup_failed');
-        return sendAuthError(reply, request, { status: 500, message: 'Could not sign in' });
+        return sendAuthError(reply, request, {
+          status: 500,
+          message: "We couldn't sign you in. Please try again in a few minutes.",
+        });
       }
       if (role !== 'guest') {
-        return sendAuthError(reply, request, { status: 400 }, 'Invalid or expired code.');
+        return sendAuthError(reply, request, { status: 400 }, INVALID_CODE_MESSAGE);
       }
       const result = await runAuthFlow(
         auth,
@@ -639,7 +657,7 @@ export default async function authRoutes(
             headers: toWebHeaders(request.headers),
             asResponse: true,
           }),
-        { genericClientErrorMessage: 'Invalid or expired code.', readRotationFlag },
+        { genericClientErrorMessage: INVALID_CODE_MESSAGE, readRotationFlag },
       );
       if (result === undefined) return reply;
       const validated = validateV2Response(reply, request, authBridgeResponseSchema, result);
@@ -680,7 +698,10 @@ export default async function authRoutes(
         if (taken) return await sendSignupConflict(reply, request, taken);
       } catch (error) {
         request.log.error({ err: error }, 'guest_signup_lookup_failed');
-        return sendAuthError(reply, request, { status: 500, message: 'Could not check details' });
+        return sendAuthError(reply, request, {
+          status: 500,
+          message: "We couldn't check your details. Please try again in a few minutes.",
+        });
       }
       const validated = validateV2Response(reply, request, otpAckResponseSchema, {
         message: 'Details available.',
@@ -715,7 +736,12 @@ export default async function authRoutes(
           proofToken: body.proofToken,
         });
         if (!proof.passed) {
-          return await sendAuthError(reply, request, { status: 400 }, 'Phone verification failed.');
+          return await sendAuthError(
+            reply,
+            request,
+            { status: 400 },
+            "We couldn't verify your phone number. Please request a new code and try again.",
+          );
         }
         const taken = await takenSignupField(context, body.email, phoneNumber);
         if (taken) return await sendSignupConflict(reply, request, taken);
@@ -734,7 +760,10 @@ export default async function authRoutes(
         );
       } catch (error) {
         request.log.error({ err: error }, 'guest_signup_failed');
-        return sendAuthError(reply, request, { status: 500, message: 'Could not create account' });
+        return sendAuthError(reply, request, {
+          status: 500,
+          message: "We couldn't create your account. Please try again in a few minutes.",
+        });
       }
 
       // Open the session through Better Auth's own sign-in endpoints so the
@@ -802,7 +831,7 @@ export default async function authRoutes(
         reply.status(500).send(
           buildV2ErrorResponse({
             status: 500,
-            message: 'Internal server error',
+            message: SERVER_ERROR_MESSAGE,
             requestId: request.id,
           }),
         );
@@ -889,7 +918,7 @@ async function runAuthFlow(
     reply.status(503).send(
       buildV2ErrorResponse({
         status: 503,
-        message: 'Account access unavailable',
+        message: ACCOUNT_UNAVAILABLE_MESSAGE,
         requestId: request.id,
       }),
     );
@@ -925,7 +954,7 @@ async function forwardAuthErrorResponse(
   request: FastifyRequest,
   response: Response,
   genericClientErrorMessage?: string,
-  duplicateEmailMessage = 'Email already registered.',
+  duplicateEmailMessage = 'This email is already registered. Please sign in instead.',
 ): Promise<undefined> {
   // 401 is preserved rather than collapsed into 400. A client has to be able to
   // tell "your password is wrong" (retry, same body) apart from "your payload is
@@ -963,14 +992,14 @@ async function forwardAuthErrorResponse(
       : response.status >= 500
         ? 500
         : 400;
-  let message = duplicateEmail ? duplicateEmailMessage : 'Authentication request failed';
+  let message = duplicateEmail ? duplicateEmailMessage : AUTH_FAILED_MESSAGE;
   if (genericClientErrorMessage !== undefined && status < 500) {
     // Login path: discard Better Auth's own message and return one constant for
     // every 4xx, so the response cannot distinguish "no such user" from "wrong
     // password" (account-existence oracle — spec §11.7 / D-024).
     message = genericClientErrorMessage;
   } else if (!duplicateEmail && errorBody.message) {
-    message = errorBody.message;
+    message = authMessageForCode(errorBody.code) ?? errorBody.message;
   }
   reply.status(status).send(
     buildV2ErrorResponse({
@@ -982,18 +1011,37 @@ async function forwardAuthErrorResponse(
   return undefined;
 }
 
+/**
+ * Text for an error caught around Better Auth. Its own codes are put into plain
+ * words; anything unexpected (a database failure, say) is logged, never shown.
+ */
+function authErrorText(request: FastifyRequest, error: unknown): string {
+  const known = error as {
+    message?: string;
+    userMessage?: string;
+    body?: { code?: unknown };
+  } | null;
+  const friendly = authMessageForCode(known?.body?.code) ?? known?.userMessage;
+  if (friendly !== undefined) return friendly;
+  if (error instanceof Error && known?.body === undefined) {
+    request.log.error({ err: error }, 'auth_request_failed');
+    return AUTH_FAILED_MESSAGE;
+  }
+  return known?.message ?? AUTH_FAILED_MESSAGE;
+}
+
 function sendAuthError(
   reply: FastifyReply,
   request: FastifyRequest,
   error: unknown,
   genericClientErrorMessage?: string,
 ): FastifyReply {
-  const known = error as { status?: number; message?: string };
+  const known = error as { status?: number };
   const status = typeof known?.status === 'number' ? known.status : 400;
   const message =
     genericClientErrorMessage !== undefined && status < 500
       ? genericClientErrorMessage
-      : (known?.message ?? 'Authentication request failed');
+      : authErrorText(request, error);
   reply.status(status).send(
     buildV2ErrorResponse({
       status,
@@ -1033,8 +1081,8 @@ function sendSignupConflict(
 ): FastifyReply {
   const message =
     field === 'email'
-      ? 'Email already registered.'
-      : 'This phone number is already linked to another account.';
+      ? 'This email is already registered. Please sign in instead.'
+      : 'This phone number is already used by another account. Please sign in to that account or use a different number.';
   reply.status(409).send(
     buildV2ErrorResponse({
       status: 409,
@@ -1052,7 +1100,7 @@ function sendUnauthorized(reply: FastifyReply, request: FastifyRequest): Fastify
     buildV2ErrorResponse({
       status: 401,
       code: 'unauthorized',
-      message: 'No active session',
+      message: SIGN_IN_MESSAGE,
       requestId: request.id,
     }),
   );
@@ -1065,7 +1113,7 @@ function sendAuthUnavailable(reply: FastifyReply, request: FastifyRequest): Fast
     buildV2ErrorResponse({
       status: 503,
       code: 'server',
-      message: 'Auth is not available on the memory storage driver',
+      message: "Sign-in isn't available right now. Please try again later.",
       requestId: request.id,
     }),
   );
@@ -1091,7 +1139,7 @@ function sendGuestOnly(reply: FastifyReply, request: FastifyRequest): FastifyRep
     buildV2ErrorResponse({
       status: 403,
       code: 'forbidden',
-      message: 'Phone verification is for guest accounts.',
+      message: 'Only guest accounts can verify a phone number here.',
       requestId: request.id,
     }),
   );
@@ -1107,7 +1155,7 @@ function sendPhoneAlreadyVerified(reply: FastifyReply, request: FastifyRequest):
     buildV2ErrorResponse({
       status: 409,
       code: 'conflict',
-      message: 'Phone number already verified.',
+      message: 'Your phone number is already verified.',
       requestId: request.id,
     }),
   );
@@ -1131,7 +1179,7 @@ function sendPhoneOtpError(
       buildV2ErrorResponse({
         status: 503,
         code: 'server',
-        message: 'Phone verification is not available yet.',
+        message: "Phone verification isn't available right now. Please try again later.",
         requestId: request.id,
       }),
     );
@@ -1142,7 +1190,7 @@ function sendPhoneOtpError(
     reply.status(500).send(
       buildV2ErrorResponse({
         status: 500,
-        message: 'Internal server error',
+        message: SERVER_ERROR_MESSAGE,
         code: 'server',
         requestId: request.id,
       }),
@@ -1154,7 +1202,8 @@ function sendPhoneOtpError(
       buildV2ErrorResponse({
         status: 409,
         code: 'conflict',
-        message: 'This phone number is already linked to another account.',
+        message:
+          'This phone number is already used by another account. Please sign in to that account or use a different number.',
         requestId: request.id,
       }),
     );
@@ -1165,7 +1214,9 @@ function sendPhoneOtpError(
       status: 400,
       code: 'validation',
       message:
-        code === 'INVALID_PHONE_NUMBER' ? 'Invalid phone number.' : 'Invalid or expired code.',
+        code === 'INVALID_PHONE_NUMBER'
+          ? 'Please enter a valid phone number with its country code, for example +919876543210.'
+          : INVALID_CODE_MESSAGE,
       requestId: request.id,
     }),
   );

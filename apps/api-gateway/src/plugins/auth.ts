@@ -42,6 +42,7 @@ import {
   type GatewayConfig,
 } from '../config/index.js';
 import { LoggingSmsSender, type SmsSender } from '../lib/auth/sms-sender.js';
+import { ACCOUNT_BLOCKED_MESSAGE, ACCOUNT_UNAVAILABLE_MESSAGE } from '../lib/user-messages.js';
 
 import type { FastifyInstance } from 'fastify';
 
@@ -58,7 +59,10 @@ const APPLE_ID_ORIGIN = 'https://appleid.apple.com';
  */
 function guestSocialProfile(profile: { email_verified?: unknown }): { role: 'guest' } {
   const verified = profile.email_verified === true || profile.email_verified === 'true';
-  if (!verified) throw new APIError('FORBIDDEN', { message: 'Verified email required' });
+  if (!verified)
+    throw new APIError('FORBIDDEN', {
+      message: 'Please verify your email with Google or Apple first, then try again.',
+    });
   return { role: 'guest' };
 }
 
@@ -150,15 +154,15 @@ export function buildBetterAuth(
         create: {
           before: async (session) => {
             const ban = await userBans.getByUserId(session.userId).catch(() => {
-              throw new APIError('SERVICE_UNAVAILABLE', { message: 'Account access unavailable' });
+              throw new APIError('SERVICE_UNAVAILABLE', { message: ACCOUNT_UNAVAILABLE_MESSAGE });
             });
             if (ban?.isBanned)
-              throw new APIError('FORBIDDEN', { message: 'Account access denied' });
+              throw new APIError('FORBIDDEN', { message: ACCOUNT_BLOCKED_MESSAGE });
             // A temporary password is only good for two days. Refusing to
             // create the session means no login or refresh can use a lapsed
             // credential; the manager resends the invite to issue a new one.
             const lapsed = await staffRotation.isExpired(session.userId, new Date()).catch(() => {
-              throw new APIError('SERVICE_UNAVAILABLE', { message: 'Account access unavailable' });
+              throw new APIError('SERVICE_UNAVAILABLE', { message: ACCOUNT_UNAVAILABLE_MESSAGE });
             });
             if (lapsed) {
               throw new APIError('FORBIDDEN', { message: TEMPORARY_PASSWORD_EXPIRED_MESSAGE });
@@ -314,7 +318,7 @@ export default fp(async (fastify: FastifyInstance, options: AuthContextPluginOpt
         return reply.status(503).send(
           buildV2ErrorResponse({
             status: 503,
-            message: 'Account access unavailable',
+            message: ACCOUNT_UNAVAILABLE_MESSAGE,
             requestId: request.id,
           }),
         );
@@ -324,7 +328,7 @@ export default fp(async (fastify: FastifyInstance, options: AuthContextPluginOpt
           buildV2ErrorResponse({
             status: 403,
             code: 'forbidden',
-            message: 'Account access denied',
+            message: ACCOUNT_BLOCKED_MESSAGE,
             requestId: request.id,
           }),
         );
@@ -338,7 +342,7 @@ export default fp(async (fastify: FastifyInstance, options: AuthContextPluginOpt
         return reply.status(503).send(
           buildV2ErrorResponse({
             status: 503,
-            message: 'Account access unavailable',
+            message: ACCOUNT_UNAVAILABLE_MESSAGE,
             requestId: request.id,
           }),
         );
@@ -354,7 +358,7 @@ export default fp(async (fastify: FastifyInstance, options: AuthContextPluginOpt
         return reply.status(503).send(
           buildV2ErrorResponse({
             status: 503,
-            message: 'Account access unavailable',
+            message: ACCOUNT_UNAVAILABLE_MESSAGE,
             requestId: request.id,
           }),
         );
@@ -419,7 +423,8 @@ export default fp(async (fastify: FastifyInstance, options: AuthContextPluginOpt
       return reply.status(503).send(
         buildV2ErrorResponse({
           status: 503,
-          message: 'Organization access unavailable',
+          message:
+            "We couldn't open your organization right now. Please try again in a few minutes.",
           requestId: request.id,
         }),
       );
@@ -431,7 +436,7 @@ export default fp(async (fastify: FastifyInstance, options: AuthContextPluginOpt
         buildV2ErrorResponse({
           status: 403,
           code: 'forbidden',
-          message: 'Organization access denied',
+          message: "This organization isn't active right now. Please contact support for help.",
           requestId: request.id,
         }),
       );
@@ -465,7 +470,7 @@ export default fp(async (fastify: FastifyInstance, options: AuthContextPluginOpt
       buildV2ErrorResponse({
         status: 403,
         code: 'forbidden',
-        message: 'Change your temporary password before continuing.',
+        message: 'Please change your temporary password to continue.',
         requestId: request.id,
         details: { passwordChangeRequired: true },
       }),

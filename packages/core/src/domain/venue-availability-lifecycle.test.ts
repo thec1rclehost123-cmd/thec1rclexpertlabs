@@ -47,7 +47,7 @@ describe('Venue availability lifecycle', () => {
         timezone: 'Mars/Olympus',
         now,
       }),
-    ).toThrow(/IANA timezone/);
+    ).toThrow('Please choose a valid time zone.');
   });
 
   it('moves open → pending → booked and rejects a second claimant', () => {
@@ -56,7 +56,7 @@ describe('Venue availability lifecycle', () => {
     expect(pending).toMatchObject({ status: 'pending', slotRequestId: 'request_m3_1' });
     expect(() =>
       setVenueSlotRequestState(pending, 'pending', 'request_m3_2', 'host_m3_2', now),
-    ).toThrow(/Only open availability/);
+    ).toThrow("This time slot isn't open for requests.");
     const booked = setVenueSlotRequestState(pending, 'booked', 'request_m3_1', 'host_m3_1', now);
     expect(booked).toMatchObject({ status: 'booked', slotRequestId: 'request_m3_1' });
   });
@@ -73,6 +73,6 @@ describe('Venue availability lifecycle', () => {
     expect(reopened).toMatchObject({ status: 'open', slotRequestId: null, requestingHostId: null });
     expect(() =>
       setVenueSlotRequestState(pending, 'cancelled', 'request_m3_1', 'host_m3_1', now),
-    ).toThrow(/Only a booked slot/);
+    ).toThrow("This time slot isn't booked, so it can't be cancelled.");
   });
 });

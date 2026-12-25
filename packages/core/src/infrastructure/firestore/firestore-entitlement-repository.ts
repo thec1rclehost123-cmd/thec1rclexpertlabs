@@ -1,4 +1,9 @@
-import { ConflictError, NotFoundError, VersionConflictError } from '../../domain/errors.js';
+import {
+  ConflictError,
+  NotFoundError,
+  VersionConflictError,
+  InternalConflictError,
+} from '../../domain/errors.js';
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
 import { bumpVersion } from '../../domain/identity.js';
 import { admissionLedger } from '../../domain/models/admission-ledger.js';
@@ -132,7 +137,7 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
         outboxEvent.payload.purchaserUserId !== entitlement.userId ||
         outboxEvent.payload.holderUserId !== currentEntitlementHolderId(entitlement))
     ) {
-      throw new ConflictError('Issuance event does not match its ticket');
+      throw new InternalConflictError('Issuance event does not match its ticket');
     }
     const entitlementRef = this.collection.doc(entitlement.id);
     const outboxRef = this.db.collection('v2_outbox').doc(outboxEvent.id);
@@ -152,7 +157,9 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
           order.organizationId !== entitlement.organizationId ||
           order.userId !== entitlement.userId
         )
-          throw new ConflictError('The captured order is not eligible to issue this ticket');
+          throw new InternalConflictError(
+            'The captured order is not eligible to issue this ticket',
+          );
       }
       if (initialIssuance && entitlementSnap.exists) {
         const existing = entitlementFromDoc(entitlementSnap.data() ?? {});
@@ -167,7 +174,9 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
               (entitlement.orderId.startsWith('RSVP-') ? 'free_rsvp' : 'paid')) ||
           existing.scanCountAllowed !== entitlement.scanCountAllowed
         ) {
-          throw new ConflictError('Ticket id is already associated with a different issuance');
+          throw new InternalConflictError(
+            'Ticket id is already associated with a different issuance',
+          );
         }
         // A delayed confirmation must preserve later custody/admission/refund
         // state, while still repairing a missing deterministic issuance intent.
@@ -255,7 +264,7 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
       if (source.version !== input.expectedSourceVersion) {
         throw new VersionConflictError(input.expectedSourceVersion, source.version);
       }
-      if (replacement) throw new ConflictError('The replacement ticket already exists');
+      if (replacement) throw new InternalConflictError('The replacement ticket already exists');
       if (
         input.replacement.status !== 'valid' ||
         (input.replacement.unitKind ?? 'paid') !== 'paid' ||
@@ -268,7 +277,7 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
         input.replacement.refundLock ||
         input.replacement.pendingTransferId
       ) {
-        throw new ConflictError('The replacement ticket does not match the source ticket');
+        throw new InternalConflictError('The replacement ticket does not match the source ticket');
       }
       const retired = supersedeEntitlementForUpgrade(source, input.replacement.id, input.now);
       tx.set(sourceRef, entitlementToDoc(retired));
@@ -376,7 +385,8 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
           return {
             admitted: false,
             denyReason: 'event_closed' as const,
-            denyMessage: 'The event venue changed. Reauthorize this device.',
+            denyMessage:
+              'The venue for this event changed. Ask your manager to approve this phone again.',
             entitlement: current,
             scansUsed: current?.scanCount ?? 0,
             scansAllowed: current?.scanCountAllowed ?? 0,
@@ -399,7 +409,7 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
         tx.set(ref, entitlementToDoc(decision.entitlement));
         if (options?.admissionAudit) {
           const audit = options.admissionAudit;
-          if (!admissionEvent) throw new ConflictError('Admission event is unavailable');
+          if (!admissionEvent) throw new ConflictError("This event isn't available for entry.");
           const scan = admissionLedger(
             decision.entitlement,
             current?.scanCount ?? 0,
@@ -485,7 +495,8 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
           : 'Event unavailable';
         if (reason) throw new ConflictError(reason);
       }
-      if (transferSnap.exists) throw new ConflictError('Transfer already exists');
+      if (transferSnap.exists)
+        throw new ConflictError('A transfer for this ticket already exists.');
       const data = entitlementSnap.data();
       if (!data) throw new NotFoundError('Ticket', transfer.entitlementId);
       const entitlement = entitlementFromDoc(data);
@@ -504,13 +515,13 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
         entitlement.refundLock ||
         entitlement.pendingTransferId
       ) {
-        throw new ConflictError('This ticket cannot be transferred now');
+        throw new ConflictError("This ticket can't be transferred right now.");
       }
       if (coverSnap.exists) {
         const cover = coverSnap.data() ?? {};
         if (cover.status !== 'active' || Number(cover.reservedPaise ?? 0) > 0) {
           throw new ConflictError(
-            'This ticket cannot be transferred while event cover is reserved or frozen',
+            "This ticket can't be transferred while its cover is being used or is on hold.",
           );
         }
       }
@@ -551,7 +562,7 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
       if (!entitlementData) throw new NotFoundError('Ticket', transfer.entitlementId);
       const entitlement = entitlementFromDoc(entitlementData);
       if (entitlement.pendingTransferId !== transfer.id) {
-        throw new ConflictError('This ticket transfer is no longer pending');
+        throw new ConflictError('This ticket transfer is already finished or was cancelled.');
       }
       if (input.action === 'cancel' && input.actorUserId !== transfer.senderUserId) {
         throw new NotFoundError('Ticket transfer', input.transferId);
@@ -576,7 +587,7 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
       }
       const isExpired = Date.parse(transfer.expiresAt) <= now.getTime();
       if (input.action === 'expire' && !isExpired) {
-        throw new ConflictError('This ticket transfer has not expired');
+        throw new ConflictError('This ticket transfer is still active.');
       }
       const status: TicketTransferStatus = isExpired
         ? 'expired'
@@ -650,7 +661,7 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
       if (!transferData) throw new NotFoundError('Ticket transfer', input.transferId);
       const transfer = toTicketTransfer(transferData);
       if (transfer.status !== 'frozen') {
-        throw new ConflictError('Only a frozen ticket transfer can be released');
+        throw new ConflictError("This ticket transfer isn't on hold.");
       }
       const entitlementRef = this.collection.doc(transfer.entitlementId);
       const entitlementSnap = await tx.get(entitlementRef);
@@ -663,7 +674,7 @@ export class FirestoreEntitlementRepository implements EntitlementRepository {
         entitlement.scanCount > 0 ||
         entitlement.refundLock
       ) {
-        throw new ConflictError('The frozen ticket can no longer be released');
+        throw new ConflictError("This ticket can't be taken off hold any more.");
       }
       const now = input.now ?? new Date();
       const released = { ...bumpVersion(entitlement, now), pendingTransferId: null };

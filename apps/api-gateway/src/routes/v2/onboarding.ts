@@ -158,7 +158,7 @@ export default async function onboardingRoutes(fastify: FastifyInstance) {
       if (!query.success) {
         return reply
           .status(400)
-          .send({ code: 'invalid_query', message: 'Invalid onboarding role.' });
+          .send({ code: 'invalid_query', message: 'Please choose Venue, Host or Promoter.' });
       }
 
       const found = await services.onboarding

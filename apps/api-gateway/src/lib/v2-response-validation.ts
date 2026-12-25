@@ -1,5 +1,7 @@
 import { buildV2ErrorResponse } from '@c1rcle/contracts';
 
+import { SERVER_ERROR_MESSAGE } from './user-messages.js';
+
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 
@@ -26,7 +28,7 @@ export function validateV2Response(
   reply.status(status).send(
     buildV2ErrorResponse({
       status,
-      message: 'Internal response validation failure',
+      message: SERVER_ERROR_MESSAGE,
       code: 'server',
       requestId: request.id,
     }),

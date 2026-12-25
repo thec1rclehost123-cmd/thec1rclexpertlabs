@@ -50,8 +50,8 @@ const eventIdParam = z.object({ eventId: opaqueIdSchema });
 const analyticsHeaders = z.looseObject({ 'x-organization-id': opaqueIdSchema });
 
 /** `YYYY-MM-DD`. Bounds are validated here, clamped further in the service. */
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected a YYYY-MM-DD date');
-const isoMonth = z.string().regex(/^\d{4}-\d{2}$/, 'Expected a YYYY-MM month');
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Please choose a valid date.');
+const isoMonth = z.string().regex(/^\d{4}-\d{2}$/, 'Please choose a valid month.');
 
 /**
  * `granularity` defaults to `day` so a caller that only wants a week of daily

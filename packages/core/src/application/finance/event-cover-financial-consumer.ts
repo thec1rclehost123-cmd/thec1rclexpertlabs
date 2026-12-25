@@ -1,4 +1,4 @@
-import { InvalidOperationError } from '../../domain/errors.js';
+import { InternalCheckError } from '../../domain/errors.js';
 import {
   createPostedJournal,
   createReversalJournal,
@@ -36,7 +36,7 @@ export function createEventCoverFinancialConsumer(deps: EventCoverFinancialConsu
       !Number.isSafeInteger(amountPaise) ||
       (amountPaise as number) <= 0
     ) {
-      throw new InvalidOperationError('Cover financial event payload is malformed');
+      throw new InternalCheckError('Cover financial event payload is malformed');
     }
     const amount = amountPaise as number;
     const account = await deps.eventCoverAccounts.getByEntitlement(entitlementId);
@@ -46,7 +46,7 @@ export function createEventCoverFinancialConsumer(deps: EventCoverFinancialConsu
       account.eventId !== eventId ||
       account.venueOrganizationId !== venueOrganizationId
     ) {
-      throw new InvalidOperationError('Cover financial event does not match its account');
+      throw new InternalCheckError('Cover financial event does not match its account');
     }
 
     const entries = await deps.eventCoverAccounts.listEntries(account.id);
@@ -57,9 +57,7 @@ export function createEventCoverFinancialConsumer(deps: EventCoverFinancialConsu
         entry.amountPaise === amount,
     );
     if (!capture) {
-      throw new InvalidOperationError(
-        'Cover financial event has no matching captured ledger entry',
-      );
+      throw new InternalCheckError('Cover financial event has no matching captured ledger entry');
     }
     if (
       event.type === 'event-cover.reversed' &&
@@ -71,7 +69,7 @@ export function createEventCoverFinancialConsumer(deps: EventCoverFinancialConsu
           entry.reversesEntryId === capture.id,
       )
     ) {
-      throw new InvalidOperationError('Cover reversal event has no matching ledger reversal');
+      throw new InternalCheckError('Cover reversal event has no matching ledger reversal');
     }
 
     const redemptionId = deterministicFinancialId('ECR', `${account.id}:${operationId}`);
@@ -89,9 +87,7 @@ export function createEventCoverFinancialConsumer(deps: EventCoverFinancialConsu
             0,
           ) !== amount
         ) {
-          throw new InvalidOperationError(
-            'Cover redemption journal conflicts with its source event',
-          );
+          throw new InternalCheckError('Cover redemption journal conflicts with its source event');
         }
         return;
       }
@@ -108,7 +104,7 @@ export function createEventCoverFinancialConsumer(deps: EventCoverFinancialConsu
           ),
       );
       if (!collection || collection.source.paymentId === null) {
-        throw new InvalidOperationError('Cover redemption has no confirmed sale accounting policy');
+        throw new InternalCheckError('Cover redemption has no confirmed sale accounting policy');
       }
       const idempotencyKey = `m5:event-cover:${account.id}:${operationId}:redemption`;
       await deps.financialJournals.postBatch([
@@ -153,7 +149,7 @@ export function createEventCoverFinancialConsumer(deps: EventCoverFinancialConsu
       redemptionId,
     );
     if (!redemption) {
-      throw new InvalidOperationError('Cover reversal has no redemption journal to reverse');
+      throw new InternalCheckError('Cover reversal has no redemption journal to reverse');
     }
     const heldAmount = redemption.lines.reduce(
       (sum, line) =>
@@ -161,7 +157,7 @@ export function createEventCoverFinancialConsumer(deps: EventCoverFinancialConsu
       0,
     );
     if (heldAmount !== amount) {
-      throw new InvalidOperationError('Cover reversal amount differs from its redemption journal');
+      throw new InternalCheckError('Cover reversal amount differs from its redemption journal');
     }
     const idempotencyKey = `m5:event-cover:${account.id}:${operationId}:reversal`;
     const existing = await deps.financialJournals.findByIdempotencyKey(idempotencyKey);

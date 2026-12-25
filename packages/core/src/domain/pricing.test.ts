@@ -240,7 +240,7 @@ describe('calculatePricing', () => {
   it('enforces the tier per-order bounds', () => {
     expect(() =>
       calculatePricing({ lines: [{ tier: tier({ maxPerOrder: 4 }), quantity: 5 }] }),
-    ).toThrow(/maximum of 4/);
+    ).toThrow(/up to 4/);
   });
 
   it('refuses a fractional or non-positive quantity', () => {

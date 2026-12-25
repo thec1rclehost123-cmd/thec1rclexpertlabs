@@ -6,6 +6,7 @@ import {
   normalizeEmailRecipient,
   recordFailedEmailOtpAttempt,
   verifyEmailOtpCode,
+  WRONG_EMAIL_CODE_MESSAGE,
 } from '../../domain/models/email-otp.js';
 
 import type { EmailSender } from '../../domain/ports/email-sender.js';
@@ -41,7 +42,7 @@ export function createEmailOtpService(deps: EmailOtpServiceDeps): EmailOtpServic
   async function send(recipient: string): Promise<void> {
     const normalized = normalizeEmailRecipient(recipient);
     const account = await users.getByEmail(normalized);
-    if (!account) throw new InvalidOperationError('No account available for verification.');
+    if (!account) throw new InvalidOperationError("We couldn't find an account to verify.");
     const code = generateEmailOtpCode();
     const now = config.clock.now();
     const issuedOtp = createEmailOtp(normalized, code, config.emailOtpSecret, now, account.id);
@@ -72,7 +73,7 @@ export function createEmailOtpService(deps: EmailOtpServiceDeps): EmailOtpServic
       normalized,
       (otp) => {
         if (!otp) {
-          throw new InvalidOperationError('No verification in progress for this address.');
+          throw new InvalidOperationError('Please request a new code for this email.');
         }
         const now = config.clock.now();
         try {
@@ -82,9 +83,7 @@ export function createEmailOtpService(deps: EmailOtpServiceDeps): EmailOtpServic
           if (!(error instanceof InvalidOperationError)) throw error;
           return {
             next:
-              error.message === 'Invalid authorization code.'
-                ? recordFailedEmailOtpAttempt(otp)
-                : otp,
+              error.message === WRONG_EMAIL_CODE_MESSAGE ? recordFailedEmailOtpAttempt(otp) : otp,
             result: error,
           };
         }

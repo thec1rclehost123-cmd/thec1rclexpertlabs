@@ -108,6 +108,6 @@ describe('Promoter assignment invitation lifecycle', () => {
         startsAt: '2026-11-03T00:00:00.000Z',
         expiresAt: '2026-11-02T00:00:00.000Z',
       }),
-    ).toThrow(/after its start/i);
+    ).toThrow('The campaign must end after it starts.');
   });
 });

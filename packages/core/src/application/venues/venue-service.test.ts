@@ -216,7 +216,7 @@ describe('VenueSlotRequestService — live event booking protection', () => {
         slotId: slot.id,
         eventId: null,
       }),
-    ).rejects.toThrow('This Venue time conflicts with a scheduled event');
+    ).rejects.toThrow('The Venue already has an event at this time.');
   });
 
   it('keeps an accepted booking when its linked event is public', async () => {
@@ -254,7 +254,7 @@ describe('VenueSlotRequestService — live event booking protection', () => {
     await deps.repositories.slotRequests.save(accepted);
 
     await expect(new VenueSlotRequestService(deps).cancel(actor, accepted.id)).rejects.toThrow(
-      'Cannot cancel a Venue booking with a live or unverifiable linked event',
+      "You can't cancel this booking because its event is live. Please contact support.",
     );
     await expect(deps.repositories.slotRequests.getById(accepted.id)).resolves.toMatchObject({
       status: 'accepted',
@@ -434,7 +434,7 @@ describe('Venue availability and Host request lifecycle', () => {
           promoters: [],
         },
       }),
-    ).rejects.toThrow('This Venue time conflicts with a scheduled event');
+    ).rejects.toThrow('The Venue already has an event at this time.');
   });
 
   it('makes accepted-request recovery idempotent for publication entities and acceptance outbox events', async () => {
@@ -841,7 +841,7 @@ describe('Venue availability and Host request lifecycle', () => {
         slotId: offered.id,
         eventId: null,
       }),
-    ).rejects.toThrow(/published open availability window/);
+    ).rejects.toThrow("Please choose one of the Venue's open time slots.");
 
     const accepted = await requestService.accept(venueActor, requested.value.id);
     expect(accepted.status).toBe('accepted');
@@ -1031,7 +1031,9 @@ describe('Venue availability and Host request lifecycle', () => {
         startAt: '2026-11-06T13:00:00.000Z',
         endAt: '2026-11-06T15:00:00.000Z',
       }),
-    ).rejects.toThrow(/unavailable for this Host/);
+    ).rejects.toThrow(
+      "We couldn't find an accepted Venue time slot for you. Please check your slot requests.",
+    );
     await expect(
       events.create(hostActor, {
         venueId: venue.id,
@@ -1039,7 +1041,9 @@ describe('Venue availability and Host request lifecycle', () => {
         startAt: '2026-11-06T13:00:00.000Z',
         endAt: '2026-11-06T15:00:00.000Z',
       }),
-    ).rejects.toThrow(/accepted Venue slot request/);
+    ).rejects.toThrow(
+      'Before you create this event, the Venue must accept your time slot request.',
+    );
   });
 });
 

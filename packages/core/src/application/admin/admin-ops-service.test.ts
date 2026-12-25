@@ -564,7 +564,7 @@ describe('AdminOperationsService — promoter & settings authority', () => {
     const ops = new AdminOperationsService(deps, new AdminAuthorityService(deps));
 
     await expect(ops.listEmailDeliveries('guest_1', 'ORD-private')).rejects.toThrow(
-      'Platform admin authority required',
+      'Only C1RCLE admins can do this.',
     );
     await expect(ops.listEmailDeliveries('admin_support', 'ORD-private')).resolves.toEqual([
       delivery,

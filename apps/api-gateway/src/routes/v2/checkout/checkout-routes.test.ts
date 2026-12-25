@@ -362,7 +362,7 @@ describe('POST /checkout/holds', () => {
     expect(second.statusCode).toBe(400);
     expect(second.json()).toMatchObject({
       code: 'validation',
-      message: 'General has a maximum of 2 per user',
+      message: 'You can buy up to 2 General tickets.',
     });
 
     // A different user (distinct x-user-id) is unaffected by the cap.

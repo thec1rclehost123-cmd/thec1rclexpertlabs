@@ -1,4 +1,4 @@
-import { InvalidOperationError } from '../errors.js';
+import { InvalidOperationError, InternalCheckError } from '../errors.js';
 import { bumpVersion, newVersionedEntity } from '../identity.js';
 
 import type { SaleAllocationSnapshot } from './sale-allocation.js';
@@ -158,7 +158,10 @@ export function convertCartReservation(
   now?: Date,
 ): CartReservation {
   if (reservation.status !== 'active') {
-    throw new InvalidOperationError(`Cannot convert hold in status ${reservation.status}`);
+    throw new InternalCheckError(
+      `Cannot convert hold in status ${reservation.status}`,
+      'Your ticket reservation is no longer active. Please choose your tickets again.',
+    );
   }
   const at = now ?? new Date();
   return {
@@ -188,9 +191,11 @@ export function claimCartReservationProviderOrderCreation(
 ): { hold: CartReservation; claimed: boolean } {
   if (hold.providerOrderCreation || hold.providerOrderId) return { hold, claimed: false };
   if (hold.status !== 'active' || Date.parse(hold.expiresAt) < now.getTime()) {
-    throw new InvalidOperationError('Cannot begin payment for an inactive or expired hold');
+    throw new InvalidOperationError(
+      'Your ticket reservation has expired. Please choose your tickets again.',
+    );
   }
-  if (!receipt || receipt.length > 40) throw new InvalidOperationError('Invalid provider receipt');
+  if (!receipt || receipt.length > 40) throw new InternalCheckError('Invalid provider receipt');
   return {
     claimed: true,
     hold: {

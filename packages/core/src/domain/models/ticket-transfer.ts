@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { InvalidOperationError } from '../errors.js';
+import { InvalidOperationError, InternalCheckError } from '../errors.js';
 import { bumpVersion, newVersionedEntity } from '../identity.js';
 
 import type { EntityId, VersionedEntity } from '../identity.js';
@@ -48,8 +48,9 @@ export function createTicketTransfer(input: {
       !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(recipientEmail) ||
       createHash('sha256').update(recipientEmail).digest('hex') !== input.recipientEmailHash)
   ) {
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       'The private delivery address must match the invitation email binding',
+      "This email doesn't match the invitation. Please check the email address.",
     );
   }
   if (
@@ -58,7 +59,7 @@ export function createTicketTransfer(input: {
     (input.recipientUserId && input.senderUserId === input.recipientUserId)
   ) {
     throw new InvalidOperationError(
-      'A transfer must bind a different recipient account or verified email',
+      "You can't transfer a ticket to yourself. Please enter someone else's email.",
     );
   }
   if (
@@ -66,7 +67,7 @@ export function createTicketTransfer(input: {
     expiry <= now.getTime() ||
     expiry > now.getTime() + MAX_TICKET_TRANSFER_TTL_MS
   ) {
-    throw new InvalidOperationError('Ticket transfer expiry must be within 24 hours');
+    throw new InvalidOperationError('A ticket transfer must be accepted within 24 hours.');
   }
   return {
     ...newVersionedEntity(now),
@@ -90,13 +91,13 @@ export function resolveTicketTransfer(
   now: Date = new Date(),
 ): TicketTransfer {
   if (transfer.status !== 'pending') {
-    throw new InvalidOperationError('This ticket transfer is no longer pending');
+    throw new InvalidOperationError('This ticket transfer is already finished or was cancelled.');
   }
   if (Date.parse(transfer.expiresAt) <= now.getTime() && status !== 'expired') {
     throw new InvalidOperationError('This ticket transfer has expired');
   }
   if (status === 'expired' && Date.parse(transfer.expiresAt) > now.getTime()) {
-    throw new InvalidOperationError('This ticket transfer has not expired');
+    throw new InvalidOperationError('This ticket transfer is still active.');
   }
   const resolvedAt = now.toISOString();
   return {

@@ -144,7 +144,9 @@ describe('EmailOtpService', () => {
     );
     expect(results.every((result) => result.status === 'rejected')).toBe(true);
     expect((await emailOtp.get('foo@example.com'))?.attempts).toBe(5);
-    await expect(service.verify('foo@example.com', code)).rejects.toThrow(/Too many attempts/);
+    await expect(service.verify('foo@example.com', code)).rejects.toThrow(
+      "You've tried too many times. Please request a new code.",
+    );
   });
 
   it('allows only one concurrent consumption of a valid code', async () => {
@@ -214,7 +216,7 @@ describe('EmailOtpService', () => {
   it('rejects verify with no send in progress', async () => {
     const { service } = build();
     await expect(service.verify('nobody@example.com', '123456')).rejects.toThrow(
-      /No verification in progress/,
+      'Please request a new code for this email.',
     );
   });
 
@@ -224,14 +226,12 @@ describe('EmailOtpService', () => {
     const { code } = firstSent(emailSender);
     const wrong = code === '000000' ? '111111' : '000000';
     await expect(service.verify('foo@example.com', wrong)).rejects.toThrow(
-      /Invalid authorization code/,
+      "This code isn't right. Please check it and try again.",
     );
     await service.verify('foo@example.com', code);
     // Single-use: the record is deleted on success, so re-verifying (even the
     // correct code) now looks like "no verification in progress".
-    await expect(service.verify('foo@example.com', code)).rejects.toThrow(
-      /No verification in progress/,
-    );
+    await expect(service.verify('foo@example.com', code)).rejects.toThrow(/request a new code/);
   });
 
   it('requires an unbound legacy code to be resent before verifying an account', async () => {
@@ -239,7 +239,9 @@ describe('EmailOtpService', () => {
     await emailOtp.save(
       otpModel.createEmailOtp('foo@example.com', '123456', 'test-email-otp-secret', clock.now()),
     );
-    await expect(service.verify('foo@example.com', '123456')).rejects.toThrow(/Request a new code/);
+    await expect(service.verify('foo@example.com', '123456')).rejects.toThrow(
+      'Your account details changed. Please request a new code.',
+    );
     expect(await users.getById('account-foo')).toMatchObject({ emailVerified: false });
     expect(await emailOtp.get('foo@example.com')).not.toBeNull();
   });
@@ -260,7 +262,9 @@ describe('EmailOtpService', () => {
     for (let i = 0; i < 5; i++) {
       await expect(service.verify('foo@example.com', wrong)).rejects.toThrow();
     }
-    await expect(service.verify('foo@example.com', code)).rejects.toThrow(/Too many attempts/);
+    await expect(service.verify('foo@example.com', code)).rejects.toThrow(
+      "You've tried too many times. Please request a new code.",
+    );
   });
 
   it('rejects an expired code', async () => {

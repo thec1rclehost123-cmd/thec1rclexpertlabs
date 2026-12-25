@@ -1,4 +1,4 @@
-import { InvalidOperationError } from '../errors.js';
+import { InvalidOperationError, InternalCheckError } from '../errors.js';
 import { bumpVersion, newVersionedEntity } from '../identity.js';
 
 import type { EntityId, VersionedEntity } from '../identity.js';
@@ -49,14 +49,14 @@ export function createComplimentaryAllocation(input: {
   now?: Date;
 }): ComplimentaryAllocation {
   const reason = input.reason.trim();
-  if (!reason) throw new InvalidOperationError('A complimentary allocation requires a reason');
+  if (!reason) throw new InvalidOperationError('Please enter a reason for giving free tickets.');
   if (!Number.isSafeInteger(input.quota) || input.quota < 1) {
-    throw new InvalidOperationError('Complimentary allocation quota must be a positive integer');
+    throw new InvalidOperationError('The number of free tickets must be 1 or more.');
   }
   if (input.expiresAt && Date.parse(input.expiresAt) <= (input.now ?? new Date()).getTime()) {
-    throw new InvalidOperationError('Complimentary allocation expiry must be in the future');
+    throw new InvalidOperationError('The expiry date for free tickets must be in the future.');
   }
-  if (!input.createdBy) throw new InvalidOperationError('Allocation issuer is required');
+  if (!input.createdBy) throw new InternalCheckError('Allocation issuer is required');
   const now = input.now ?? new Date();
   return {
     ...newVersionedEntity(now),
@@ -87,16 +87,18 @@ export function claimComplimentaryAllocation(input: {
   const now = input.now ?? new Date();
   const holderName = input.holderName.trim();
   if (allocation.status !== 'active') {
-    throw new InvalidOperationError('Complimentary allocation is closed');
+    throw new InvalidOperationError('These free tickets are closed.');
   }
   if (allocation.expiresAt && Date.parse(allocation.expiresAt) <= now.getTime()) {
-    throw new InvalidOperationError('Complimentary allocation has expired');
+    throw new InvalidOperationError('These free tickets have expired.');
   }
   if (allocation.claimedCount >= allocation.quota) {
-    throw new InvalidOperationError('Complimentary allocation quota is exhausted');
+    throw new InvalidOperationError('All the free tickets have been given out.');
   }
   if (!input.recipientUserId || !holderName || !input.issuedBy) {
-    throw new InvalidOperationError('A verified recipient and holder name are required');
+    throw new InvalidOperationError(
+      'Please choose a person with a verified account and enter their name.',
+    );
   }
   const claim: ComplimentaryAllocationClaim = {
     ...newVersionedEntity(now),
@@ -131,10 +133,12 @@ export function revokeComplimentaryClaim(
 ): ComplimentaryAllocationClaim {
   const reason = input.reason.trim();
   if (!input.revokedBy || !reason) {
-    throw new InvalidOperationError('Comp revocation requires an issuer and audit reason');
+    throw new InvalidOperationError('Please enter a reason for cancelling this free ticket.');
   }
   if (!input.unused || claim.status !== 'issued') {
-    throw new InvalidOperationError('Only an unused complimentary ticket can be revoked');
+    throw new InvalidOperationError(
+      "This free ticket has already been used, so it can't be cancelled.",
+    );
   }
   const now = input.now ?? new Date();
   return {

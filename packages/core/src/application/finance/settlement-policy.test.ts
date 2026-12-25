@@ -495,7 +495,7 @@ describe('M4 staged Host settlement from authoritative event end', () => {
       availablePaise: 0,
       pendingPaise: 10001,
       readModel: 'legacy_ledger_v1',
-      settlementUnavailableReason: expect.stringContaining('controlled journal transition'),
+      settlementUnavailableReason: "Payout amounts aren't ready to show yet.",
     });
   });
 });

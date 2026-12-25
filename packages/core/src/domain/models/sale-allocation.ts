@@ -1,4 +1,4 @@
-import { InvalidOperationError } from '../errors.js';
+import { InternalCheckError } from '../errors.js';
 
 import type { LedgerEntry } from './ledger.js';
 import type { Order } from './order.js';
@@ -43,7 +43,7 @@ export function validateSaleAllocation(
       gross ||
     (snapshot.promoterPaise > 0 && !snapshot.promoterOrganizationId)
   ) {
-    throw new InvalidOperationError('Original sale allocation evidence is invalid');
+    throw new InternalCheckError('Original sale allocation evidence is invalid');
   }
   return snapshot;
 }
@@ -55,9 +55,9 @@ export function allocationFromLedger(order: Order, entries: LedgerEntry[]): Sale
     const rows = entries.filter((row) => row.entryType === type);
     const [row] = rows;
     if (rows.length !== 1 || !row)
-      throw new InvalidOperationError('Original sale allocation evidence is incomplete');
+      throw new InternalCheckError('Original sale allocation evidence is incomplete');
     if (row.orderId !== order.id || row.eventId !== order.eventId)
-      throw new InvalidOperationError('Original sale ledger identity is invalid');
+      throw new InternalCheckError('Original sale ledger identity is invalid');
     return row;
   };
   const revenue = one('ticket_revenue');
@@ -69,7 +69,7 @@ export function allocationFromLedger(order: Order, entries: LedgerEntry[]): Sale
     promoters.length > 1 ||
     (order.attribution && promoters.length !== 1 && order.attribution.promoterCommissionPaise > 0)
   )
-    throw new InvalidOperationError('Original sale promoter evidence is incomplete');
+    throw new InternalCheckError('Original sale promoter evidence is incomplete');
   const promoter = promoters[0];
   if (
     revenue.amount !== gross ||
@@ -80,7 +80,7 @@ export function allocationFromLedger(order: Order, entries: LedgerEntry[]): Sale
         promoter.eventId !== order.eventId ||
         promoter.organizationId !== order.attribution?.promoterId))
   )
-    throw new InvalidOperationError('Original sale ledger identity is invalid');
+    throw new InternalCheckError('Original sale ledger identity is invalid');
   return validateSaleAllocation(
     {
       version: 'sale-allocation-v1',

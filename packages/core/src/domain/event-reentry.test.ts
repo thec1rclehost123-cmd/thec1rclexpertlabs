@@ -24,10 +24,12 @@ const entryRules = {
 describe('V1 no automatic re-entry', () => {
   it('rejects new events and explicit edits promising unsupported re-entry', () => {
     expect(() => createEvent({ ...input, entryRules })).toThrow(
-      'Automatic re-entry is unavailable',
+      "Automatic re-entry isn't available yet.",
     );
     const event = createEvent(input);
-    expect(() => updateEvent(event, { entryRules })).toThrow('Automatic re-entry is unavailable');
+    expect(() => updateEvent(event, { entryRules })).toThrow(
+      "Automatic re-entry isn't available yet.",
+    );
     expect(
       updateEvent(event, { entryRules: { ...entryRules, reentryAllowed: false } }).entryRules
         ?.reentryAllowed,

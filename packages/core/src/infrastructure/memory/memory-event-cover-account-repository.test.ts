@@ -187,7 +187,7 @@ describe('MemoryEventCoverAccountRepository', () => {
     const voided = await repository.void(account.id, 'POS-operation-2');
     expect(voided.account).toMatchObject({ remainingPaise: 150_000, reservedPaise: 0 });
     await expect(repository.capture(account.id, 'POS-operation-2')).rejects.toThrow(
-      /already resolved/,
+      'This cover request is already finished.',
     );
   });
 
@@ -224,7 +224,7 @@ describe('MemoryEventCoverAccountRepository', () => {
         actorUserId: 'finance-reviewer-1',
         refundRequestId: 'refund-request-2',
       }),
-    ).rejects.toThrow(/fully unused cover/);
+    ).rejects.toThrow("Some of this cover has been used, so it can't be refunded.");
   });
 
   it('requires the exact Guest confirmation and consumes the challenge only once', async () => {
@@ -254,7 +254,9 @@ describe('MemoryEventCoverAccountRepository', () => {
     await repository.createRedemptionChallenge(challenge);
     await expect(
       repository.confirmRedemptionChallenge(challenge.id, 'USR-other-guest', now),
-    ).rejects.toThrow(/invalid or expired/);
+    ).rejects.toThrow(
+      'This cover confirmation has expired. Please ask the guest to confirm again.',
+    );
     await repository.confirmRedemptionChallenge(challenge.id, 'USR-cover-1', now);
     const concurrent = await Promise.allSettled([
       repository.consumeConfirmedRedemption(challenge.id, 'USR-operator-1', now),

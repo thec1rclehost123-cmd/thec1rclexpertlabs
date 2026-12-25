@@ -35,6 +35,14 @@ import { z } from 'zod';
 import type { ActorContext } from '@c1rcle/core/application';
 import type { Event } from '@c1rcle/core/domain';
 
+import {
+  NOT_FOUND_MESSAGE,
+  NO_PERMISSION_MESSAGE,
+  SERVER_ERROR_MESSAGE,
+  SIGN_IN_MESSAGE,
+  WRONG_ORGANIZATION_MESSAGE,
+  userMessageOf,
+} from '../../../lib/user-messages.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
@@ -66,7 +74,7 @@ function requirePathOrg(
   reply.status(403).send(
     buildV2ErrorResponse({
       status: 403,
-      message: 'Organization mismatch',
+      message: WRONG_ORGANIZATION_MESSAGE,
       code: 'forbidden',
       requestId: request.id,
     }),
@@ -93,7 +101,7 @@ const readHeaders = z.looseObject({
 const venueOperationalAnalyticsQuerySchema = z
   .object({ from: z.iso.date(), to: z.iso.date() })
   .refine(({ from, to }) => Date.parse(to) - Date.parse(from) <= 365 * 86_400_000, {
-    message: 'Venue analytics range cannot exceed 366 days',
+    message: 'Please choose a date range of 366 days or less.',
   });
 
 const eventListSchema = organizationEventListResponseSchema;
@@ -193,7 +201,7 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
       try {
         const actor = services.actor(request);
         if (!actor.capabilities.includes('host'))
-          throw new ForbiddenError('External venue contact is available only to the Host');
+          throw new ForbiddenError("Only the Host can see the venue's contact details.");
         const event = await services.events.get(actor, eventId);
         if (!event.externalLocation) throw new EventNotFoundError(eventId);
         const contact = event.externalLocation.contact;
@@ -1127,7 +1135,7 @@ export function mapDomainError(
     reply.status(409).send(
       buildV2ErrorResponse({
         status: 409,
-        message: known.message ?? 'This event is not on sale',
+        message: userMessageOf(request, error, "Tickets for this event aren't on sale right now."),
         code: 'event_not_on_sale',
         requestId: request.id,
       }),
@@ -1138,7 +1146,7 @@ export function mapDomainError(
     reply.status(404).send(
       buildV2ErrorResponse({
         status: 404,
-        message: known.message ?? 'Not found',
+        message: userMessageOf(request, error, NOT_FOUND_MESSAGE),
         code: 'not_found',
         requestId: request.id,
       }),
@@ -1151,7 +1159,7 @@ export function mapDomainError(
     reply.status(401).send(
       buildV2ErrorResponse({
         status: 401,
-        message: known.message ?? 'Authentication required',
+        message: userMessageOf(request, error, SIGN_IN_MESSAGE),
         code: 'unauthorized',
         requestId: request.id,
       }),
@@ -1165,7 +1173,7 @@ export function mapDomainError(
     reply.status(403).send(
       buildV2ErrorResponse({
         status: 403,
-        message: known.message ?? 'Device not authorized',
+        message: userMessageOf(request, error, "This phone isn't allowed to scan for this venue."),
         code: 'forbidden',
         requestId: request.id,
       }),
@@ -1180,7 +1188,9 @@ export function mapDomainError(
     reply.status(status).send(
       buildV2ErrorResponse({
         status,
-        message: options.hideForbidden ? 'Not found' : (known.message ?? 'Forbidden'),
+        message: options.hideForbidden
+          ? NOT_FOUND_MESSAGE
+          : userMessageOf(request, error, NO_PERMISSION_MESSAGE),
         code,
         requestId: request.id,
       }),
@@ -1191,7 +1201,7 @@ export function mapDomainError(
     reply.status(409).send(
       buildV2ErrorResponse({
         status: 409,
-        message: known.message ?? 'Version conflict',
+        message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
         code: 'conflict',
         requestId: request.id,
         details: {
@@ -1209,7 +1219,7 @@ export function mapDomainError(
     reply.status(409).send(
       buildV2ErrorResponse({
         status: 409,
-        message: known.message ?? 'Conflict',
+        message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
         code: 'conflict',
         requestId: request.id,
         ...(known.fieldErrors ? { fieldErrors: known.fieldErrors } : {}),
@@ -1223,7 +1233,7 @@ export function mapDomainError(
     reply.status(409).send(
       buildV2ErrorResponse({
         status: 409,
-        message: known.message ?? 'Your payment has been refunded',
+        message: userMessageOf(request, error, 'Your payment has been refunded.'),
         code: 'conflict',
         requestId: request.id,
         details: { outcome: 'refunded' },
@@ -1242,7 +1252,7 @@ export function mapDomainError(
     reply.status(409).send(
       buildV2ErrorResponse({
         status: 409,
-        message: known.message ?? 'Idempotency conflict',
+        message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
         code: 'conflict',
         requestId: request.id,
         details: { idempotencyKey: options.conflictId },
@@ -1258,7 +1268,7 @@ export function mapDomainError(
     reply.status(409).send(
       buildV2ErrorResponse({
         status: 409,
-        message: known.message ?? 'Illegal state transition',
+        message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
         code: 'conflict',
         requestId: request.id,
       }),
@@ -1269,7 +1279,7 @@ export function mapDomainError(
     reply.status(400).send(
       buildV2ErrorResponse({
         status: 400,
-        message: known.message ?? 'Invalid operation',
+        message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
         code: 'validation',
         requestId: request.id,
         ...(known.fieldErrors ? { fieldErrors: known.fieldErrors } : {}),
@@ -1281,7 +1291,7 @@ export function mapDomainError(
     reply.status(503).send(
       buildV2ErrorResponse({
         status: 503,
-        message: known.message ?? 'This feature is not enabled',
+        message: userMessageOf(request, error, "This feature isn't available right now."),
         code: 'server',
         requestId: request.id,
       }),
@@ -1295,7 +1305,7 @@ export function mapDomainError(
   reply.status(500).send(
     buildV2ErrorResponse({
       status: 500,
-      message: 'Internal server error',
+      message: SERVER_ERROR_MESSAGE,
       code: 'server',
       requestId: request.id,
     }),

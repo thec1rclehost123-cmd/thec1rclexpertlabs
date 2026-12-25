@@ -52,7 +52,7 @@ const createOrganizationBody = z
       .string()
       .min(1)
       .max(60)
-      .regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid slug format'),
+      .regex(/^[a-z0-9][a-z0-9-]*$/, "This link isn't valid. Please check it and try again."),
     settings: z
       .object({ name: z.string().max(200).optional(), timezone: z.string().max(50).optional() })
       .optional(),
@@ -161,7 +161,7 @@ export default async function partnerOrganizationRoutes(fastify: FastifyInstance
         code: 'forbidden',
         status: 403,
         message:
-          'Partner workspaces are created after application approval. Complete your onboarding application to continue.',
+          'Your workspace is created after your application is approved. Please complete your application to continue.',
       }),
   );
 
@@ -177,7 +177,10 @@ export default async function partnerOrganizationRoutes(fastify: FastifyInstance
             'idempotency-key': idempotencyKeySchema,
             'if-match': z
               .string()
-              .regex(/^[1-9][0-9]*$/, 'If-Match must be a positive integer version'),
+              .regex(
+                /^[1-9][0-9]*$/,
+                'Something on this page is out of date. Please refresh it and try again.',
+              ),
           }),
           body: z
             .object({

@@ -94,8 +94,12 @@ describe('M3 canonical lifecycle and durable remedy facts', () => {
   });
   it('requires explicit replacement-date rescheduling to unfreeze a postponed event', async () => {
     const { service, read, append } = setup({ ...initial, status: 'postponed', isPublic: false });
-    await expect(service.publish(owner, initial.id)).rejects.toThrow('replacement date');
-    await expect(service.resumeSales(owner, initial.id)).rejects.toThrow('replacement date');
+    await expect(service.publish(owner, initial.id)).rejects.toThrow(
+      'This event is postponed. Please announce a new date first.',
+    );
+    await expect(service.resumeSales(owner, initial.id)).rejects.toThrow(
+      'This event is postponed. Please announce a new date first.',
+    );
     await expect(
       service.update(owner, {
         eventId: initial.id,
@@ -103,7 +107,9 @@ describe('M3 canonical lifecycle and durable remedy facts', () => {
         resumePostponed: true,
         changes: {},
       }),
-    ).rejects.toThrow('future replacement date');
+    ).rejects.toThrow(
+      'Only a postponed event can be moved, and the new date must be in the future.',
+    );
     await service.update(owner, {
       eventId: initial.id,
       expectedVersion: 1,
@@ -124,7 +130,9 @@ describe('M3 canonical lifecycle and durable remedy facts', () => {
     const { service, read } = setup({ ...initial, status: 'postponed' });
     await service.cancel(owner, initial.id, 'Cancelled');
     expect(read().status).toBe('cancelled');
-    await expect(service.resumeSales(owner, initial.id)).rejects.toThrow('terminal');
+    await expect(service.resumeSales(owner, initial.id)).rejects.toThrow(
+      "This event was cancelled, so it can't be changed.",
+    );
   });
 });
 

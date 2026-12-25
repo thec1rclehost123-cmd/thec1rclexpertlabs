@@ -28,7 +28,9 @@ export class SavedEventService {
       !isGuestOnboardingComplete(profile) ||
       ban?.isBanned
     )
-      throw new ForbiddenError('Verify your Guest account and complete onboarding to save events.');
+      throw new ForbiddenError(
+        'Please verify your account and complete your profile to save events.',
+      );
   }
   async state(userId: string, eventId: string) {
     await this.requireGuest(userId);

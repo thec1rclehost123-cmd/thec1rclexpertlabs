@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 
-import { ConflictError, InvalidOperationError, NotFoundError } from '../../domain/errors.js';
+import {
+  ConflictError,
+  InvalidOperationError,
+  NotFoundError,
+  InternalCheckError,
+  InternalConflictError,
+} from '../../domain/errors.js';
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
 import { createCartReservation } from '../../domain/models/cart-reservation.js';
 import { createComplimentaryAllocation } from '../../domain/models/complimentary-allocation.js';
@@ -54,7 +60,9 @@ export class ComplimentaryAllocationService {
     if (!tier || tier.eventId !== event.id) throw new NotFoundError('ticket_tier', input.tierId);
     this.assertCompTierEligible(tier);
     if (input.quota > (tier.quantity ?? 0)) {
-      throw new InvalidOperationError('Allocation quota cannot exceed the ticket tier capacity');
+      throw new InvalidOperationError(
+        "You can't give more free tickets than this ticket type has.",
+      );
     }
     const allocation = createComplimentaryAllocation({
       id: this.deps.config.ids(),
@@ -108,7 +116,7 @@ export class ComplimentaryAllocationService {
   ) {
     const admin = await this.authority.authorize(adminUserId, 'COMPLIMENTARY_ALLOCATION_MANAGE');
     if (!input.idempotencyKey.trim()) {
-      throw new InvalidOperationError('A comp claim idempotency key is required');
+      throw new InternalCheckError('A comp claim idempotency key is required');
     }
     const allocation =
       await this.deps.repositories.complimentaryAllocations.getAllocation(allocationId);
@@ -116,12 +124,14 @@ export class ComplimentaryAllocationService {
     const event = await this.deps.repositories.events.getById(allocation.eventId);
     const tier = await this.deps.repositories.catalog.getTierById(allocation.tierId);
     if (!event || !tier || tier.eventId !== event.id) {
-      throw new InvalidOperationError('Comp allocation no longer matches its event tier');
+      throw new InvalidOperationError(
+        'This ticket type has changed. Please set up the free tickets again.',
+      );
     }
     this.assertCompTierEligible(tier);
     const recipient = await this.deps.repositories.users.getById(input.recipientUserId);
     if (!recipient?.emailVerified) {
-      throw new InvalidOperationError('Complimentary tickets require a verified recipient account');
+      throw new InvalidOperationError('The person getting a free ticket needs a verified account.');
     }
 
     const digest = createHash('sha256')
@@ -134,7 +144,7 @@ export class ComplimentaryAllocationService {
     const now = this.deps.config.clock.now();
     const claimBefore = await this.deps.repositories.complimentaryAllocations.getClaim(claimId);
     if (claimBefore?.status === 'revoked') {
-      throw new ConflictError('This complimentary claim was revoked and cannot be reissued');
+      throw new ConflictError("This free ticket was cancelled and can't be given again.");
     }
     let order = await this.deps.repositories.orders.getById(orderId);
 
@@ -187,11 +197,11 @@ export class ComplimentaryAllocationService {
       const overbookedTier = await this.deps.inventory.firstOverbookedTier(storedHold);
       if (overbookedTier !== null) {
         await this.deps.repositories.cartReservations.release(storedHold.id);
-        throw new ConflictError('No ticket inventory remains for this comp claim');
+        throw new ConflictError('There are no tickets left for this free ticket.');
       }
     }
     if (order === null && storedHold.status !== 'active') {
-      throw new ConflictError('Comp inventory reservation expired; start a new claim request');
+      throw new ConflictError('This free ticket took too long to confirm. Please start again.');
     }
 
     let issued;
@@ -241,9 +251,7 @@ export class ComplimentaryAllocationService {
       order.paymentId !== null ||
       order.paymentIntentId !== null
     ) {
-      throw new InvalidOperationError(
-        'Comp order is not a zero-value order without provider payment',
-      );
+      throw new InternalCheckError('Comp order is not a zero-value order without provider payment');
     }
 
     if (storedHold.status === 'active') {
@@ -252,7 +260,7 @@ export class ComplimentaryAllocationService {
         (await this.deps.repositories.cartReservations.getById(storedHold.id)) ?? storedHold;
     }
     if (storedHold.status !== 'converted' || storedHold.convertedOrderId !== order.id) {
-      throw new ConflictError('Comp inventory reservation could not be bound to its order');
+      throw new InternalConflictError('Comp inventory reservation could not be bound to its order');
     }
 
     const existingEntitlements = await this.deps.repositories.entitlements.getByOrderId(order.id);
@@ -317,12 +325,12 @@ export class ComplimentaryAllocationService {
       order.paymentId !== null ||
       order.paymentIntentId !== null
     ) {
-      throw new InvalidOperationError('Only a zero-value complimentary order can be revoked here');
+      throw new InvalidOperationError('Only free ticket orders can be cancelled here.');
     }
     const entitlements = await this.deps.repositories.entitlements.getByOrderId(order.id);
     const entitlement = entitlements[0];
     if (entitlements.length !== 1 || !entitlement)
-      throw new InvalidOperationError('Comp order entitlement state is incomplete');
+      throw new InternalCheckError('Comp order entitlement state is incomplete');
     if (
       claim.status === 'revoked' &&
       entitlement.status === 'void' &&
@@ -337,9 +345,7 @@ export class ComplimentaryAllocationService {
         entitlement.pendingTransferId ||
         entitlement.refundLock
       ) {
-        throw new InvalidOperationError(
-          'Only an unused, unlocked complimentary ticket can be revoked',
-        );
+        throw new InvalidOperationError('Only an unused free ticket can be cancelled.');
       }
       if (entitlement.status === 'valid') {
         await this.deps.repositories.entitlements.save(
@@ -382,10 +388,14 @@ export class ComplimentaryAllocationService {
     audienceType?: string | null;
   }) {
     if (tier.status !== 'active' || tier.accessType === 'RSVP') {
-      throw new InvalidOperationError('Comps require an active non-RSVP admission tier');
+      throw new InvalidOperationError(
+        "Free tickets need an active ticket type that isn't an RSVP.",
+      );
     }
     if ((tier.coverAmountPaise ?? 0) > 0) {
-      throw new InvalidOperationError('Complimentary issuance cannot bypass event cover payment');
+      throw new InvalidOperationError(
+        "Free tickets can't be given for a ticket type that includes paid cover.",
+      );
     }
     if (
       tier.minAge != null ||
@@ -393,7 +403,7 @@ export class ComplimentaryAllocationService {
       (tier.audienceType != null && tier.audienceType !== 'GENERAL')
     ) {
       throw new InvalidOperationError(
-        'This eligibility-restricted tier requires a recipient attestation flow before comp issuance',
+        "Free tickets can't be given for this ticket type because it has special entry rules.",
       );
     }
   }

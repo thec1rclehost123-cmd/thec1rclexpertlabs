@@ -10,6 +10,11 @@ import { z } from 'zod';
 
 import type { LeaderboardStat } from '@c1rcle/core/domain';
 
+import {
+  NO_PERMISSION_MESSAGE,
+  SERVER_ERROR_MESSAGE,
+  userMessageOf,
+} from '../../../lib/user-messages.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
 
@@ -148,7 +153,7 @@ function mapDomainError(
     reply.status(403).send(
       buildV2ErrorResponse({
         status: 403,
-        message: known.message ?? 'Forbidden',
+        message: userMessageOf(request, error, NO_PERMISSION_MESSAGE),
         code: 'forbidden',
         requestId: request.id,
       }),
@@ -159,7 +164,7 @@ function mapDomainError(
   reply.status(500).send(
     buildV2ErrorResponse({
       status: 500,
-      message: 'Internal server error',
+      message: SERVER_ERROR_MESSAGE,
       code: 'server',
       requestId: request.id,
     }),

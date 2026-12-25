@@ -29,7 +29,9 @@ export class LoggingSmsSender implements SmsSender {
   async sendOtpSms(phoneNumber: string, code: string): Promise<void> {
     if (this.nodeEnv === 'production') {
       this.logger.warn('sms_otp_undeliverable', { reason: 'no_sms_provider' });
-      throw new ServiceUnavailableError('Phone verification is not available yet.');
+      throw new ServiceUnavailableError(
+        "Phone verification isn't available right now. Please try again later.",
+      );
     }
     this.logger.info('dev_sms_otp', {
       delivery: 'logged',

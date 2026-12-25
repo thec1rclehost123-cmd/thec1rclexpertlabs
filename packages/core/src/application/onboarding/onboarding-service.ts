@@ -4,6 +4,7 @@ import {
   InvalidOperationError,
   NotFoundError,
   OnboardingRequestNotFoundError,
+  InternalCheckError,
 } from '../../domain/errors.js';
 import { domainEvent } from '../../domain/events.js';
 import {
@@ -132,27 +133,31 @@ export class OnboardingService {
   async start(userId: EntityId, command: StartApplicationCommand): Promise<OnboardingRequest> {
     const account = await this.deps.repositories.users.getById(userId);
     if (!account?.emailVerified) {
-      throw new InvalidOperationError('Verify your email before starting partner onboarding');
+      throw new InvalidOperationError(
+        'Please verify your email before you start your application.',
+      );
     }
     // A guest account's email stays a guest email: partners register separately.
     if (account.role === 'guest') {
       throw new InvalidOperationError(
-        'This email belongs to a guest account. Use a different email to register as a partner',
+        'This email is already used by a guest account. Please use a different email to register as a partner.',
       );
     }
     const contactProfile = await this.deps.repositories.guestProfiles.getByUserId(userId);
     if (!contactProfile?.phoneVerifiedAt || !contactProfile.phoneNumber) {
-      throw new InvalidOperationError('Verify your phone before starting partner onboarding');
+      throw new InvalidOperationError(
+        'Please verify your phone before you start your application.',
+      );
     }
     if (
       !command.profile.phone ||
       normalizePhone(contactProfile.phoneNumber) !== normalizePhone(command.profile.phone)
     ) {
-      throw new InvalidOperationError('Use the phone number verified for this account');
+      throw new InvalidOperationError('Please use the phone number you verified for this account.');
     }
     const open = await this.repo.findOpenForUser(userId);
     if (open) {
-      throw new InvalidOperationError('You already have an onboarding application in progress');
+      throw new InvalidOperationError('You already have an application in progress.');
     }
     const request = createOnboardingRequest({
       id: this.deps.config.ids(),
@@ -197,12 +202,15 @@ export class OnboardingService {
   ): Promise<OnboardingRequest> {
     const artifact = this.getCurrentPromoterAgreement();
     if (!artifact) {
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         'No approved Promoter agreement is available; campaign activation remains blocked',
+        "The Promoter agreement isn't ready yet, so campaigns can't be started. Please try again later.",
       );
     }
     if (artifact.version !== version) {
-      throw new InvalidOperationError('The Promoter agreement version is no longer current');
+      throw new InvalidOperationError(
+        'The Promoter agreement has been updated. Please refresh the page and accept the new one.',
+      );
     }
     const request = await this.requireOwn(userId, requestId);
     const updated = recordPromoterAgreementAcceptance(
@@ -254,7 +262,7 @@ export class OnboardingService {
 
     if (request.status !== 'draft' && request.status !== 'changes_requested') {
       throw new InvalidOperationError(
-        'Documents can only be uploaded while editing an application',
+        "You can only add documents while you're editing your application.",
       );
     }
 
@@ -264,7 +272,7 @@ export class OnboardingService {
     // a real KYC label". Business applicants need the registration/signatory set.
     const key = kycObjectKey(request, command.label);
     if (!ALLOWED_UPLOAD_CONTENT_TYPES.includes(command.contentType)) {
-      throw new InvalidOperationError('Document must be a JPEG, PNG, or WebP image');
+      throw new InvalidOperationError('Please upload a JPEG, PNG or WebP image.');
     }
 
     const expiresAt = this.deps.config.clock.now().getTime() + UPLOAD_URL_TTL_MS;
@@ -339,13 +347,13 @@ export class OnboardingService {
     command: VerifyDocumentCommand,
   ): Promise<VerificationResult> {
     if (command.documentType === 'phone') {
-      throw new InvalidOperationError('Use the phone verification flow for phone numbers');
+      throw new InvalidOperationError('Please verify the phone number with a code instead.');
     }
     const now = this.deps.config.clock.now();
     const since = now.getTime() - VERIFICATION_WINDOW_MS;
     const attempts = await this.deps.repositories.verificationAttempts.countSince(userId, since);
     if (attempts >= VERIFICATION_ATTEMPT_LIMIT) {
-      throw new ForbiddenError('Too many verification attempts — try again tomorrow');
+      throw new ForbiddenError("You've tried too many times today. Please try again tomorrow.");
     }
 
     let result: VerificationResult;
@@ -375,7 +383,7 @@ export class OnboardingService {
     const since = now.getTime() - VERIFICATION_WINDOW_MS;
     const attempts = await this.deps.repositories.verificationAttempts.countSince(userId, since);
     if (attempts >= VERIFICATION_ATTEMPT_LIMIT) {
-      throw new ForbiddenError('Too many verification attempts — try again tomorrow');
+      throw new ForbiddenError("You've tried too many times today. Please try again tomorrow.");
     }
 
     try {
@@ -534,14 +542,16 @@ export class OnboardingService {
     const admin = await this.authority.authorize(adminUserId, 'ONBOARDING_APPROVE');
     const request = await this.requireRequest(command.requestId);
     if (request.status !== 'submitted' && request.status !== 'approved') {
-      throw new InvalidOperationError(`Only a submitted application can be approved`);
+      throw new InvalidOperationError(
+        'Only an application that has been submitted can be approved.',
+      );
     }
     // Enforce the KYC gate BEFORE provisioning: `approveOnboardingRequest`
     // re-checks it, but by then the organization would already be saved, and a
     // refused approval must not leave an orphan organization behind.
     if (!allRequiredDocumentsVerified(request)) {
       throw new InvalidOperationError(
-        'All required documents must be verified on the KYC desk before this application can be approved',
+        'All required documents must be checked before this application can be approved.',
       );
     }
 
@@ -750,7 +760,9 @@ function normalizePhone(phone: string): string {
 
 function kycObjectKey(request: OnboardingRequest, label: string): string {
   if (!ALL_DOCUMENT_LABELS.includes(label)) {
-    throw new InvalidOperationError('Unknown KYC document label');
+    throw new InvalidOperationError(
+      "We don't recognise this type of document. Please refresh the page and try again.",
+    );
   }
   return `kyc/${request.userId}/${request.id}/${label}`;
 }
@@ -758,7 +770,10 @@ function kycObjectKey(request: OnboardingRequest, label: string): string {
 function assertKycObjectPath(request: OnboardingRequest, label: string, storagePath: string): void {
   // Exact equality: do not normalize or decode caller-supplied object keys.
   if (storagePath !== kycObjectKey(request, label)) {
-    throw new InvalidOperationError('Document path does not belong to this application and label');
+    throw new InternalCheckError(
+      'Document path does not belong to this application and label',
+      "This file doesn't belong to this application. Please upload it again.",
+    );
   }
 }
 

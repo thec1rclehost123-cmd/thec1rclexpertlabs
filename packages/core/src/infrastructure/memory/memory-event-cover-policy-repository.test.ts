@@ -82,7 +82,7 @@ describe('MemoryEventCoverPolicyRepository', () => {
       now,
     });
     await expect(repository.acceptProposal(acceptance)).rejects.toThrow(
-      'does not match the exact proposal version',
+      'The cover policy was updated. Please refresh the page and review it again.',
     );
   });
 });

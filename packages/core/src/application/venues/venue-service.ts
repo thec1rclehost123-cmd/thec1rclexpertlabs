@@ -6,6 +6,7 @@ import {
   VersionConflictError,
   InvalidOperationError,
   PromoterAssignmentNotFoundError,
+  InternalCheckError,
 } from '../../domain/errors.js';
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
 import {
@@ -300,7 +301,7 @@ export class VenueCalendarService {
       const partnership = await this.deps.repositories.partnerships.findByPair(hostId, venue.id);
       if (partnership?.status !== 'active') {
         throw new InvalidOperationError(
-          'Availability can only be shared with an active Host partner',
+          'You can only share time slots with a Host who is your active partner.',
         );
       }
     }
@@ -333,7 +334,7 @@ export class VenueCalendarService {
           ),
       )
     ) {
-      throw new InvalidOperationError('Availability overlaps a scheduled event');
+      throw new InvalidOperationError('This time overlaps an event that is already planned.');
     }
     const saved = await this.deps.repositories.venueSlots.createOpenSlotIfFree(slot);
     await emit(this.deps, actor, saved.id, 'venue.availability.published', {
@@ -513,20 +514,20 @@ export class VenueSlotRequestService {
   async create(actor: ActorContext, command: CreateSlotRequestCommand): Promise<SlotRequest> {
     requireOrgAccess(actor, actor.organizationId);
     if (!actor.capabilities.includes('host')) {
-      throw new InvalidOperationError('Only an authorized Host organization can request a slot');
+      throw new InvalidOperationError('Only a Host can ask for a time slot.');
     }
     let eventDraft = command.eventDraft;
     if (eventDraft) {
       const repeated = repeatedDraftTierName(eventDraft);
       if (repeated !== null) {
         throw new InvalidOperationError(
-          `This request has more than one ticket tier named '${repeated}'.`,
+          `This request has more than one ticket type named '${repeated}'. Please use different names.`,
         );
       }
       const catalog = new EventCatalogService(this.deps);
       const proposedPromoters = eventDraft.promoters;
       if (!Array.isArray(proposedPromoters)) {
-        throw new InvalidOperationError('The proposed Promoter selection is invalid');
+        throw new InvalidOperationError('Please check the Promoters you selected.');
       }
       const proposedTiers = eventDraft.tiers.map(({ localId, command: tier }) => {
         const accessType = tier.accessType === 'RSVP' ? 'RSVP' : 'ENTRY';
@@ -551,7 +552,7 @@ export class VenueSlotRequestService {
             ? candidate.promoterId
             : null;
         if (typeof promoterId !== 'string') {
-          throw new InvalidOperationError('The proposed Promoter selection is invalid');
+          throw new InvalidOperationError('Please check the Promoters you selected.');
         }
         const assignment = candidate;
         const term = {
@@ -581,7 +582,7 @@ export class VenueSlotRequestService {
         } catch (error) {
           if (!(error instanceof PromoterAssignmentNotFoundError)) throw error;
           throw new InvalidOperationError(
-            'A selected Promoter is no longer eligible for this Host. Update the Promoter selection before submitting the Venue request.',
+            "One of the Promoters you selected can't be used any more. Please change your Promoters and send the request again.",
           );
         }
         validatedPromoters.push({ ...assignment, eligibleTierIds });
@@ -595,11 +596,11 @@ export class VenueSlotRequestService {
       command.venueId,
     );
     if (partnership?.status !== 'active') {
-      throw new InvalidOperationError('An active Host/Venue partnership is required');
+      throw new InvalidOperationError('You need an active partnership with this Venue first.');
     }
     const slot = await this.deps.repositories.venueSlots.getSlotById(command.slotId);
     if (!slot || slot.venueId !== command.venueId) {
-      throw new InvalidOperationError('The requested Venue slot is unavailable');
+      throw new InvalidOperationError("This time slot isn't available. Please choose another one.");
     }
     const events = await this.deps.repositories.events.listByOrganization(actor.organizationId, {
       cursor: null,
@@ -613,15 +614,15 @@ export class VenueSlotRequestService {
       }
       if (linkedEvent.status === 'cancelled' || linkedEvent.status === 'archived') {
         throw new InvalidOperationError(
-          'A cancelled or archived event cannot request a new Venue slot',
+          "This event was cancelled or archived, so you can't ask for a new time slot.",
         );
       }
     }
     if (slot.status !== 'open') {
-      throw new InvalidOperationError('Choose a Venue-published open availability window');
+      throw new InvalidOperationError("Please choose one of the Venue's open time slots.");
     }
     if (slot.visibleToHostIds && !slot.visibleToHostIds.includes(actor.organizationId)) {
-      throw new InvalidOperationError('This Venue slot is not available to this Host');
+      throw new InvalidOperationError("This Venue time slot isn't available to you.");
     }
     let requestedStartAt = slot.startTime;
     let requestedEndAt = slot.endTime;
@@ -638,7 +639,7 @@ export class VenueSlotRequestService {
         Date.parse(endAt) <= Date.parse(startAt)
       ) {
         throw new InvalidOperationError(
-          'The requested event time must fit inside the Venue-published availability window',
+          "Your event's time must fit inside the Venue's open time slot.",
         );
       }
       requestedStartAt = startAt;
@@ -658,7 +659,7 @@ export class VenueSlotRequestService {
           ),
       )
     ) {
-      throw new InvalidOperationError('This Host already has an event during the requested time');
+      throw new InvalidOperationError('You already have an event at this time.');
     }
     const venueEvents = await this.deps.repositories.events.listByVenue(command.venueId, {
       cursor: null,
@@ -678,7 +679,7 @@ export class VenueSlotRequestService {
           ),
       )
     ) {
-      throw new InvalidOperationError('This Venue time conflicts with a scheduled event');
+      throw new InvalidOperationError('The Venue already has an event at this time.');
     }
     const existingRequests = await this.repo.listByHost(actor.organizationId, {
       cursor: null,
@@ -699,7 +700,7 @@ export class VenueSlotRequestService {
           slot.endTime,
         )
       ) {
-        throw new InvalidOperationError('This Host already has a request during the selected time');
+        throw new InvalidOperationError('You already have a slot request for this time.');
       }
     }
     const request = createSlotRequest({
@@ -821,10 +822,10 @@ export class VenueSlotRequestService {
   async accept(actor: ActorContext, slotRequestId: EntityId): Promise<SlotRequest> {
     const request = await this.assertOwnedRequest(actor, slotRequestId);
     if (request.status === 'accepted' && !request.eventDraft) {
-      throw new InvalidOperationError('Slot request already accepted');
+      throw new InvalidOperationError('This slot request has already been accepted.');
     }
     if (request.status !== 'pending' && request.status !== 'accepted') {
-      throw new InvalidOperationError('Only a pending slot request can be accepted');
+      throw new InvalidOperationError('This slot request has already been answered.');
     }
     const newlyAccepted = request.status === 'pending';
     // Requests sent before tier names had to be unique can still repeat one.
@@ -833,7 +834,7 @@ export class VenueSlotRequestService {
       newlyAccepted && request.eventDraft ? repeatedDraftTierName(request.eventDraft) : null;
     if (repeated !== null) {
       throw new ConflictError(
-        `This request has more than one ticket tier named '${repeated}'. Ask the Host to send a new request with different names.`,
+        `This request has more than one ticket type named '${repeated}'. Please ask the Host to send a new request with different names.`,
       );
     }
     if (request.eventDraft) await this.validateDraftPromoters(actor, request);
@@ -846,11 +847,13 @@ export class VenueSlotRequestService {
         ? await this.deps.repositories.venueSlots.getSlotById(updated.slotId)
         : null;
       if (!commit || !slot) {
-        throw new InvalidOperationError('Atomic Venue event acceptance is unavailable');
+        throw new InternalCheckError('Atomic Venue event acceptance is unavailable');
       }
       const draft = updated.eventDraft;
       if (draft.event.venueId !== updated.venueId) {
-        throw new InvalidOperationError('The event proposal does not match this Venue request');
+        throw new InvalidOperationError(
+          "This event doesn't match the slot request. Please refresh the page and try again.",
+        );
       }
       const hostActor: ActorContext = {
         ...actor,
@@ -1020,7 +1023,7 @@ export class VenueSlotRequestService {
     for (const candidate of draft.promoters) {
       const promoterId = candidate.promoterId;
       if (typeof promoterId !== 'string') {
-        throw new InvalidOperationError('The proposed Promoter assignment is invalid');
+        throw new InvalidOperationError('Please check the Promoters on this request.');
       }
       const term = {
         version: 1 as const,
@@ -1048,7 +1051,7 @@ export class VenueSlotRequestService {
       } catch (error) {
         if (!(error instanceof PromoterAssignmentNotFoundError)) throw error;
         throw new InvalidOperationError(
-          'A selected Promoter is no longer eligible for this Host. The request remains pending if not yet approved; ask the Host to update the Promoter selection before trying again.',
+          "One of the Host's Promoters can't be used any more. Please ask the Host to change their Promoters, then try again.",
         );
       }
     }
@@ -1058,7 +1061,9 @@ export class VenueSlotRequestService {
     const draft = request.eventDraft;
     if (!draft || !request.eventId || request.status !== 'accepted') return;
     if (draft.event.venueId !== request.venueId) {
-      throw new InvalidOperationError('The event proposal does not match this Venue request');
+      throw new InvalidOperationError(
+        "This event doesn't match the slot request. Please refresh the page and try again.",
+      );
     }
     // This narrowly scoped delegated actor is created only after the Venue
     // owner check above; the domain still applies Host ownership and slot
@@ -1078,7 +1083,7 @@ export class VenueSlotRequestService {
     for (const tier of draft.tiers) {
       const tierWithRequestedId = await this.deps.repositories.catalog.getTierById(tier.localId);
       if (tierWithRequestedId && tierWithRequestedId.eventId !== event.id) {
-        throw new InvalidOperationError('The proposed ticket tier identifier is already in use');
+        throw new InternalCheckError('The proposed ticket tier identifier is already in use');
       }
       const prior = (await catalog.listTiers(hostActor, event.id)).find(
         (candidate) => candidate.id === tier.localId,
@@ -1089,7 +1094,10 @@ export class VenueSlotRequestService {
           prior.quantity !== tier.command.quantity ||
           prior.priceInPaise !== tier.command.priceInPaise
         )
-          throw new InvalidOperationError('The saved event ticket proposal no longer matches');
+          throw new InternalCheckError(
+            'The saved event ticket proposal no longer matches',
+            'The tickets in this request have changed. Please refresh the page and try again.',
+          );
       } else {
         await catalog.createTier(hostActor, {
           ...(tier.command as unknown as CreateTierCommand),
@@ -1161,15 +1169,15 @@ export class VenueSlotRequestService {
     reason: string,
   ): Promise<SlotRequest> {
     const request = await this.assertOwnedRequest(actor, slotRequestId);
-    if (!reason.trim()) throw new InvalidOperationError('A cancellation reason is required');
+    if (!reason.trim()) throw new InvalidOperationError('Please enter a reason for cancelling.');
     if (request.status !== 'accepted' && request.status !== 'cancelled') {
-      throw new InvalidOperationError('Only an accepted booking can be cancelled by the Venue');
+      throw new InvalidOperationError("Only a booking you've accepted can be cancelled.");
     }
     if (request.status === 'cancelled') return request;
     if (request.status === 'accepted' && request.eventId) {
       const event = await this.deps.repositories.events.getById(request.eventId);
       if (!event || event.venueId !== request.venueId || event.organizationId !== request.hostId) {
-        throw new InvalidOperationError('The linked event is unavailable');
+        throw new InvalidOperationError("We couldn't find the event for this booking.");
       }
       if (!['cancelled', 'ended', 'archived'].includes(event.status)) {
         const now = this.deps.config.clock.now();
@@ -1275,7 +1283,7 @@ export class VenueSlotRequestService {
       // Accepted requests still require a verifiable, non-public linked event.
       if ((!event && request.status !== 'pending') || (event && isPublicStatus(event.status))) {
         throw new InvalidOperationError(
-          'Cannot cancel a Venue booking with a live or unverifiable linked event',
+          "You can't cancel this booking because its event is live. Please contact support.",
         );
       }
     }

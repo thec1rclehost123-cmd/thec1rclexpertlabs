@@ -1,4 +1,4 @@
-import { InvalidOperationError } from '../../domain/errors.js';
+import { InvalidOperationError, InternalCheckError } from '../../domain/errors.js';
 import { committedTierQuantity } from '../../domain/models/tier-inventory.js';
 
 import type { EntityId } from '../../domain/identity.js';
@@ -59,7 +59,10 @@ export class InventoryService {
     now = new Date(),
   ): Promise<{ soldQuantity: number; heldQuantity: number; availableQuantity: number }> {
     const tier = await this.deps.eventCatalog.getTierById(tierId);
-    if (!tier || tier.eventId !== eventId) throw new InvalidOperationError('Ticket tier not found');
+    if (!tier || tier.eventId !== eventId)
+      throw new InvalidOperationError(
+        "We couldn't find this ticket type. Please refresh and choose again.",
+      );
     const [soldQuantity, heldQuantity] = await Promise.all([
       this.getSoldCount(eventId, tierId, now),
       this.getActiveHoldsCount(eventId, tierId, now),
@@ -73,7 +76,11 @@ export class InventoryService {
 
   async getAvailableQuantity(eventId: string, tierId: EntityId, now = new Date()): Promise<number> {
     const tier = await this.deps.eventCatalog.getTierById(tierId);
-    if (!tier) throw new InvalidOperationError(`Tier ${tierId} not found`);
+    if (!tier)
+      throw new InternalCheckError(
+        `Tier ${tierId} not found`,
+        "We couldn't find this ticket type. Please refresh and choose again.",
+      );
 
     const totalQuantity = tier.quantity ?? 0;
     if (totalQuantity <= 0) return 0;
@@ -94,7 +101,10 @@ export class InventoryService {
   ): Promise<number> {
     const tier = await this.deps.eventCatalog.getTierById(tierId);
     const phase = tier?.pricingPhases?.find((candidate) => candidate.id === phaseId);
-    if (!phase) throw new InvalidOperationError('Pricing phase is unavailable');
+    if (!phase)
+      throw new InvalidOperationError(
+        'This ticket price is no longer available. Please refresh and choose again.',
+      );
     if (phase.quantity === null) return Number.MAX_SAFE_INTEGER;
     const [orders, holds] = await Promise.all([
       this.deps.order.listSeatClaims(eventId),
@@ -105,7 +115,11 @@ export class InventoryService {
 
   async getAvailableTicketAddonQuantity(addonId: EntityId): Promise<number> {
     const addon = await this.deps.eventCatalog.getTicketAddonById(addonId);
-    if (!addon) throw new InvalidOperationError(`Ticket add-on ${addonId} not found`);
+    if (!addon)
+      throw new InternalCheckError(
+        `Ticket add-on ${addonId} not found`,
+        "We couldn't find this add-on. Please refresh and choose again.",
+      );
     let sold = 0;
     for (const order of await this.deps.order.listSeatClaims(addon.eventId)) {
       if (
@@ -180,7 +194,11 @@ export class InventoryService {
     const soldByTier = await this.getSoldByTier(hold.eventId, now);
     for (const line of hold.lines) {
       const tier = await this.deps.eventCatalog.getTierById(line.tierId);
-      if (!tier) throw new InvalidOperationError(`Tier ${line.tierId} not found`);
+      if (!tier)
+        throw new InternalCheckError(
+          `Tier ${line.tierId} not found`,
+          "We couldn't find this ticket type. Please refresh and choose again.",
+        );
       const capacity = tier.quantity ?? 0;
       const sold = soldByTier.get(line.tierId) ?? 0;
       let reserved = 0;
@@ -225,7 +243,10 @@ export class InventoryService {
     for (const [addonId] of requested) {
       const addon = await this.deps.eventCatalog.getTicketAddonById(addonId);
       if (!addon || addon.eventId !== hold.eventId) {
-        throw new InvalidOperationError(`Ticket add-on ${addonId} is no longer available`);
+        throw new InternalCheckError(
+          `Ticket add-on ${addonId} is no longer available`,
+          'This add-on is no longer available. Please remove it and try again.',
+        );
       }
       let sold = 0;
       for (const order of orders) {
@@ -247,7 +268,7 @@ export class InventoryService {
     const available = await this.getAvailableQuantity(eventId, tierId);
     if (available < quantity) {
       throw new InvalidOperationError(
-        `Insufficient inventory: ${quantity} requested, ${available} available`,
+        `Only ${available} left, but you chose ${quantity}. Please choose fewer.`,
       );
     }
   }

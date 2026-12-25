@@ -74,7 +74,7 @@ export function isTerminalEventStatus(status: EventStatus): boolean {
  */
 function assertEventMutable(event: Event): void {
   if (isTerminalEventStatus(event.status)) {
-    throw new InvalidOperationError(`A ${event.status} event is terminal and cannot be modified`);
+    throw new InvalidOperationError(`This event is ${event.status}, so it can't be changed.`);
   }
 }
 
@@ -98,7 +98,7 @@ export function assertEventRefundPolicy(policy: EventRefundPolicy | undefined): 
     !['no_refunds', 'until_cutoff', 'organizer_reviewed'].includes(policy.kind) ||
     (policy.kind === 'until_cutoff' && !Number.isFinite(Date.parse(policy.cutoffAt ?? '')))
   )
-    throw new InvalidOperationError('A refund-request cutoff must have a valid date');
+    throw new InvalidOperationError('Please choose a valid last date for refund requests.');
 }
 
 export interface EventCompensation {
@@ -169,7 +169,7 @@ function assertMediaVisibility(
     (media.gallery.length || media.spotlights.some((item) => item.imageUrl))
   ) {
     throw new InvalidOperationError(
-      'Gallery and spotlight images are currently available for public or unlisted events only',
+      'Gallery and spotlight images can only be added to public or unlisted events.',
     );
   }
 }
@@ -317,19 +317,21 @@ export function createEvent(input: CreateEventInput): Event {
   assertEventRefundPolicy(input.refundPolicy);
   const now = input.now ?? new Date();
   if (input.entryRules?.reentryAllowed === true)
-    throw new InvalidOperationError('Automatic re-entry is unavailable in V1');
+    throw new InvalidOperationError("Automatic re-entry isn't available yet.");
   assertMediaVisibility(input.media, input.visibilityMode);
   if ((input.venueId === null) === (input.externalLocation === undefined)) {
-    throw new InvalidOperationError('Choose either a C1RCLE Venue or an external event location');
+    throw new InvalidOperationError(
+      'Please choose either a C1RCLE Venue or another location, not both.',
+    );
   }
   if (input.externalLocation) {
     const location = input.externalLocation;
     if (!location.name.trim() || !location.address.trim() || !location.contact.managerName.trim())
-      throw new InvalidOperationError('External venue name, address and manager are required');
+      throw new InvalidOperationError("Please enter the venue's name, address and manager.");
     if (!/^\+?[\d\s()-]{10,18}$/.test(location.contact.phone.trim()))
-      throw new InvalidOperationError('Enter a valid external venue manager phone number');
+      throw new InvalidOperationError('Please enter a valid phone number for the venue manager.');
     if (location.contact.email && !hasValidExternalContactEmail(location.contact.email))
-      throw new InvalidOperationError('Enter a valid external venue manager email');
+      throw new InvalidOperationError('Please enter a valid email address for the venue manager.');
   }
   return {
     id: input.id,
@@ -391,7 +393,7 @@ export function updateEvent(event: Event, changes: EventChanges, now?: Date): Ev
   assertEventMutable(event);
   assertEventRefundPolicy(changes.refundPolicy);
   if (changes.entryRules?.reentryAllowed === true)
-    throw new InvalidOperationError('Automatic re-entry is unavailable in V1');
+    throw new InvalidOperationError("Automatic re-entry isn't available yet.");
   const stamped = bumpVersion(event, now ?? new Date());
   const updated = { ...stamped, ...changes };
   assertMediaVisibility(updated.media, updated.visibilityMode);
@@ -422,7 +424,7 @@ export function transitionEventStatus(from: EventStatus, to: EventStatus): Event
 export function transitionEvent(event: Event, to: EventStatus, now?: Date): Event {
   if (event.status === to) return event;
   if (event.status === 'cancelled') {
-    throw new InvalidOperationError('A cancelled event is terminal');
+    throw new InvalidOperationError("This event was cancelled, so it can't be changed.");
   }
   // Validate BEFORE mutating; StateTransitionError bubbles as a domain error.
   const next = transitionStatus(event.status, to, EVENT_TRANSITIONS);
@@ -451,9 +453,9 @@ export function decideExternalLocationReview(
   decision: { approved: boolean; reviewerId: EntityId; reason?: string | null; now?: Date },
 ): Event {
   const location = event.externalLocation;
-  if (!location) throw new InvalidOperationError('Event has no external location to review');
+  if (!location) throw new InvalidOperationError('This event has no outside location to review.');
   if (location.review.status !== 'pending')
-    throw new InvalidOperationError('Only a pending external location can be reviewed');
+    throw new InvalidOperationError('This location has already been reviewed.');
   const at = decision.now ?? new Date();
   const reason = decision.reason?.trim();
   return {
@@ -483,7 +485,7 @@ export function resubmitExternalLocation(
 ): Event {
   const location = event.externalLocation;
   if (!location || location.review.status !== 'rejected')
-    throw new InvalidOperationError('Only a rejected external location can be resubmitted');
+    throw new InvalidOperationError('Only a rejected location can be sent for review again.');
   const at = now ?? new Date();
   return {
     ...bumpVersion(event, at),
@@ -508,7 +510,8 @@ export function postponeEvent(
   organizationId: EntityId,
   now: Date,
 ): Event {
-  if (!reason.trim()) throw new InvalidOperationError('A postponement reason is required');
+  if (!reason.trim())
+    throw new InvalidOperationError('Please enter a reason for postponing the event.');
   if (
     event.status === 'postponed' &&
     !(initiatedBy === 'venue' && event.postponement?.initiatedBy !== 'venue')
@@ -537,7 +540,9 @@ const PAUSABLE_STATUSES: readonly EventStatus[] = ['published', 'sales_paused'];
  */
 export function adminPauseEvent(event: Event, now?: Date): Event {
   if (!PAUSABLE_STATUSES.includes(event.status)) {
-    throw new InvalidOperationError('Cannot pause a completed, past, or cancelled event');
+    throw new InvalidOperationError(
+      "This event has ended or was cancelled, so it can't be paused.",
+    );
   }
   if (event.status === 'sales_paused') {
     if (event.adminOverride) return event;
@@ -549,7 +554,9 @@ export function adminPauseEvent(event: Event, now?: Date): Event {
 /** Admin resume (`EVENT_RESUME`, TIER1). Reverses `adminPauseEvent`. */
 export function adminResumeEvent(event: Event, now?: Date): Event {
   if (!PAUSABLE_STATUSES.includes(event.status)) {
-    throw new InvalidOperationError('Cannot resume a completed, past, or cancelled event');
+    throw new InvalidOperationError(
+      "This event has ended or was cancelled, so it can't be resumed.",
+    );
   }
   return transitionEvent(event, 'published', now);
 }
@@ -575,9 +582,7 @@ const FORCE_COMPLETABLE_STATUSES: readonly EventStatus[] = ['published', 'sales_
 export function adminForceCompleteEvent(event: Event, now?: Date): Event {
   if (event.status === 'ended') return event;
   if (!FORCE_COMPLETABLE_STATUSES.includes(event.status)) {
-    throw new InvalidOperationError(
-      'Cannot force-complete a draft, review, scheduled, completed, archived, or cancelled event',
-    );
+    throw new InvalidOperationError('Only a live event can be marked as completed.');
   }
   const stamped = bumpVersion(event, now ?? new Date());
   return { ...stamped, status: 'ended', isPublic: false, adminOverride: true };

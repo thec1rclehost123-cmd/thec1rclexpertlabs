@@ -1,4 +1,4 @@
-import { ConflictError, InvalidOperationError } from '../errors.js';
+import { ConflictError, InvalidOperationError, InternalCheckError } from '../errors.js';
 import { newVersionedEntity, bumpVersion } from '../identity.js';
 
 import type { EntityId, VersionedEntity } from '../identity.js';
@@ -54,7 +54,9 @@ export function activeTicketPricingPhase(
     );
   });
   if (active.length > 1) {
-    throw new InvalidOperationError('Overlapping ticket price phases are unavailable');
+    throw new InvalidOperationError(
+      "Two price periods overlap. Please change the dates so they don't.",
+    );
   }
   return active[0] ?? null;
 }
@@ -74,11 +76,14 @@ function resolvePricingPhase(input: CreateTicketPricingPhaseInput, now: Date): T
   if ('startsAt' in input) return input;
   const dateParts = (value: string) => {
     const match = /^(\d{2})-(\d{2})$/.exec(value);
-    if (!match) throw new InvalidOperationError('Phase dates must use DD-MM');
+    if (!match)
+      throw new InvalidOperationError(
+        'Please write the price period dates as day-month, for example 25-12.',
+      );
     const day = Number(match[1]);
     const month = Number(match[2]);
     if (month < 1 || month > 12 || day < 1 || day > 31)
-      throw new InvalidOperationError('Invalid phase date');
+      throw new InvalidOperationError('Please choose a valid date for the price period.');
     return { day, month };
   };
   const startDate = dateParts(input.startDate);
@@ -125,7 +130,8 @@ function resolvePricingPhase(input: CreateTicketPricingPhaseInput, now: Date): T
       break;
     }
   }
-  if (!startsAt) throw new InvalidOperationError('Could not resolve phase start date');
+  if (!startsAt)
+    throw new InvalidOperationError('Please choose a valid start date for the price period.');
   let endYear = startYear;
   const startTuple = startDate.month * 100 + startDate.day;
   const endTuple = endDate.month * 100 + endDate.day;
@@ -138,7 +144,8 @@ function resolvePricingPhase(input: CreateTicketPricingPhaseInput, now: Date): T
       break;
     }
   }
-  if (!resolvedEndDate) throw new InvalidOperationError('Could not resolve phase end date');
+  if (!resolvedEndDate)
+    throw new InvalidOperationError('Please choose a valid end date for the price period.');
   const endExclusiveDate = new Date(Date.UTC(endYear, endDate.month - 1, endDate.day + 1));
   endYear = endExclusiveDate.getUTCFullYear();
   const endExclusive = {
@@ -147,7 +154,7 @@ function resolvePricingPhase(input: CreateTicketPricingPhaseInput, now: Date): T
   };
   const endsAt = isoAt(endExclusive, { hour: 0, minute: 0 }, endYear);
   if (Date.parse(startsAt) >= Date.parse(endsAt))
-    throw new InvalidOperationError('Pricing phase must start before it ends');
+    throw new InvalidOperationError('The price period must end after it starts.');
   return {
     id: input.id,
     name: input.name,
@@ -256,8 +263,8 @@ export function assertTierNameAvailable(
   );
   if (taken) {
     throw new ConflictError(
-      `A ticket tier named '${taken.name.trim()}' already exists for this event.`,
-      { name: ['Ticket tier name must be unique.'] },
+      `This event already has a ticket type named '${taken.name.trim()}'. Please use a different name.`,
+      { name: ['Each ticket type needs a different name.'] },
     );
   }
 }
@@ -282,7 +289,9 @@ export function createTicketTier(input: CreateTicketTierInput): TicketTier {
     input.maxPerOrder !== null &&
     (!Number.isInteger(input.maxPerOrder) || input.maxPerOrder < 1 || input.maxPerOrder > 10)
   ) {
-    throw new InvalidOperationError('Ticket maximum per order must be between 1 and 10');
+    throw new InvalidOperationError(
+      'The most tickets allowed in one order must be between 1 and 10.',
+    );
   }
   if (accessType === 'RSVP' && input.maxPerOrder != null && input.maxPerOrder !== 1) {
     throw new InvalidOperationError('Free RSVP tickets are limited to one per order');
@@ -295,41 +304,41 @@ export function createTicketTier(input: CreateTicketTierInput): TicketTier {
       input.doorPriceInPaise !== undefined)
   )
     throw new InvalidOperationError(
-      'RSVP tickets cannot include price, phases, door price, or commission',
+      'RSVP tickets are free, so please remove the price, price periods, door price and commission.',
     );
   if (accessType !== 'RSVP' && priceInPaise <= 0)
-    throw new InvalidOperationError('Paid tickets require a positive price');
+    throw new InvalidOperationError('Please enter a price of more than ₹0 for paid tickets.');
   if (!Number.isSafeInteger(input.quantity) || input.quantity < 0)
-    throw new InvalidOperationError('Ticket tier quantity cannot be negative');
-  if (priceInPaise < 0) throw new InvalidOperationError('Ticket tier price cannot be negative');
+    throw new InvalidOperationError("The number of tickets can't be less than 0.");
+  if (priceInPaise < 0) throw new InvalidOperationError("The ticket price can't be less than ₹0.");
   if (
     input.coverAmountPaise !== undefined &&
     (!Number.isSafeInteger(input.coverAmountPaise) || input.coverAmountPaise < 0)
   ) {
-    throw new InvalidOperationError('Ticket cover must be a nonnegative whole paise amount');
+    throw new InvalidOperationError('Please enter a valid cover amount, ₹0 or more.');
   }
   if (accessType === 'RSVP' && (input.coverAmountPaise ?? 0) > 0) {
-    throw new InvalidOperationError('Free RSVPs cannot include paid event cover');
+    throw new InvalidOperationError("Free RSVP tickets can't include paid cover.");
   }
   const guestCount = input.guestCount ?? (input.audienceType === 'COUPLE' ? 2 : 1);
   if (!Number.isInteger(guestCount) || guestCount < 1)
     throw new InvalidOperationError('Guest count must be at least 1');
   const admissionMode = input.admissionMode ?? 'bundle';
   if (input.audienceType === 'COUPLE' && (guestCount !== 2 || admissionMode !== 'bundle')) {
-    throw new InvalidOperationError(
-      'Couple tickets require two guests entering together on one ticket',
-    );
+    throw new InvalidOperationError('A couple ticket must be for two guests who come in together.');
   }
   if (admissionMode === 'per_person' && guestCount < 2)
-    throw new InvalidOperationError('Per-person group admission requires at least two guests');
+    throw new InvalidOperationError('A group ticket needs at least two guests.');
   if (accessType === 'RSVP' && guestCount > 1)
     throw new InvalidOperationError('Free RSVPs are limited to one person per ticket');
   if (input.minPerOrder !== null && input.minPerOrder !== undefined && input.minPerOrder < 1)
-    throw new InvalidOperationError('Minimum tickets per order must be positive');
+    throw new InvalidOperationError('The fewest tickets in one order must be 1 or more.');
   if (input.maxPerUser !== null && input.maxPerUser !== undefined && input.maxPerUser < 1)
-    throw new InvalidOperationError('Maximum tickets per user must be positive');
+    throw new InvalidOperationError('The most tickets for one person must be 1 or more.');
   if (input.minPerOrder && input.maxPerOrder && input.minPerOrder > input.maxPerOrder)
-    throw new InvalidOperationError('Minimum tickets per order cannot exceed maximum');
+    throw new InvalidOperationError(
+      "The fewest tickets in one order can't be more than the most allowed.",
+    );
   const phases = (input.pricingPhases ?? []).map((phase) =>
     resolvePricingPhase(phase, input.now ?? new Date()),
   );
@@ -338,7 +347,7 @@ export function createTicketTier(input: CreateTicketTierInput): TicketTier {
     input.salesEndAt &&
     Date.parse(input.salesStartAt) >= Date.parse(input.salesEndAt)
   )
-    throw new InvalidOperationError('Ticket sales must start before they end');
+    throw new InvalidOperationError('Ticket sales must end after they start.');
   for (const phase of phases) {
     if (
       !Number.isSafeInteger(phase.priceInPaise) ||
@@ -346,20 +355,20 @@ export function createTicketTier(input: CreateTicketTierInput): TicketTier {
       (phase.quantity !== null && (!Number.isSafeInteger(phase.quantity) || phase.quantity < 0))
     )
       throw new InvalidOperationError(
-        'Paid phase prices must be positive and quantities cannot be negative',
+        'Each price period needs a price of more than ₹0 and a quantity of 0 or more.',
       );
     if (Date.parse(phase.startsAt) >= Date.parse(phase.endsAt))
-      throw new InvalidOperationError('Pricing phase must start before it ends');
+      throw new InvalidOperationError('The price period must end after it starts.');
   }
   const sortedPhases = [...phases].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   for (let index = 1; index < sortedPhases.length; index += 1) {
     const prevPhase = sortedPhases[index - 1];
     const currPhase = sortedPhases[index];
     if (prevPhase && currPhase && Date.parse(prevPhase.endsAt) > Date.parse(currPhase.startsAt))
-      throw new InvalidOperationError('Pricing phases cannot overlap');
+      throw new InvalidOperationError("Price periods can't overlap. Please change the dates.");
   }
   if (accessType === 'TABLE' && !input.tableConfig)
-    throw new InvalidOperationError('Table tickets require table configuration');
+    throw new InvalidOperationError('Please add the table details for table tickets.');
   if (
     input.tableConfig &&
     (input.tableConfig.capacity < 1 ||
@@ -367,7 +376,7 @@ export function createTicketTier(input: CreateTicketTierInput): TicketTier {
       input.tableConfig.minimumSpendPaise < 0 ||
       input.tableConfig.redeemableAmountPaise < 0)
   )
-    throw new InvalidOperationError('Invalid table configuration');
+    throw new InvalidOperationError('Please check the table details.');
   return {
     id: input.id,
     eventId: input.eventId,
@@ -429,7 +438,9 @@ export function updateTicketTier(
       changes.maxPerOrder < 1 ||
       changes.maxPerOrder > 10)
   ) {
-    throw new InvalidOperationError('Ticket maximum per order must be between 1 and 10');
+    throw new InvalidOperationError(
+      'The most tickets allowed in one order must be between 1 and 10.',
+    );
   }
   if (
     changes.maxPerOrder !== undefined &&
@@ -442,7 +453,7 @@ export function updateTicketTier(
     changes.quantity !== undefined &&
     (!Number.isSafeInteger(changes.quantity) || changes.quantity < 0)
   ) {
-    throw new InvalidOperationError('Ticket tier quantity must be a nonnegative whole number');
+    throw new InvalidOperationError('The number of tickets must be a whole number, 0 or more.');
   }
   if (
     changes.priceInPaise !== undefined &&
@@ -451,20 +462,20 @@ export function updateTicketTier(
       tier.accessType === 'RSVP')
   ) {
     throw new InvalidOperationError(
-      'Paid ticket prices must be positive whole paise; RSVP prices cannot be changed',
+      "Paid tickets need a price of more than ₹0. The price of an RSVP ticket can't be changed.",
     );
   }
   if (
     changes.coverAmountPaise !== undefined &&
     (!Number.isSafeInteger(changes.coverAmountPaise) || changes.coverAmountPaise < 0)
   ) {
-    throw new InvalidOperationError('Ticket cover amount must be non-negative whole paise');
+    throw new InvalidOperationError('Please enter a valid cover amount, ₹0 or more.');
   }
   if (
     (changes.accessType ?? tier.accessType) === 'RSVP' &&
     (changes.coverAmountPaise ?? tier.coverAmountPaise ?? 0) > 0
   ) {
-    throw new InvalidOperationError('RSVP tiers cannot include paid event cover');
+    throw new InvalidOperationError("Free RSVP tickets can't include paid cover.");
   }
   return bumpVersion(
     {
@@ -555,10 +566,10 @@ export interface CreatePromoCodeInput {
 
 export function createPromoCode(input: CreatePromoCodeInput): PromoCode {
   if (input.discountType === 'percent' && (input.discountValue <= 0 || input.discountValue > 100)) {
-    throw new InvalidOperationError('Percent discount must be > 0 and <= 100');
+    throw new InvalidOperationError('The discount must be more than 0% and not more than 100%.');
   }
   if (input.discountType === 'fixed' && input.discountValue < 0) {
-    throw new InvalidOperationError('Fixed discount cannot be negative');
+    throw new InvalidOperationError("The discount can't be less than ₹0.");
   }
   const code = input.code.toUpperCase().trim();
   const trimmedName = input.name?.trim();
@@ -594,20 +605,22 @@ export function createPromoCode(input: CreatePromoCodeInput): PromoCode {
  */
 export function assertPromoUsable(promo: PromoCode, now: Date): void {
   if (!promo.isActive) {
-    throw new InvalidOperationError(`Promo code ${promo.code} is not active`);
+    throw new InvalidOperationError(`Promo code ${promo.code} isn't active.`);
   }
   if (promo.startsAt && Date.parse(promo.startsAt) > now.getTime()) {
-    throw new InvalidOperationError(`Promo code ${promo.code} is not valid yet`);
+    throw new InvalidOperationError(`Promo code ${promo.code} can't be used yet.`);
   }
   if (promo.endsAt && Date.parse(promo.endsAt) <= now.getTime()) {
-    throw new InvalidOperationError(`Promo code ${promo.code} has expired`);
+    throw new InvalidOperationError(`Promo code ${promo.code} has expired.`);
   }
 }
 
 /** Records one redemption (saturated at never above maxRedemptions). */
 export function markPromoUsed(promo: PromoCode, now?: Date): PromoCode {
   if (promo.maxRedemptions !== null && promo.redemptionCount >= promo.maxRedemptions) {
-    throw new InvalidOperationError('Promo code usage limit reached');
+    throw new InvalidOperationError(
+      'This promo code has already been used the maximum number of times.',
+    );
   }
   return bumpVersion({ ...promo, redemptionCount: promo.redemptionCount + 1 }, now ?? new Date());
 }
@@ -638,8 +651,9 @@ export interface CreateTablePackageInput {
 }
 
 export function createTablePackage(input: CreateTablePackageInput): TablePackage {
-  if (input.capacity <= 0) throw new InvalidOperationError('Table capacity must be positive');
-  if (input.pricePaise < 0) throw new InvalidOperationError('Table price cannot be negative');
+  if (input.capacity <= 0) throw new InvalidOperationError('The table must have at least 1 seat.');
+  if (input.pricePaise < 0)
+    throw new InvalidOperationError("The table price can't be less than ₹0.");
   return {
     id: input.id,
     eventId: input.eventId,
@@ -750,32 +764,34 @@ export interface CreatePromoterAssignmentInput {
 
 export function createPromoterAssignment(input: CreatePromoterAssignmentInput): PromoterAssignment {
   if (input.terms.ratePercent < 0 || input.terms.ratePercent > 100) {
-    throw new InvalidOperationError('Commission rate must be between 0 and 100');
+    throw new InvalidOperationError('Commission must be between 0% and 100%.');
   }
   if (input.terms.flatPaise < 0)
-    throw new InvalidOperationError('Commission fee cannot be negative');
+    throw new InvalidOperationError("The commission can't be less than ₹0.");
   for (const rate of Object.values(input.terms.tierRates ?? {})) {
     if (rate.ratePercent < 0 || rate.ratePercent > 100) {
-      throw new InvalidOperationError('Tier commission rate must be between 0 and 100');
+      throw new InvalidOperationError(
+        'Commission for each ticket type must be between 0% and 100%.',
+      );
     }
     if (rate.flatPaise < 0)
-      throw new InvalidOperationError('Tier commission fee cannot be negative');
+      throw new InvalidOperationError("The commission for a ticket type can't be less than ₹0.");
   }
   if (input.terms.version < 1)
-    throw new InvalidOperationError('Commission terms version must be >= 1');
+    throw new InternalCheckError('Commission terms version must be >= 1');
   const now = input.now ?? new Date();
   if (input.startsAt && Number.isNaN(Date.parse(input.startsAt))) {
-    throw new InvalidOperationError('Campaign start must be a valid date');
+    throw new InvalidOperationError('Please choose a valid start date for the campaign.');
   }
   if (input.expiresAt && Number.isNaN(Date.parse(input.expiresAt))) {
-    throw new InvalidOperationError('Campaign expiration must be a valid date');
+    throw new InvalidOperationError('Please choose a valid end date for the campaign.');
   }
   if (
     input.startsAt &&
     input.expiresAt &&
     Date.parse(input.expiresAt) <= Date.parse(input.startsAt)
   ) {
-    throw new InvalidOperationError('Campaign expiration must be after its start');
+    throw new InvalidOperationError('The campaign must end after it starts.');
   }
   const status = input.status ?? 'active';
   return {
@@ -811,7 +827,9 @@ export function acceptPromoterAssignment(
 ): PromoterAssignment {
   const at = now ?? new Date();
   if (assignment.status !== 'invited') {
-    throw new InvalidOperationError('Only a pending Promoter invitation can be accepted');
+    throw new InvalidOperationError(
+      'This Promoter invitation has already been answered or cancelled.',
+    );
   }
   if (assignment.expiresAt && Date.parse(assignment.expiresAt) <= at.getTime()) {
     throw new InvalidOperationError('This Promoter invitation has expired');
@@ -833,7 +851,9 @@ export function rejectPromoterAssignment(
 ): PromoterAssignment {
   const at = now ?? new Date();
   if (assignment.status !== 'invited') {
-    throw new InvalidOperationError('Only a pending Promoter invitation can be rejected');
+    throw new InvalidOperationError(
+      'This Promoter invitation has already been answered or cancelled.',
+    );
   }
   const stamped = bumpVersion(assignment, at);
   return {
@@ -856,11 +876,11 @@ export function revokePromoterAssignment(
     assignment.status !== 'accepted' &&
     assignment.status !== 'active'
   ) {
-    throw new InvalidOperationError('Only a pending or accepted assignment can be revoked');
+    throw new InvalidOperationError('This Promoter assignment has already ended.');
   }
   const normalizedReason = reason.trim();
   if (normalizedReason.length < 3 || normalizedReason.length > 500) {
-    throw new InvalidOperationError('A revocation reason between 3 and 500 characters is required');
+    throw new InvalidOperationError('Please enter a reason of 3 to 500 characters.');
   }
   const at = now ?? new Date();
   return {
@@ -909,7 +929,9 @@ export function suspendPromoterAssignment(
     assignment.status !== 'accepted' &&
     assignment.status !== 'active'
   ) {
-    throw new InvalidOperationError('Only a pending or accepted assignment can be suspended');
+    throw new InvalidOperationError(
+      "This Promoter assignment has already ended, so it can't be paused.",
+    );
   }
   const stamped = bumpVersion(assignment, now ?? new Date());
   return {

@@ -70,7 +70,7 @@ export class OrderService {
   }
 
   async listForUser(actor: ActorContext, query: PaginationQuery): Promise<Page<Order>> {
-    if (!actor.userId) throw new UnauthorizedError('A session is required to list orders');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in to see your orders.');
     return this.deps.repositories.orders.listByUser(actor.userId, query);
   }
 

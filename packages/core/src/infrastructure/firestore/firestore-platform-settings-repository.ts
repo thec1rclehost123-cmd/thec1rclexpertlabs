@@ -56,7 +56,7 @@ export class FirestorePlatformSettingsRepository implements PlatformSettingsRepo
         const previous = unique.get(policy.version);
         if (previous && JSON.stringify(previous) !== JSON.stringify(policy))
           throw new ConflictError(
-            'A booking fee policy version cannot be reused with different terms',
+            'This booking fee version is already used. Please save your changes as a new version.',
           );
         unique.set(policy.version, policy);
       }
@@ -72,7 +72,7 @@ export class FirestorePlatformSettingsRepository implements PlatformSettingsRepo
               JSON.stringify(policy)
           )
             throw new ConflictError(
-              'A booking fee policy version cannot be reused with different terms',
+              'This booking fee version is already used. Please save your changes as a new version.',
             );
           return { ref, policy, exists: stored.exists };
         }),

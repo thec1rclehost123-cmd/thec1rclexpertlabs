@@ -86,7 +86,7 @@ export interface CreatePartnershipInput {
 export function createPartnership(input: CreatePartnershipInput): Partnership {
   if (input.hostOrganizationId === input.venueOrganizationId) {
     // A tenant partnering with itself has no counterparty to approve it.
-    throw new InvalidOperationError('An organization cannot partner with itself');
+    throw new InvalidOperationError("You can't partner with your own organization.");
   }
   if (input.venueShareRate !== undefined) {
     assertValidVenueShareRate(input.venueShareRate);
@@ -110,7 +110,7 @@ export function createPartnership(input: CreatePartnershipInput): Partnership {
 function assertValidVenueShareRate(rate: number): void {
   if (!Number.isInteger(rate) || rate < 0 || rate > MAX_VENUE_SHARE_PERCENT) {
     throw new InvalidOperationError(
-      `venueShareRate must be a whole-number percentage between 0 and ${MAX_VENUE_SHARE_PERCENT}`,
+      `The Venue's share must be a whole number between 0% and ${MAX_VENUE_SHARE_PERCENT}%.`,
     );
   }
 }
@@ -127,10 +127,14 @@ export function setVenueShareRate(
   now?: Date,
 ): Partnership {
   if (!isPartyTo(partnership, settingOrganizationId)) {
-    throw new InvalidOperationError('Only a party to this partnership can set the venue share');
+    throw new InvalidOperationError(
+      "Only the Host or Venue in this partnership can set the Venue's share.",
+    );
   }
   if (partnership.status !== 'active') {
-    throw new InvalidOperationError('The venue share can only be set on an active partnership');
+    throw new InvalidOperationError(
+      "The Venue's share can only be set when the partnership is active.",
+    );
   }
   if (venueShareRate !== null) {
     assertValidVenueShareRate(venueShareRate);
@@ -184,7 +188,9 @@ export function approvePartnership(
   now?: Date,
 ): Partnership {
   if (approvingOrganizationId !== counterpartyOf(partnership)) {
-    throw new InvalidOperationError('Only the invited party can approve this partnership');
+    throw new InvalidOperationError(
+      'Only the person who was invited can approve this partnership.',
+    );
   }
   return transition(partnership, 'active', now ?? new Date());
 }
@@ -196,7 +202,9 @@ export function rejectPartnership(
   now?: Date,
 ): Partnership {
   if (rejectingOrganizationId !== counterpartyOf(partnership)) {
-    throw new InvalidOperationError('Only the invited party can reject this partnership');
+    throw new InvalidOperationError(
+      'Only the person who was invited can decline this partnership.',
+    );
   }
   return transition(partnership, 'rejected', now ?? new Date(), reason);
 }
@@ -209,7 +217,7 @@ export function blockPartnership(
   now?: Date,
 ): Partnership {
   if (!isPartyTo(partnership, blockingOrganizationId)) {
-    throw new InvalidOperationError('Only a party to this partnership can block it');
+    throw new InvalidOperationError('Only the Host or Venue in this partnership can block it.');
   }
   return transition(partnership, 'blocked', now ?? new Date(), reason);
 }
@@ -226,10 +234,12 @@ export function endPartnership(
   now?: Date,
 ): Partnership {
   if (!isPartyTo(partnership, endingOrganizationId)) {
-    throw new InvalidOperationError('Only a party to this partnership can end it');
+    throw new InvalidOperationError('Only the Host or Venue in this partnership can end it.');
   }
   if (partnership.status === 'pending' && endingOrganizationId === counterpartyOf(partnership)) {
-    throw new InvalidOperationError('The invited party must approve or reject this request');
+    throw new InvalidOperationError(
+      'The person who was invited needs to approve or decline this request.',
+    );
   }
   return transition(partnership, 'ended', now ?? new Date());
 }

@@ -91,7 +91,7 @@ export const organizationDtoSchema = z.object({
     .string()
     .min(1)
     .max(60)
-    .regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid slug format'),
+    .regex(/^[a-z0-9][a-z0-9-]*$/, "This link isn't valid. Please check it and try again."),
   role: organizationRoleSchema,
   status: organizationStatusSchema,
   version: z.number().int().positive(),
@@ -106,7 +106,7 @@ export const createOrganizationSchema = z.object({
     .string()
     .min(1)
     .max(60)
-    .regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid slug format'),
+    .regex(/^[a-z0-9][a-z0-9-]*$/, "This link isn't valid. Please check it and try again."),
 });
 export type CreateOrganizationInput = z.infer<typeof createOrganizationSchema>;
 
@@ -121,7 +121,7 @@ export const venueDtoSchema = z.object({
     .string()
     .min(1)
     .max(60)
-    .regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid slug format'),
+    .regex(/^[a-z0-9][a-z0-9-]*$/, "This link isn't valid. Please check it and try again."),
   status: venueStatusSchema,
   description: z.string().max(2000).default(''),
   capacity: z.number().int().nonnegative().nullable(),
@@ -138,7 +138,7 @@ export const createVenueSchema = z.object({
     .string()
     .min(1)
     .max(60)
-    .regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid slug format'),
+    .regex(/^[a-z0-9][a-z0-9-]*$/, "This link isn't valid. Please check it and try again."),
   description: z.string().max(2000).optional(),
   capacity: z.number().int().nonnegative().nullable().optional(),
   city: z.string().max(100).nullable().optional(),
@@ -247,7 +247,7 @@ export const createVenueBlockSchema = z
   })
   .strict()
   .refine((value) => new Date(value.endTime) > new Date(value.startTime), {
-    message: 'End time must be after start time',
+    message: 'The end time must be after the start time.',
     path: ['endTime'],
   });
 export type CreateVenueBlockInput = z.infer<typeof createVenueBlockSchema>;
@@ -263,7 +263,7 @@ export const publishVenueAvailabilitySchema = z
   })
   .strict()
   .refine((value) => new Date(value.endTime) > new Date(value.startTime), {
-    message: 'End time must be after its start time',
+    message: 'The end time must be after the start time.',
     path: ['endTime'],
   });
 export type PublishVenueAvailabilityInput = z.infer<typeof publishVenueAvailabilitySchema>;
@@ -320,7 +320,7 @@ export const createSlotRequestSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['eventDraft', 'tiers', index, 'command', 'name'],
-          message: 'Ticket tier name must be unique.',
+          message: 'Each ticket type needs a different name.',
         });
       }
       seen.add(key);

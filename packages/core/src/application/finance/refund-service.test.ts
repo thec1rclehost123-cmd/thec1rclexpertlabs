@@ -57,7 +57,9 @@ describe('RefundService cover refund policy gate', () => {
         amountPaise: 2_500,
         reason: 'test refund',
       }),
-    ).rejects.toThrow(/full unused balance/);
+    ).rejects.toThrow(
+      "Cover can only be refunded if none of it was used, the Venue's policy allows it and the whole order is refunded.",
+    );
 
     expect(orderSave).not.toHaveBeenCalled();
     expect(refundSave).not.toHaveBeenCalled();
@@ -87,7 +89,7 @@ describe('RefundService cover refund policy gate', () => {
     const service = new RefundService(deps, authority as never);
 
     await expect(service.executeRefund('admin_1', request.id)).rejects.toThrow(
-      /full unused balance/,
+      "Cover can only be refunded if none of it was used, the Venue's policy allows it and the whole order is refunded.",
     );
 
     expect(providerRefund).not.toHaveBeenCalled();
@@ -172,7 +174,7 @@ describe('RefundService cover refund policy gate', () => {
     const service = new RefundService(deps, authority as never);
 
     await expect(service.executeRefund('admin_1', request.id)).rejects.toThrow(
-      /awaiting authoritative completion/,
+      'The payment company is still processing this refund. Please check again later.',
     );
 
     expect(freezeForRefund).toHaveBeenCalledWith(['ent_1'], request.id, expect.any(Date));

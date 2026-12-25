@@ -39,7 +39,7 @@ describe('app bootstrap + internal routes', () => {
     expect(error.json()).toMatchObject({
       status: 500,
       code: 'server',
-      message: 'Internal server error',
+      message: 'Something went wrong on our side. Please try again in a few minutes.',
     });
     expect(error.body).not.toContain('synthetic-private-error-material');
     await app.close();

@@ -40,7 +40,7 @@ describe('private event feature gate', () => {
         startAt: '2026-11-28T20:00:00.000Z',
         visibilityMode: 'code',
       }),
-    ).rejects.toThrow('Private event access is not enabled');
+    ).rejects.toThrow("Private events aren't available right now.");
   });
 
   it('rejects after-grant address disclosure for a public event', async () => {
@@ -52,7 +52,7 @@ describe('private event feature gate', () => {
         visibilityMode: 'public',
         addressDisclosure: 'after_grant',
       }),
-    ).rejects.toThrow('After-grant address disclosure requires a private event');
+    ).rejects.toThrow('Only private events can hide the address until a guest gets access.');
   });
 
   it('does not let a deployment without private access switch an event to private', async () => {
@@ -62,12 +62,12 @@ describe('private event feature gate', () => {
         expectedVersion: null,
         changes: { visibilityMode: 'invited' },
       }),
-    ).rejects.toThrow('Private event access is not enabled');
+    ).rejects.toThrow("Private events aren't available right now.");
   });
 
   it('does not publish a private event when private access is disabled', async () => {
     await expect(service().publish(owner, event.id)).rejects.toThrow(
-      'Private event access is not enabled',
+      "Private events aren't available right now.",
     );
   });
 });
@@ -88,7 +88,7 @@ describe('Guest-reachable event poster URLs', () => {
         startAt: '2026-11-28T20:00:00.000Z',
         imageUrl: 'http://localhost:3001/partner-v3/venue/poster.jpg',
       }),
-    ).rejects.toThrow('Use a public HTTPS poster URL');
+    ).rejects.toThrow('Please use a public poster link that starts with https://');
     expect(save).not.toHaveBeenCalled();
   });
 });
@@ -105,7 +105,7 @@ describe('guest-facing copy before publication', () => {
     });
     const reviewedEvent = transitionEvent(publicEvent, 'review', NOW);
     await expect(service(reviewedEvent).publish(owner, reviewedEvent.id)).rejects.toThrow(
-      'Add a guest-facing summary and description before publishing',
+      'Please add a short summary and a description for guests before you publish.',
     );
   });
 });
@@ -235,7 +235,7 @@ describe('Venue event read model', () => {
 
     await expect(
       service.listForVenueOrganization(owner, { cursor: null, limit: 50 }),
-    ).rejects.toThrow('Venue access is required');
+    ).rejects.toThrow('You need access to this Venue to see its events.');
   });
 });
 
@@ -266,10 +266,10 @@ describe('external location review gate', () => {
 
   it('keeps pending external-location events out of publication review and publishing', async () => {
     await expect(service(externalDraft).review(owner, externalDraft.id)).rejects.toThrow(
-      'C1RCLE must approve the external venue',
+      'C1RCLE must approve the venue',
     );
     await expect(service(externalDraft).publish(owner, externalDraft.id)).rejects.toThrow(
-      'C1RCLE must approve the external venue',
+      'C1RCLE must approve the venue',
     );
   });
 
@@ -319,7 +319,7 @@ describe('external location review gate', () => {
           contact: { ...location.contact, email: 'manager@@example.test' },
         },
       }),
-    ).toThrow('Enter a valid external venue manager email');
+    ).toThrow('Please enter a valid email address for the venue manager.');
   });
 
   it('allows only the owning Host to resubmit a rejected location into a fresh pending review', async () => {
@@ -453,7 +453,9 @@ describe('private event poster privacy', () => {
         expectedVersion: null,
         changes: { visibilityMode: 'invited' },
       }),
-    ).rejects.toThrow('managed storage so public access can be revoked');
+    ).rejects.toThrow(
+      'For a private event, please upload the images here instead of using a web link.',
+    );
 
     expect(revokePublicRead).toHaveBeenCalledWith(publicEvent.imageUrl, 'posters/host/');
     expect(save).not.toHaveBeenCalled();
@@ -469,7 +471,7 @@ describe('private event poster privacy', () => {
         expectedVersion: null,
         changes: { imageUrl: 'http://localhost:3001/partner-v3/venue/poster.jpg' },
       }),
-    ).rejects.toThrow('Use a public HTTPS poster URL');
+    ).rejects.toThrow('Please use a public poster link that starts with https://');
     expect(revokePublicRead).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
   });
@@ -576,7 +578,7 @@ describe('Host event rescheduling', () => {
         expectedVersion: null,
         changes: { startAt: '2026-11-29T02:00:00.000Z', endAt: '2026-11-29T05:00:00.000Z' },
       }),
-    ).rejects.toThrow('Host event timing must remain within its Venue-approved slot');
+    ).rejects.toThrow("The event's time must stay inside the time slot the Venue approved.");
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -589,7 +591,7 @@ describe('Host event rescheduling', () => {
         expectedVersion: null,
         changes: { startAt: '2026-11-28T21:00:00.000Z' },
       }),
-    ).rejects.toThrow('A Host reschedule requires its active Venue-approved time slot');
+    ).rejects.toThrow('To move this event, you need a time slot the Venue has approved.');
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -602,7 +604,7 @@ describe('Host event rescheduling', () => {
         expectedVersion: null,
         changes: { endAt: null },
       }),
-    ).rejects.toThrow('A Host reschedule requires its active Venue-approved time slot');
+    ).rejects.toThrow('To move this event, you need a time slot the Venue has approved.');
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -661,7 +663,7 @@ describe('Host event rescheduling', () => {
         expectedVersion: null,
         changes: { venueId: 'venue-unapproved' },
       }),
-    ).rejects.toThrow('Only a Host can apply a Venue-approved slot request');
+    ).rejects.toThrow('Only a Host can use a time slot the Venue approved.');
     expect(save).not.toHaveBeenCalled();
   });
 

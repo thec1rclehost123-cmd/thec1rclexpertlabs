@@ -38,11 +38,11 @@ describe('waitlist entry transitions', () => {
       status: 'accepted',
     });
     expect(() => acceptWaitlistOffer(offered, { userId: 'guest_2', now: joined })).toThrow(
-      /another account/,
+      'This waitlist offer belongs to a different account.',
     );
     expect(() =>
       acceptWaitlistOffer(offered, { userId: 'guest_1', now: new Date(expiresAt) }),
-    ).toThrow(/no longer active/);
+    ).toThrow('This waitlist offer is no longer available.');
   });
 
   it('expires an offer once and rejects premature expiry', () => {
@@ -51,7 +51,9 @@ describe('waitlist entry transitions', () => {
       expiresAt,
       now: joined,
     });
-    expect(() => expireWaitlistOffer(offered, joined)).toThrow(/not expired/);
+    expect(() => expireWaitlistOffer(offered, joined)).toThrow(
+      'This waitlist offer is still active.',
+    );
     expect(expireWaitlistOffer(offered, new Date(expiresAt))).toMatchObject({ status: 'expired' });
     const accepted = acceptWaitlistOffer(offered, { userId: 'guest_1', now: joined });
     expect(expireWaitlistOffer(accepted, new Date(expiresAt))).toMatchObject({ status: 'expired' });

@@ -1,4 +1,4 @@
-import { ConflictError, InvalidOperationError } from '../errors.js';
+import { ConflictError, InvalidOperationError, InternalCheckError } from '../errors.js';
 import { bumpVersion, newVersionedEntity } from '../identity.js';
 
 import type { EntityId, VersionedEntity } from '../identity.js';
@@ -58,32 +58,32 @@ export function createTicketAccessCode(input: {
   const tierIds = [...new Set(input.tierIds)];
   const scope = input.scope ?? 'tiers';
   if ((scope === 'tiers' && !tierIds.length) || tierIds.length !== input.tierIds.length) {
-    throw new InvalidOperationError('Access codes require unique eligible tiers');
+    throw new InvalidOperationError(
+      'Please choose at least one ticket type, and choose each one only once.',
+    );
   }
   if (
     !Number.isInteger(input.maxRedemptions) ||
     input.maxRedemptions < 1 ||
     input.maxRedemptions > 10_000
   ) {
-    throw new InvalidOperationError('Access code redemption limit must be between 1 and 10000');
+    throw new InvalidOperationError('An access code can be used between 1 and 10,000 times.');
   }
   if (
     input.kind === 'invitation' &&
     (input.maxRedemptions !== 1 || !/^[a-f0-9]{64}$/.test(input.recipientEmailHash ?? ''))
   ) {
-    throw new InvalidOperationError(
-      'Invitations require one claim and a normalized email verifier',
-    );
+    throw new InternalCheckError('Invitations require one claim and a normalized email verifier');
   }
   if (
     !Number.isFinite(Date.parse(input.startsAt)) ||
     !Number.isFinite(Date.parse(input.expiresAt)) ||
     Date.parse(input.startsAt) >= Date.parse(input.expiresAt)
   ) {
-    throw new InvalidOperationError('Access code must have a valid start and expiry window');
+    throw new InvalidOperationError('The access code must end after it starts.');
   }
   if (Date.parse(input.expiresAt) - Date.parse(input.startsAt) > 366 * 24 * 60 * 60 * 1000) {
-    throw new InvalidOperationError('Access code validity cannot exceed 366 days');
+    throw new InvalidOperationError('An access code can be valid for up to 366 days.');
   }
   return {
     ...newVersionedEntity(input.now ?? new Date()),
@@ -121,16 +121,22 @@ export function redeemTicketAccessCode(
     Date.parse(code.startsAt) > now.getTime() ||
     Date.parse(code.expiresAt) <= now.getTime()
   ) {
-    throw new ConflictError('Access code is unavailable');
+    throw new ConflictError(
+      "This access code can't be used. It may be wrong, expired or already used.",
+    );
   }
   if (code.redemptionCount >= code.maxRedemptions) {
-    throw new ConflictError('Access code is unavailable');
+    throw new ConflictError(
+      "This access code can't be used. It may be wrong, expired or already used.",
+    );
   }
   if (
     code.kind === 'invitation' &&
     (!code.recipientEmailHash || code.recipientEmailHash !== input.recipientEmailHash)
   ) {
-    throw new ConflictError('Access code is unavailable');
+    throw new ConflictError(
+      "This access code can't be used. It may be wrong, expired or already used.",
+    );
   }
   return {
     code: {
@@ -160,7 +166,7 @@ export function revokeTicketAccessCode(
   const normalizedReason = reason.trim();
   if (normalizedReason.length < 8 || normalizedReason.length > 500) {
     throw new InvalidOperationError(
-      'Access code revocation requires a reason of 8 to 500 characters',
+      'Please enter a reason of 8 to 500 characters to cancel this access code.',
     );
   }
   if (code.status === 'revoked') return code;

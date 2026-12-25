@@ -94,7 +94,7 @@ describe.runIf(emulator)('M3 tier inventory and phase allocations (Firestore)', 
       });
     await expect(
       catalog.updateTier(updateTicketTier(tier, { quantity: 6 }, now), { now }),
-    ).rejects.toThrow('sold and actively held');
+    ).rejects.toThrow("You can't go below the number of tickets already sold or being booked.");
     expect((await catalog.getTierById(tier.id))?.quantity).toBe(20);
     await catalog.updateTier(updateTicketTier(tier, { quantity: 7, priceInPaise: 60_000 }, now), {
       now,

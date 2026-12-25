@@ -132,7 +132,7 @@ export default async function phase5Routes(fastify: FastifyInstance) {
             buildV2ErrorResponse({
               status: 429,
               code: 'rate_limited',
-              message: 'Too many open stat streams — poll GET /door/stats instead',
+              message: 'Live stats are open on too many screens. Please close one and try again.',
               requestId: request.id,
             }),
           );

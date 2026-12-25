@@ -45,14 +45,14 @@ export class FirestoreEmailOtpRepository implements EmailOtpRepository {
       if (verifyAccountAt !== undefined) {
         if (next !== null || !current?.userId) {
           throw new InvalidOperationError(
-            'Verification account no longer matches. Request a new code.',
+            'Your account details changed. Please request a new code.',
           );
         }
         const userRef = this.db.collection('v2_auth_users').doc(current.userId);
         const account = (await tx.get(userRef)).data();
         if (!account || account.email !== normalizeEmailRecipient(recipient)) {
           throw new InvalidOperationError(
-            'Verification account no longer matches. Request a new code.',
+            'Your account details changed. Please request a new code.',
           );
         }
         tx.update(userRef, { emailVerified: true, updatedAt: new Date(verifyAccountAt) });

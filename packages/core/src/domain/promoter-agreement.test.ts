@@ -95,7 +95,7 @@ describe('Promoter agreement evidence', () => {
         NOW,
         true,
       ),
-    ).toThrow(/Promoter applicants/);
+    ).toThrow('Only a Promoter can accept this agreement.');
   });
 
   it('rejects content changes that reuse an accepted version', () => {

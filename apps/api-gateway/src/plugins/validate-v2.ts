@@ -2,8 +2,14 @@ import { buildV2ErrorResponse, zodToFieldErrors } from '@c1rcle/contracts';
 import fp from 'fastify-plugin';
 import { ZodError } from 'zod';
 
+import { VALIDATION_MESSAGE } from '../lib/user-messages.js';
+import { friendlyValidationMessage } from '../lib/validation-messages.js';
+
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import type { z } from 'zod';
+
+/** Rules without their own message are explained in plain English. */
+const PARSE_OPTIONS = { error: friendlyValidationMessage };
 
 export interface V2ValidationSchemas {
   body?: z.ZodType;
@@ -37,17 +43,17 @@ export default fp(async (fastify: FastifyInstance) => {
     const handler = async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         if (schemas.headers) {
-          const validated = await schemas.headers.parseAsync(request.headers);
+          const validated = await schemas.headers.parseAsync(request.headers, PARSE_OPTIONS);
           request.v2Headers = validated as Record<string, string>;
         }
         if (schemas.body) {
-          request.body = await schemas.body.parseAsync(request.body);
+          request.body = await schemas.body.parseAsync(request.body, PARSE_OPTIONS);
         }
         if (schemas.querystring) {
-          request.query = await schemas.querystring.parseAsync(request.query);
+          request.query = await schemas.querystring.parseAsync(request.query, PARSE_OPTIONS);
         }
         if (schemas.params) {
-          request.params = await schemas.params.parseAsync(request.params);
+          request.params = await schemas.params.parseAsync(request.params, PARSE_OPTIONS);
         }
       } catch (error) {
         if (error instanceof ZodError) {
@@ -62,7 +68,7 @@ export default fp(async (fastify: FastifyInstance) => {
           return reply.status(422).send(
             buildV2ErrorResponse({
               status: 422,
-              message: 'Validation failed',
+              message: VALIDATION_MESSAGE,
               requestId: request.id,
               fieldErrors: zodToFieldErrors(error),
             }),

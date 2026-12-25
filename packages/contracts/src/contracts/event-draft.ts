@@ -59,7 +59,7 @@ const safeEditorDataSchema = z.record(z.string(), jsonValueSchema).superRefine((
           ctx.addIssue({
             code: 'custom',
             path: [...path, key],
-            message: 'Sensitive draft data is not allowed.',
+            message: "This draft has private details that can't be saved. Please remove them.",
           });
         inspect(child, [...path, key]);
       }
@@ -68,10 +68,14 @@ const safeEditorDataSchema = z.record(z.string(), jsonValueSchema).superRefine((
         ctx.addIssue({
           code: 'custom',
           path,
-          message: 'Temporary media URLs are not allowed in drafts.',
+          message: 'Please wait for your images to finish uploading, then save again.',
         });
       if (/[?&](?:X-Goog-Signature|X-Amz-Signature|token)=/i.test(value))
-        ctx.addIssue({ code: 'custom', path, message: 'Signed URLs are not allowed in drafts.' });
+        ctx.addIssue({
+          code: 'custom',
+          path,
+          message: 'Please upload your images again, then save.',
+        });
     }
   };
   inspect(data);
@@ -80,14 +84,21 @@ const safeEditorDataSchema = z.record(z.string(), jsonValueSchema).superRefine((
     ctx.addIssue({
       code: 'custom',
       path: ['externalWorkflowKey'],
-      message: 'Invalid workflow key.',
+      message: "We couldn't save this draft. Please refresh the page and try again.",
     });
   for (const key of Object.keys(data)) {
     if (!allowedKeys.has(key))
-      ctx.addIssue({ code: 'custom', path: [key], message: 'Unsupported draft field.' });
+      ctx.addIssue({
+        code: 'custom',
+        path: [key],
+        message: "This draft has a detail we can't save. Please refresh the page and try again.",
+      });
   }
   if (JSON.stringify(data).length > 100_000)
-    ctx.addIssue({ code: 'custom', message: 'Event draft is too large.' });
+    ctx.addIssue({
+      code: 'custom',
+      message: 'This draft is too big to save. Please shorten the text or remove some items.',
+    });
 });
 
 export const eventDraftRequestSchema = z

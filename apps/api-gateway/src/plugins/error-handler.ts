@@ -20,6 +20,8 @@ import {
 import type { ApiErrorCode } from '@c1rcle/contracts';
 import type { Logger } from '@c1rcle/core';
 
+import { requestErrorMessage, SERVER_ERROR_MESSAGE, userMessageOf } from '../lib/user-messages.js';
+
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 /**
@@ -71,7 +73,7 @@ export function errorHandler(
     const body = buildV2ErrorResponse({
       status: mapped.status,
       code: mapped.code,
-      message: error.message,
+      message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
       requestId,
       ...((error instanceof InvalidOperationError || error instanceof ConflictError) &&
       error.fieldErrors
@@ -85,7 +87,7 @@ export function errorHandler(
         code: error.code,
         message: error.message,
       });
-      body.message = 'Internal server error';
+      body.message = SERVER_ERROR_MESSAGE;
     } else {
       logger.warn('domain_error', { requestId, code: error.code });
     }
@@ -107,11 +109,13 @@ export function errorHandler(
       requestId,
       message: raw.message ?? 'Internal server error',
     });
+  } else {
+    logger.warn('request_error', { requestId, status, message: raw.message ?? '' });
   }
   const body = buildV2ErrorResponse({
     status,
     code: status >= 500 ? 'server' : errorCodeForStatus(status),
-    message: status >= 500 ? 'Internal server error' : (raw.message ?? 'Request failed'),
+    message: requestErrorMessage(status),
     requestId,
   });
   void reply.status(status).send(body);

@@ -10,6 +10,7 @@ import type { GuestProfileService } from '@c1rcle/core/application';
 import type { VerificationProvider } from '@c1rcle/core/domain';
 
 import { getGatewayConfig } from '../../config/index.js';
+import { SIGN_IN_MESSAGE } from '../../lib/user-messages.js';
 import { validateV2Response } from '../../lib/v2-response-validation.js';
 import { FirebasePhoneVerificationProvider } from '../../lib/verification/firebase-phone-verifier.js';
 
@@ -20,7 +21,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 function requireUserId(request: FastifyRequest, reply: FastifyReply) {
   const userId = request.actor?.userId;
   if (!userId) {
-    reply.status(401).send({ message: 'Authentication required.' });
+    reply.status(401).send({ message: SIGN_IN_MESSAGE });
     return undefined;
   }
   return userId;

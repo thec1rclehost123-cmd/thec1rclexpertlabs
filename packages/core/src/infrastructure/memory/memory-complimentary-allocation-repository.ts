@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError } from '../../domain/errors.js';
+import { ConflictError, NotFoundError, InternalConflictError } from '../../domain/errors.js';
 import {
   claimComplimentaryAllocation,
   revokeComplimentaryClaim,
@@ -20,7 +20,8 @@ export class MemoryComplimentaryAllocationRepository implements ComplimentaryAll
   private readonly claims = new Map<EntityId, ComplimentaryAllocationClaim>();
 
   async createAllocation(allocation: ComplimentaryAllocation): Promise<void> {
-    if (this.allocations.has(allocation.id)) throw new ConflictError('Allocation already exists');
+    if (this.allocations.has(allocation.id))
+      throw new ConflictError('These free tickets have already been set up.');
     this.allocations.set(allocation.id, allocation);
   }
 
@@ -65,7 +66,10 @@ export class MemoryComplimentaryAllocationRepository implements ComplimentaryAll
         existing.orderId !== input.orderId ||
         existing.holderName !== input.holderName.trim()
       ) {
-        throw new ConflictError('Comp claim idempotency key was used for another recipient');
+        throw new InternalConflictError(
+          'Comp claim idempotency key was used for another recipient',
+          'This was already sent for a different person. Please refresh the page and try again.',
+        );
       }
       const allocation = this.allocations.get(existing.allocationId);
       if (!allocation) throw new NotFoundError('complimentary_allocation', existing.allocationId);
@@ -77,7 +81,7 @@ export class MemoryComplimentaryAllocationRepository implements ComplimentaryAll
         claim.recipientUserId === input.recipientUserId &&
         claim.status === 'issued',
     );
-    if (duplicate) throw new ConflictError('Recipient already has a claim in this allocation');
+    if (duplicate) throw new ConflictError('This person already has a free ticket from this set.');
     const allocation = this.allocations.get(input.allocationId);
     if (!allocation) throw new NotFoundError('complimentary_allocation', input.allocationId);
     const transition = claimComplimentaryAllocation({

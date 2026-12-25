@@ -328,7 +328,7 @@ function createCoverWalletServiceImpl(deps: CoverWalletServiceDeps): CoverWallet
     // Check if wallet already exists for this user/event
     const existing = await coverWallets.findByEventAndUser(input.eventId, input.userId);
     if (existing) {
-      throw new InvalidOperationError('Wallet already exists for this user and event');
+      throw new InvalidOperationError('This guest already has a wallet for this event.');
     }
 
     const walletInput: CoverWalletCreateInput = {
@@ -441,7 +441,7 @@ function createCoverWalletServiceImpl(deps: CoverWalletServiceDeps): CoverWallet
     requireOrgAccess(actor, wallet.organizationId);
 
     if (!isWalletActive(wallet)) {
-      throw new InvalidOperationError('Cannot credit inactive wallet');
+      throw new InvalidOperationError("This wallet isn't active, so money can't be added.");
     }
 
     // Check idempotency
@@ -486,7 +486,7 @@ function createCoverWalletServiceImpl(deps: CoverWalletServiceDeps): CoverWallet
     requireOrgAccess(actor, wallet.organizationId);
 
     if (!isWalletActive(wallet)) {
-      throw new InvalidOperationError('Cannot debit inactive wallet');
+      throw new InvalidOperationError("This wallet isn't active, so it can't be charged.");
     }
 
     // Velocity check: max 3 debits/min per device
@@ -495,7 +495,7 @@ function createCoverWalletServiceImpl(deps: CoverWalletServiceDeps): CoverWallet
       const recentDebits = await coverWalletTxns.countRecentDebits(input.deviceId, since);
       if (recentDebits >= 3) {
         throw new InvalidOperationError(
-          'Velocity limit exceeded: max 3 debits per minute per device',
+          'You can only make 3 charges a minute on this device. Please wait a minute and try again.',
         );
       }
     }
@@ -543,7 +543,7 @@ function createCoverWalletServiceImpl(deps: CoverWalletServiceDeps): CoverWallet
     requireOrgAccess(actor, wallet.organizationId);
 
     if (!isWalletActive(wallet)) {
-      throw new InvalidOperationError('Cannot refund inactive wallet');
+      throw new InvalidOperationError("This wallet isn't active, so it can't be refunded.");
     }
 
     // Check idempotency
@@ -586,11 +586,11 @@ function createCoverWalletServiceImpl(deps: CoverWalletServiceDeps): CoverWallet
     requireOrgAccess(actor, wallet.organizationId);
 
     if (!isWalletActive(wallet)) {
-      throw new InvalidOperationError('Cannot adjust inactive wallet');
+      throw new InvalidOperationError("This wallet isn't active, so its balance can't be changed.");
     }
 
     if (wallet.balance + input.amount < 0) {
-      throw new InvalidOperationError('Adjustment would result in negative balance');
+      throw new InvalidOperationError('This change would make the balance less than ₹0.');
     }
 
     // Check idempotency
@@ -633,7 +633,7 @@ function createCoverWalletServiceImpl(deps: CoverWalletServiceDeps): CoverWallet
     requireOrgAccess(actor, wallet.organizationId);
 
     if (isWalletTerminated(wallet)) {
-      throw new InvalidOperationError('Wallet already terminated');
+      throw new InvalidOperationError('This wallet is already closed.');
     }
 
     const terminated = await coverWallets.terminate(walletId, reason);
@@ -765,7 +765,7 @@ function createCoverWalletServiceImpl(deps: CoverWalletServiceDeps): CoverWallet
       input.reconciliationDate,
     );
     if (existing) {
-      throw new InvalidOperationError('Reconciliation already exists for this date');
+      throw new InvalidOperationError('The finance check for this date is already done.');
     }
 
     // Get wallets to reconcile
@@ -941,7 +941,7 @@ function createCoverWalletServiceImpl(deps: CoverWalletServiceDeps): CoverWallet
     requireOrgAccess(actor, recon.organizationId);
 
     if (recon.status === 'resolved') {
-      throw new InvalidOperationError('Reconciliation already resolved');
+      throw new InvalidOperationError('This finance check is already resolved.');
     }
 
     const resolved = await coverWalletReconciliations.resolve(
@@ -1176,7 +1176,7 @@ function createCoverWalletServiceImpl(deps: CoverWalletServiceDeps): CoverWallet
 
 function requireOrgAccess(actor: ActorContext, organizationId: EntityId): void {
   if (actor.organizationId !== organizationId) {
-    throw new ForbiddenError('Cross-tenant access denied');
+    throw new ForbiddenError("You don't have access to this organization.");
   }
 }
 

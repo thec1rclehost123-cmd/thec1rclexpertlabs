@@ -71,7 +71,7 @@ export class GuestSocialService {
     const guest = await this.eligible(id);
     if (!guest)
       throw new ForbiddenError(
-        'Verify your Guest account and complete onboarding to use social features.',
+        'Please verify your account and complete your profile to use social features.',
       );
     return guest;
   }
@@ -233,7 +233,7 @@ export class GuestSocialService {
   }
   async block(userId: string, targetId: string, blocked: boolean) {
     await this.viewer(userId);
-    if (userId === targetId) throw new InvalidOperationError('Choose another Guest.');
+    if (userId === targetId) throw new InvalidOperationError('Please choose another guest.');
     if (blocked) {
       const target = await this.repos.users.getById(targetId);
       if (!target || target.role !== 'guest') throw new NotFoundError('Guest', targetId);
@@ -248,7 +248,7 @@ export class GuestSocialService {
   }
   async report(userId: string, targetId: string, category: string, reason: string) {
     await this.viewer(userId);
-    if (userId === targetId) throw new InvalidOperationError('Choose another Guest.');
+    if (userId === targetId) throw new InvalidOperationError('Please choose another guest.');
     const target = await this.repos.users.getById(targetId);
     if (!target || target.role !== 'guest') throw new NotFoundError('Guest', targetId);
     if (
@@ -283,7 +283,7 @@ export class GuestSocialService {
       !membership ||
       !['owner', 'admin', 'manager'].includes(membership.role)
     )
-      throw new ForbiddenError('Your organization cannot manage this social guestlist.');
+      throw new ForbiddenError("Your organization can't manage this guest list.");
     return org;
   }
   async managedEvents(actor: ActorContext) {

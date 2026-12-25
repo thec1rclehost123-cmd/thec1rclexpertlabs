@@ -2,6 +2,7 @@ import { buildV2ErrorResponse } from '@c1rcle/contracts';
 import fp from 'fastify-plugin';
 
 import { createMemoryRateLimitStore, type RateLimitStore } from '../lib/rate-limit-store.js';
+import { TOO_MANY_REQUESTS_MESSAGE } from '../lib/user-messages.js';
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
@@ -84,7 +85,7 @@ export default fp<RateLimitOptions>(
               buildV2ErrorResponse({
                 status: 429,
                 code: 'rate_limited',
-                message: 'Too many requests',
+                message: TOO_MANY_REQUESTS_MESSAGE,
                 requestId: request.id,
               }),
             );

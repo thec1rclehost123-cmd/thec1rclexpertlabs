@@ -338,8 +338,7 @@ describe('createFinanceService', () => {
         reconciliationPaise: 0,
       },
       readModel: 'legacy_ledger_v1',
-      settlementUnavailableReason:
-        'Settlement eligibility requires the controlled journal transition.',
+      settlementUnavailableReason: "Payout amounts aren't ready to show yet.",
     });
   });
 

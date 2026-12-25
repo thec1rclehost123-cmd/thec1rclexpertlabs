@@ -200,7 +200,7 @@ describe('Admin canonical business-dispute correction', () => {
     if (!claimed) throw new Error('Missing dispute');
     expect(() =>
       resolveDispute({ ...claimed, status: 'under_review' }, 'Partner override'),
-    ).toThrow('Admin resolution');
+    ).toThrow('An admin is already resolving this dispute.');
   });
   it('reverses an explicitly identified erroneous payable debit without treating it as a provider chargeback', async () => {
     const f = await fixture({ explicitJournal: true });

@@ -35,7 +35,11 @@ export const createTicketAccessCodeSchema = z
   .strict()
   .superRefine((input, context) => {
     if (input.scope === 'tiers' && input.tierIds.length === 0) {
-      context.addIssue({ code: 'custom', path: ['tierIds'], message: 'Select at least one tier.' });
+      context.addIssue({
+        code: 'custom',
+        path: ['tierIds'],
+        message: 'Please choose at least one ticket type.',
+      });
     }
   });
 
@@ -54,7 +58,11 @@ export const createTicketAccessInvitationSchema = z
   .strict()
   .superRefine((input, context) => {
     if (input.scope === 'tiers' && input.tierIds.length === 0) {
-      context.addIssue({ code: 'custom', path: ['tierIds'], message: 'Select at least one tier.' });
+      context.addIssue({
+        code: 'custom',
+        path: ['tierIds'],
+        message: 'Please choose at least one ticket type.',
+      });
     }
   });
 

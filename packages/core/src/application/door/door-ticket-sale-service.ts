@@ -136,7 +136,7 @@ function doorPricing(tier: TicketTier, quantity: number): PricingBreakdown {
 /** V1 requires verified-account acquisition; anonymous paid Door Mode is deferred. */
 function requireDoorTicketSalesAvailability(): void {
   throw new ServiceUnavailableError(
-    'Ticket sales at the door are unavailable in V1. Use verified Guest checkout.',
+    "Tickets can't be sold at the door yet. Please ask the guest to book online.",
   );
 }
 
@@ -149,7 +149,7 @@ export function createDoorTicketSaleService(
   ): Promise<DoorTicketSaleResult> {
     if (command.paymentMode !== 'cash') {
       throw new InvalidOperationError(
-        'Electronic door sales require provider or terminal confirmation and are not enabled',
+        "Card and UPI payments at the door aren't available yet. Please take cash.",
       );
     }
     const event = await deps.events.findById(command.eventId);
@@ -164,7 +164,9 @@ export function createDoorTicketSaleService(
     const session = await deps.scanner.authenticateSession(command.sessionToken, command.eventId);
     requireOrgAccess(actor, session.organizationId);
     if (!canSessionDoorEntry(session)) {
-      throw new ForbiddenError('This scanner session may not sell entry at the door');
+      throw new ForbiddenError(
+        "Your door code doesn't let you sell tickets. Please ask your manager.",
+      );
     }
 
     // Retain the old implementation below for its separately authorized Door
@@ -195,7 +197,7 @@ export function createDoorTicketSaleService(
     }
     if (tier.admissionMode === 'per_person') {
       throw new InvalidOperationError(
-        'Per-person group tickets must be completed through the guest checkout flow',
+        "Group tickets can't be sold at the door. Please ask the guest to book online.",
       );
     }
 

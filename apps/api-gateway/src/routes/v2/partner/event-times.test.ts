@@ -172,7 +172,9 @@ describe('an event that crosses midnight', () => {
         endTime: ist('2026-12-24T05:00'),
         timezone: 'Asia/Kolkata',
       });
-    await expect(publish(clashing)).rejects.toThrow('Availability overlaps a scheduled event');
+    await expect(publish(clashing)).rejects.toThrow(
+      'This time overlaps an event that is already planned.',
+    );
     await expect(publish(free)).resolves.toMatchObject({ status: 'open' });
   });
 });

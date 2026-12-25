@@ -80,7 +80,7 @@ function isObj(value: unknown): value is Record<string, unknown> {
  * id" — it is "exactly one side effect happened". The atomic idempotency
  * claim (`FirestoreIdempotencyStore.claim`, via `runIdempotent`) makes the
  * losing concurrent request fail outright with a clean 409
- * `already in flight`, rather than silently deduping to the same response.
+ * `already working on this`, rather than silently deduping to the same response.
  * That is a pass, not a race: nothing was double-created, and the loser
  * got an honest, clean answer it can retry.
  */
@@ -89,7 +89,7 @@ function isCleanInFlightConflict(response: { status: number; json: unknown }): b
     response.status === 409 &&
     isObj(response.json) &&
     typeof response.json.message === 'string' &&
-    response.json.message.includes('already in flight')
+    response.json.message.includes('already working on this')
   );
 }
 

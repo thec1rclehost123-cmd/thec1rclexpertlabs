@@ -55,7 +55,10 @@ export const eventEntryRulesSchema = z
   .strict();
 export type EventEntryRulesDto = z.infer<typeof eventEntryRulesSchema>;
 
-const eventMediaHttpsUrl = z.url({ protocol: /^https$/, error: 'Use an HTTPS link' });
+const eventMediaHttpsUrl = z.url({
+  protocol: /^https$/,
+  error: 'Please use a link that starts with https://',
+});
 
 function isNonPublicPosterHostname(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, '');
@@ -90,7 +93,7 @@ function isNonPublicPosterHostname(hostname: string): boolean {
 
 /** Poster URLs are consumed by Guests and must not point at a local/private host. */
 export const eventPosterUrlSchema = z
-  .url({ protocol: /^https$/, error: 'Use a public HTTPS poster URL.' })
+  .url({ protocol: /^https$/, error: 'Please use a poster link that starts with https://' })
   .refine(
     (value) => {
       const authority = /^https:\/\/([^/?#]*)/i.exec(value)?.[1] ?? '';
@@ -101,7 +104,7 @@ export const eventPosterUrlSchema = z
       return !isNonPublicPosterHostname(hostname);
     },
     {
-      message: 'Use a public HTTPS poster URL; local and private addresses are not allowed.',
+      message: 'Please use a public poster link that starts with https://',
     },
   );
 
@@ -123,7 +126,7 @@ export const eventMediaSchema = z
       .url({
         protocol: /^https$/,
         hostname: /^(youtube\.com|www\.youtube\.com|m\.youtube\.com|youtu\.be)$/,
-        error: 'Use an HTTPS YouTube link',
+        error: 'Please use a YouTube link that starts with https://',
       })
       .nullable(),
     gallery: z
@@ -183,7 +186,7 @@ export const eventDtoSchema = z.object({
     .string()
     .min(1)
     .max(80)
-    .regex(/^[a-z0-9-]+$/, 'Invalid slug format'),
+    .regex(/^[a-z0-9-]+$/, "This link isn't valid. Please check it and try again."),
   title: z.string().min(1).max(200),
   summary: z.string().max(1000).default(''),
   description: z.string().max(20_000).default(''),
@@ -265,7 +268,7 @@ export const externalEventLocationInputSchema = z
     postalCode: z.string().trim().max(30).optional(),
     country: z.string().trim().max(120).optional(),
     mapUrl: z
-      .url({ protocol: /^https$/, error: 'Use an HTTPS map link' })
+      .url({ protocol: /^https$/, error: 'Please use a map link that starts with https://' })
       .nullable()
       .optional(),
     contact: z
@@ -299,7 +302,7 @@ export const externalVenueReviewDecisionSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['reason'],
-        message: 'A rejection reason is required.',
+        message: 'Please enter a reason for rejecting this.',
       });
   });
 
@@ -339,14 +342,14 @@ export const createEventSchema = createEventBaseSchema.superRefine((event, ctx) 
     ctx.addIssue({
       code: 'custom',
       path: ['venueId'],
-      message: 'Choose a C1RCLE Venue or enter an external location.',
+      message: 'Please choose a C1RCLE Venue or enter another location.',
     });
   }
   if (event.externalLocation && event.slotRequestId) {
     ctx.addIssue({
       code: 'custom',
       path: ['slotRequestId'],
-      message: 'External locations cannot use Venue slot requests.',
+      message: "An event at an outside location can't use a Venue time slot.",
     });
   }
   // Order only, never length: overnight and multi-day events are valid.
@@ -460,8 +463,12 @@ export const createTicketPricingPhaseSchema = z.union([
     id: z.string().min(1).max(64),
     name: z.string().min(1).max(80),
     priceInPaise: z.number().int().positive(),
-    startDate: z.string().regex(/^\d{2}-\d{2}$/, 'DD-MM'),
-    endDate: z.string().regex(/^\d{2}-\d{2}$/, 'DD-MM'),
+    startDate: z
+      .string()
+      .regex(/^\d{2}-\d{2}$/, 'Please write the date as day-month, for example 25-12.'),
+    endDate: z
+      .string()
+      .regex(/^\d{2}-\d{2}$/, 'Please write the date as day-month, for example 25-12.'),
     quantity: z.number().int().nonnegative().nullable(),
   }),
   z.object({
@@ -641,7 +648,8 @@ export const createTicketTierSchema = createTicketTierBaseSchema.superRefine((ti
         ctx.addIssue({
           code: 'custom',
           path: [key],
-          message: 'RSVP tickets cannot include price, pricing phases, door price, or commission.',
+          message:
+            'RSVP tickets are free, so please remove the price, price periods, door price and commission.',
         });
     }
     if (tier.maxPerOrder !== undefined && tier.maxPerOrder !== 1) {
@@ -656,7 +664,7 @@ export const createTicketTierSchema = createTicketTierBaseSchema.superRefine((ti
       ctx.addIssue({
         code: 'custom',
         path: ['priceInPaise'],
-        message: 'Paid tickets require a positive price.',
+        message: 'Please enter a price of more than ₹0 for paid tickets.',
       });
     }
   }
@@ -670,7 +678,10 @@ export const updateTicketTierLimitsSchema = z
     priceInPaise: z.number().int().positive().optional(),
   })
   .strict()
-  .refine((value) => Object.keys(value).length > 0, 'A tier change is required');
+  .refine(
+    (value) => Object.keys(value).length > 0,
+    'Please change at least one detail before you save.',
+  );
 export type UpdateTicketTierLimitsRequest = z.infer<typeof updateTicketTierLimitsSchema>;
 
 export const ticketAddonDtoSchema = z.object({

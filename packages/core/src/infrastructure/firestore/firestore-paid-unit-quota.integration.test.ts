@@ -183,7 +183,7 @@ describe.runIf(EMULATOR)('Firestore active paid-unit quota', () => {
       // Purchased admissions and live holds share the same event-wide cap.
       const totalTen = await createHold(`one-${suffix}`, 1);
       expect(totalTen.status).toBe('active');
-      await expect(createHold(`eleven-${suffix}`, 1)).rejects.toThrow(/maximum of 10 paid/);
+      await expect(createHold(`eleven-${suffix}`, 1)).rejects.toThrow(/up to 10 paid/);
 
       await carts.release(totalTen.id);
       const afterRelease = await createHold(`released-capacity-${suffix}`, 1);
@@ -204,9 +204,7 @@ describe.runIf(EMULATOR)('Firestore active paid-unit quota', () => {
         });
       const afterExpiry = await createHold(`after-expiry-${suffix}`, 9);
       expect(afterExpiry.status).toBe('active');
-      await expect(createHold(`over-expiry-cap-${suffix}`, 1)).rejects.toThrow(
-        /maximum of 10 paid/,
-      );
+      await expect(createHold(`over-expiry-cap-${suffix}`, 1)).rejects.toThrow(/up to 10 paid/);
     } finally {
       const remaining = await db
         .collection('v2_cart_reservations')

@@ -32,7 +32,7 @@ export class WaitlistService {
   }) {
     const user = await this.deps.repositories.users.getById(input.userId);
     if (!user?.emailVerified) {
-      throw new InvalidOperationError('A verified account is required to join a waitlist');
+      throw new InvalidOperationError('Please verify your account before you join the waitlist.');
     }
     const event = await this.deps.repositories.events.getById(input.eventId);
     if (!event) throw new NotFoundError('event', input.eventId);
@@ -65,7 +65,9 @@ export class WaitlistService {
       referralCode: null,
     });
     if ((await this.deps.inventory.getAvailableQuantity(event.id, tier.id)) > 0) {
-      throw new ConflictError('Tickets remain available; waitlist entry is not needed');
+      throw new ConflictError(
+        "Tickets are still available, so you don't need the waitlist. You can book now.",
+      );
     }
     return this.deps.repositories.waitlist.join({
       id: this.deps.config.ids(),
@@ -116,7 +118,7 @@ export class WaitlistService {
       throw new NotFoundError('waitlist_entry', entryId);
     }
     if (!entry.offerReservationId)
-      throw new ConflictError('Waitlist entry has no active inventory offer');
+      throw new ConflictError('There is no active offer for this waitlist spot.');
     const event = await this.deps.repositories.events.getById(entry.eventId);
     const unavailable = event
       ? eventSalesUnavailableReason(event, this.deps.config.clock.now())
@@ -136,7 +138,7 @@ export class WaitlistService {
       ) {
         await this.expire(entry.id, this.deps.config.clock.now());
       }
-      throw new ConflictError('Waitlist reservation is no longer active');
+      throw new ConflictError('Your waitlist ticket reservation is no longer active.');
     }
     const accepted = await this.deps.repositories.waitlist.acceptOffer({
       entryId,
@@ -154,7 +156,7 @@ export class WaitlistService {
     const now = this.deps.config.clock.now();
     if (!entry.offerExpiresAt || Date.parse(entry.offerExpiresAt) <= now.getTime()) {
       await this.expire(entry.id, now);
-      throw new ConflictError('Waitlist reservation has expired');
+      throw new ConflictError('Your waitlist ticket reservation has expired.');
     }
     const hold = entry.offerReservationId
       ? await this.deps.repositories.cartReservations.getById(entry.offerReservationId)
@@ -168,7 +170,7 @@ export class WaitlistService {
     ) {
       if (hold?.status === 'active') await this.deps.repositories.cartReservations.release(hold.id);
       await this.expire(entry.id, now);
-      throw new ConflictError('Waitlist reservation is no longer active');
+      throw new ConflictError('Your waitlist ticket reservation is no longer active.');
     }
     return { entry, holdId: hold.id, expiresAt: hold.expiresAt, pricing: hold.pricing };
   }
@@ -225,7 +227,9 @@ export class WaitlistService {
     if (!queued) return null;
     const recipient = await this.deps.repositories.users.getById(queued.userId);
     if (!recipient?.emailVerified) {
-      throw new ConflictError('The next waitlist account is no longer verified and needs review');
+      throw new ConflictError(
+        'The next person on the waitlist needs to verify their account first.',
+      );
     }
     const actor = guestActor(queued.userId, event.organizationId);
     const now = this.deps.config.clock.now();
@@ -275,7 +279,7 @@ export class WaitlistService {
       (await this.deps.inventory.firstOverbookedTier(hold)) !== null
     ) {
       if (hold.status === 'active') await this.deps.repositories.cartReservations.release(hold.id);
-      throw new ConflictError('No reservable inventory remains for the next waitlist offer');
+      throw new ConflictError('There are no tickets left to offer to the waitlist.');
     }
     const offered = await this.deps.repositories.waitlist.offerNext({
       eventId: event.id,
@@ -287,7 +291,9 @@ export class WaitlistService {
     });
     if (!offered || offered.id !== queued.id) {
       await this.deps.repositories.cartReservations.release(hold.id);
-      throw new ConflictError('Waitlist order changed while reserving the offer');
+      throw new ConflictError(
+        'The waitlist was just updated. Please refresh the page and try again.',
+      );
     }
     return { entry: offered, holdId: hold.id, expiresAt: hold.expiresAt, pricing };
   }

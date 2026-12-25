@@ -126,7 +126,7 @@ const idOrSlugParam = z.object({
     .string()
     .min(1)
     .max(80)
-    .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Invalid id or slug format'),
+    .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, "This link isn't valid. Please check it and try again."),
 });
 
 const slugParam = z.object({
@@ -134,7 +134,7 @@ const slugParam = z.object({
     .string()
     .min(1)
     .max(60)
-    .regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid slug format'),
+    .regex(/^[a-z0-9][a-z0-9-]*$/, "This link isn't valid. Please check it and try again."),
 });
 
 const venueIdParam = z.object({
@@ -142,7 +142,10 @@ const venueIdParam = z.object({
     .string()
     .min(1)
     .max(64)
-    .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Invalid venue id format'),
+    .regex(
+      /^[A-Za-z0-9][A-Za-z0-9_-]*$/,
+      "This venue link isn't valid. Please check it and try again.",
+    ),
 });
 
 const organizationIdParam = z.object({
@@ -150,7 +153,10 @@ const organizationIdParam = z.object({
     .string()
     .min(1)
     .max(64)
-    .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Invalid organization id format'),
+    .regex(
+      /^[A-Za-z0-9][A-Za-z0-9_-]*$/,
+      "This organization link isn't valid. Please check it and try again.",
+    ),
 });
 
 const searchQuerySchema = paginationQuerySchema.extend({
@@ -193,7 +199,7 @@ export default async function publicDiscoveryRoutes(fastify: FastifyInstance) {
           reply,
           request,
           'ticket-access-codes/redeem',
-          new UnauthorizedError('Authentication is required to redeem an access code'),
+          new UnauthorizedError('Please sign in to use an access code.'),
         );
         return reply;
       }
@@ -227,7 +233,10 @@ export default async function publicDiscoveryRoutes(fastify: FastifyInstance) {
     async (request, reply) => {
       const { handle, slug } = request.params as z.infer<typeof vanityParamsSchema>;
       const resolved = await services.referralLinks.resolveVanity(handle, slug);
-      if (!resolved) return reply.status(404).send({ message: 'Link not found' });
+      if (!resolved)
+        return reply
+          .status(404)
+          .send({ message: "We couldn't find this link. It may be wrong or no longer active." });
       const validated = validateV2Response(reply, request, vanityResolutionSchema, resolved);
       if (!validated) return reply;
       return reply.send(validated);

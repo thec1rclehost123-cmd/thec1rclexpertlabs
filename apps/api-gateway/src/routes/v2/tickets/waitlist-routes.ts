@@ -86,7 +86,7 @@ async function unavailableInV1(_request: FastifyRequest, reply: FastifyReply): P
   await reply
     .header('cache-control', 'private, no-store')
     .code(410)
-    .send({ error: { code: 'not_available', message: 'Waitlists are not available in V1.' } });
+    .send({ error: { code: 'not_available', message: "Waitlists aren't available yet." } });
 }
 
 export default async function waitlistRoutes(fastify: FastifyInstance) {

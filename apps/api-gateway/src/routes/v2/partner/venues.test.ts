@@ -1050,7 +1050,7 @@ describe('V2 partners venues slice — slot requests', () => {
     });
     expect(response.statusCode).toBe(422);
     expect(response.json().fieldErrors).toEqual({
-      'eventDraft.tiers.2.command.name': ['Ticket tier name must be unique.'],
+      'eventDraft.tiers.2.command.name': ['Each ticket type needs a different name.'],
     });
     await server.close();
   });
@@ -1082,7 +1082,7 @@ describe('V2 partners venues slice — slot requests', () => {
       headers: { ...READ_HEADERS, 'idempotency-key': nextVenueKey() },
     });
     expect(accepted.statusCode, accepted.body).toBe(409);
-    expect(accepted.json().message).toContain("more than one ticket tier named 'General Entry'");
+    expect(accepted.json().message).toContain("more than one ticket type named 'General Entry'");
     expect((await requests.getById(fixture.request.id))?.status).toBe('pending');
     await server.close();
   });
@@ -1127,7 +1127,7 @@ describe('V2 partners venues slice — slot requests', () => {
       },
     });
     expect(response.statusCode).toBe(400);
-    expect(response.json().message).toContain('no longer eligible for this Host');
+    expect(response.json().message).toContain("can't be used any more");
 
     const outgoing = await server.inject({
       method: 'GET',
@@ -1410,7 +1410,7 @@ describe('V2 partners venues slice — slot requests', () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({
       code: 'validation',
-      message: expect.stringContaining('no longer eligible for this Host'),
+      message: expect.stringContaining("can't be used any more"),
     });
     expect(response.json().message).not.toContain('missing-promoter-org');
 
@@ -1797,7 +1797,9 @@ describe('Host requests require published availability', () => {
       },
     });
     expect(response.statusCode).toBe(400);
-    expect(response.json().message).toContain('fit inside the Venue-published availability window');
+    expect(response.json().message).toContain(
+      "Your event's time must fit inside the Venue's open time slot.",
+    );
     await server.close();
   });
 });

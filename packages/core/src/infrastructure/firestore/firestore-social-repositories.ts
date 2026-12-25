@@ -144,7 +144,7 @@ export class FirestoreSocialNotificationRepository implements SocialNotification
           notification.eventChangeResponse.respondedBy !== userId ||
           notification.eventChangeResponse.response !== response
         ) {
-          throw new ConflictError('A different response is already recorded for this event change');
+          throw new ConflictError("You've already given a different answer for this event change.");
         }
         return { notification, replayed: true };
       }

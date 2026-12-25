@@ -3,6 +3,8 @@ import {
   InvalidOperationError,
   NotFoundError,
   VersionConflictError,
+  InternalCheckError,
+  InternalConflictError,
 } from '../../domain/errors.js';
 import { bumpVersion } from '../../domain/identity.js';
 import { admissionLedger } from '../../domain/models/admission-ledger.js';
@@ -358,7 +360,9 @@ export class MemorySlotRequestRepository implements SlotRequestRepository {
           Date.parse(slot.endTime) > Date.parse(implicitSlot.startTime),
       )
     ) {
-      throw new InvalidOperationError('The selected time is no longer available');
+      throw new InvalidOperationError(
+        'This time is no longer available. Please choose another one.',
+      );
     }
     const index = implicitSlot ? slots.length : slots.findIndex((slot) => slot.id === slotId);
     const slot = implicitSlot ?? slots[index];
@@ -373,7 +377,9 @@ export class MemorySlotRequestRepository implements SlotRequestRepository {
           Date.parse(existing.endTime) > Date.parse(slot.startTime),
       )
     ) {
-      throw new InvalidOperationError('The selected time is no longer available');
+      throw new InvalidOperationError(
+        'This time is no longer available. Please choose another one.',
+      );
     }
     if (slot.visibleToHostIds && !slot.visibleToHostIds.includes(request.hostId)) {
       throw new Error('This Venue slot is not available to this Host');
@@ -433,11 +439,11 @@ export class MemorySlotRequestRepository implements SlotRequestRepository {
     const request = this.requests.get(slotRequestId);
     if (!request || request.hostId !== hostId || request.status !== 'accepted' || !request.slotId) {
       throw new InvalidOperationError(
-        'An accepted Host slot request is required to create this event',
+        'The Venue must accept your slot request before you can create this event.',
       );
     }
     if (request.eventId && request.eventId !== eventId) {
-      throw new InvalidOperationError('This accepted slot already has an event');
+      throw new InvalidOperationError('This time slot already has an event.');
     }
     const updated =
       request.eventId === eventId
@@ -478,7 +484,7 @@ export class MemorySlotRequestRepository implements SlotRequestRepository {
       currentSlot.requestingHostId !== stored.hostId ||
       (currentSlot.status !== 'pending' && !(replay && currentSlot.status === 'booked'))
     ) {
-      throw new InvalidOperationError('The Venue slot is no longer held by this request');
+      throw new InvalidOperationError('This time slot is no longer reserved for this request.');
     }
     const start = Date.parse(event.startAt);
     const end = Date.parse(event.endAt ?? '');
@@ -490,7 +496,7 @@ export class MemorySlotRequestRepository implements SlotRequestRepository {
       end > Date.parse(currentSlot.endTime)
     )
       throw new InvalidOperationError(
-        'Event date and time must fit within the accepted Venue slot',
+        "The event's date and time must be inside the time slot the Venue accepted.",
       );
     if (
       [...eventRepo.events.values()].some(
@@ -503,7 +509,7 @@ export class MemorySlotRequestRepository implements SlotRequestRepository {
           eventEffectiveEndAt(existing) > start,
       )
     )
-      throw new InvalidOperationError('The accepted Venue slot conflicts with another event');
+      throw new InvalidOperationError('Another event is already using this Venue time slot.');
     if (
       slots.some(
         (existing) =>
@@ -514,29 +520,27 @@ export class MemorySlotRequestRepository implements SlotRequestRepository {
           Date.parse(existing.endTime) > start,
       )
     )
-      throw new InvalidOperationError('The accepted event conflicts with a Venue calendar slot');
+      throw new InvalidOperationError('The Venue is already booked at this time.');
     const existingEvent = eventRepo.events.get(event.id);
     const existingTiers = tiers.map((tier) => catalog.tiers.get(tier.id));
     const existingPromos = promos.map((promo) => catalog.promos.get(promo.id));
     const existingAssignments = assignments.map((item) => catalog.assignments.get(item.id));
     if (existingEvent && !replay)
-      throw new InvalidOperationError('The proposed event identifier is already in use');
+      throw new InternalCheckError('The proposed event identifier is already in use');
     if (
       existingEvent &&
       (existingEvent.organizationId !== stored.hostId || existingEvent.venueId !== stored.venueId)
     )
-      throw new InvalidOperationError('The accepted event identifier belongs to another record');
+      throw new InternalCheckError('The accepted event identifier belongs to another record');
     if (
       replay &&
       [...existingTiers, ...existingPromos, ...existingAssignments].some(
         (item) => item && item.eventId !== event.id,
       )
     )
-      throw new InvalidOperationError(
-        'An accepted event catalog identifier belongs to another event',
-      );
+      throw new InternalCheckError('An accepted event catalog identifier belongs to another event');
     if ([...existingTiers, ...existingPromos, ...existingAssignments].some(Boolean) && !replay) {
-      throw new InvalidOperationError('A proposed event catalog identifier is already in use');
+      throw new InternalCheckError('A proposed event catalog identifier is already in use');
     }
     if (
       replay &&
@@ -555,7 +559,7 @@ export class MemorySlotRequestRepository implements SlotRequestRepository {
           ? catalog.promos
           : catalog.assignments;
       if (map.has(candidate.id) && !replay)
-        throw new InvalidOperationError('Catalog identifier in use');
+        throw new InternalCheckError('Catalog identifier in use');
     }
     this.requests.set(acceptedRequest.id, acceptedRequest);
     const nextSlots = [...slots];
@@ -631,10 +635,12 @@ export class MemoryVenueSlotRepository implements VenueSlotRepository {
     const venueSlots = this.slots.get(slot.venueId) ?? [];
     const current = venueSlots.find((candidate) => candidate.id === slot.id);
     if (!current || current.venueId !== slot.venueId) {
-      throw new InvalidOperationError('The Venue availability is no longer available');
+      throw new InvalidOperationError('This time slot is no longer available.');
     }
     if (current.version !== slot.version || current.status !== 'open') {
-      throw new InvalidOperationError('Only unused open availability can be unpublished');
+      throw new InvalidOperationError(
+        "This time slot is already requested or booked, so it can't be removed.",
+      );
     }
     this.slots.set(
       slot.venueId,
@@ -712,7 +718,7 @@ export class MemoryEventCatalogRepository implements EventCatalogRepository {
         )
     )
       throw new InvalidOperationError(
-        'Inventory cannot be reduced below sold and held commitments',
+        "You can't go below the number of tickets already sold or being booked.",
       );
     casSet(this.tiers, tier);
   }
@@ -814,7 +820,7 @@ export class MemoryPlatformSettingsRepository implements PlatformSettingsReposit
       const previous = pending.get(policy.version);
       if (previous && JSON.stringify(previous) !== JSON.stringify(policy))
         throw new ConflictError(
-          'A booking fee policy version cannot be reused with different terms',
+          'This booking fee version is already used. Please save your changes as a new version.',
         );
       pending.set(policy.version, policy);
     }
@@ -1020,7 +1026,7 @@ export class MemoryOrderRepository implements OrderRepository {
 
   async completeFulfilment(input: FulfilmentCompletionInput) {
     const store = this.fulfilmentStore;
-    if (!store) throw new InvalidOperationError('Atomic fulfillment storage is unavailable');
+    if (!store) throw new InternalCheckError('Atomic fulfillment storage is unavailable');
     const order = this.orders.get(input.orderId) ?? null;
     const result = completeOrderFulfilment(input, {
       order,
@@ -1048,7 +1054,7 @@ export class MemoryOrderRepository implements OrderRepository {
           JSON.stringify(storedEvent.payload.receiptFacts) !==
             JSON.stringify(input.event.payload.receiptFacts)))
     )
-      throw new ConflictError('Fulfillment intent identity conflict');
+      throw new InternalConflictError('Fulfillment intent identity conflict');
     // No await: the receipt intent and completed marker share one storage critical section.
     store.outbox.persist(input.event);
     if (result !== order) {
@@ -1060,7 +1066,7 @@ export class MemoryOrderRepository implements OrderRepository {
 
   async beginRefundRequest(input: RefundIntakeInput) {
     if (!this.refundIntake)
-      throw new InvalidOperationError('Atomic refund intake storage is unavailable');
+      throw new InternalCheckError('Atomic refund intake storage is unavailable');
     const result = prepareRefundIntake(
       input,
       this.orders.get(input.request.orderId) ?? null,
@@ -1085,12 +1091,12 @@ export class MemoryOrderRepository implements OrderRepository {
 
   async acquireRsvp(input: RsvpAcquisition) {
     const line = input.order.lines[0];
-    if (!line) throw new InvalidOperationError('Invalid RSVP allocation');
-    if (!this.rsvp) throw new InvalidOperationError('Atomic RSVP storage is unavailable');
+    if (!line) throw new InternalCheckError('Invalid RSVP allocation');
+    if (!this.rsvp) throw new InternalCheckError('Atomic RSVP storage is unavailable');
     const existing = this.orders.get(input.order.id);
     if (existing) {
       if (existing.status !== 'paid' || existing.userId !== input.order.userId)
-        throw new ConflictError('This RSVP is no longer available');
+        throw new ConflictError('This RSVP is no longer available.');
       return {
         order: existing,
         entitlements: [...this.rsvp.entitlements.entitlements.values()].filter(
@@ -1116,7 +1122,7 @@ export class MemoryOrderRepository implements OrderRepository {
   }
 
   async cancelRsvp(orderId: EntityId, userId: EntityId, now: Date) {
-    if (!this.rsvp) throw new InvalidOperationError('Atomic RSVP storage is unavailable');
+    if (!this.rsvp) throw new InternalCheckError('Atomic RSVP storage is unavailable');
     const result = cancelledRsvp(
       this.orders.get(orderId) ?? null,
       [...this.rsvp.entitlements.entitlements.values()].filter(
@@ -1325,7 +1331,7 @@ export class MemoryEntitlementRepository implements EntitlementRepository {
         _outboxEvent.payload.purchaserUserId !== entitlement.userId ||
         _outboxEvent.payload.holderUserId !== currentEntitlementHolderId(entitlement)
       ) {
-        throw new ConflictError('Issuance event does not match its ticket');
+        throw new InternalConflictError('Issuance event does not match its ticket');
       }
       const existing = this.entitlements.get(entitlement.id);
       if (!existing && entitlement.fulfillmentRequired) {
@@ -1338,7 +1344,9 @@ export class MemoryEntitlementRepository implements EntitlementRepository {
           order.organizationId !== entitlement.organizationId ||
           order.userId !== entitlement.userId
         )
-          throw new ConflictError('The captured order is not eligible to issue this ticket');
+          throw new InternalConflictError(
+            'The captured order is not eligible to issue this ticket',
+          );
       }
       if (existing) {
         if (
@@ -1352,7 +1360,9 @@ export class MemoryEntitlementRepository implements EntitlementRepository {
               (entitlement.orderId.startsWith('RSVP-') ? 'free_rsvp' : 'paid')) ||
           existing.scanCountAllowed !== entitlement.scanCountAllowed
         ) {
-          throw new ConflictError('Ticket id is already associated with a different issuance');
+          throw new InternalConflictError(
+            'Ticket id is already associated with a different issuance',
+          );
         }
         this.issuanceOutbox?.persist(_outboxEvent);
         return;
@@ -1411,10 +1421,10 @@ export class MemoryEntitlementRepository implements EntitlementRepository {
       input.replacement.refundLock ||
       input.replacement.pendingTransferId
     ) {
-      throw new ConflictError('The replacement ticket does not match the source ticket');
+      throw new InternalConflictError('The replacement ticket does not match the source ticket');
     }
     if (this.entitlements.has(input.replacement.id)) {
-      throw new ConflictError('The replacement ticket already exists');
+      throw new InternalConflictError('The replacement ticket already exists');
     }
     const source = supersedeEntitlementForUpgrade(current, input.replacement.id, input.now);
     this.entitlements.set(source.id, source);
@@ -1492,7 +1502,8 @@ export class MemoryEntitlementRepository implements EntitlementRepository {
         return {
           admitted: false,
           denyReason: 'event_closed' as const,
-          denyMessage: 'The event venue changed. Reauthorize this device.',
+          denyMessage:
+            'The venue for this event changed. Ask your manager to approve this phone again.',
           entitlement: current,
           scansUsed: current?.scanCount ?? 0,
           scansAllowed: current?.scanCountAllowed ?? 0,
@@ -1515,7 +1526,7 @@ export class MemoryEntitlementRepository implements EntitlementRepository {
       if (options?.admissionAudit) {
         const event = this.admissionEvents?.events.get(eventId);
         if (!event || !this.admissionLedger)
-          throw new InvalidOperationError('Atomic admission ledger is unavailable');
+          throw new InternalCheckError('Atomic admission ledger is unavailable');
         const scan = admissionLedger(
           decision.entitlement,
           current?.scanCount ?? 0,
@@ -1563,7 +1574,8 @@ export class MemoryEntitlementRepository implements EntitlementRepository {
         : 'Event unavailable';
       if (reason) throw new ConflictError(reason);
     }
-    if (this.transfers.has(transfer.id)) throw new ConflictError('Transfer already exists');
+    if (this.transfers.has(transfer.id))
+      throw new ConflictError('A transfer for this ticket already exists.');
     const entitlement = this.entitlements.get(transfer.entitlementId);
     if (!entitlement) throw new NotFoundError('Ticket', transfer.entitlementId);
     const currentHolder = currentEntitlementHolderId(entitlement);
@@ -1581,7 +1593,7 @@ export class MemoryEntitlementRepository implements EntitlementRepository {
       entitlement.refundLock ||
       entitlement.pendingTransferId
     ) {
-      throw new ConflictError('This ticket cannot be transferred now');
+      throw new ConflictError("This ticket can't be transferred right now.");
     }
     const next = bumpVersion(entitlement, new Date());
     this.entitlements.set(entitlement.id, { ...next, pendingTransferId: transfer.id });
@@ -1602,7 +1614,7 @@ export class MemoryEntitlementRepository implements EntitlementRepository {
     if (!transfer) throw new NotFoundError('Ticket transfer', input.transferId);
     const entitlement = this.entitlements.get(transfer.entitlementId);
     if (!entitlement || entitlement.pendingTransferId !== transfer.id) {
-      throw new ConflictError('This ticket transfer is no longer pending');
+      throw new ConflictError('This ticket transfer is already finished or was cancelled.');
     }
     if (input.action === 'cancel' && input.actorUserId !== transfer.senderUserId) {
       throw new NotFoundError('Ticket transfer', input.transferId);
@@ -1625,7 +1637,7 @@ export class MemoryEntitlementRepository implements EntitlementRepository {
     }
     const isExpired = Date.parse(transfer.expiresAt) <= now.getTime();
     if (input.action === 'expire' && !isExpired) {
-      throw new ConflictError('This ticket transfer has not expired');
+      throw new ConflictError('This ticket transfer is still active.');
     }
     const status = isExpired
       ? 'expired'
@@ -1667,7 +1679,7 @@ export class MemoryEntitlementRepository implements EntitlementRepository {
   }): Promise<{ transfer: TicketTransfer; entitlement: Entitlement }> {
     const transfer = this.transfers.get(input.transferId);
     if (!transfer || transfer.status !== 'frozen') {
-      throw new ConflictError('Only a frozen ticket transfer can be released');
+      throw new ConflictError("This ticket transfer isn't on hold.");
     }
     const entitlement = this.entitlements.get(transfer.entitlementId);
     if (
@@ -1677,7 +1689,7 @@ export class MemoryEntitlementRepository implements EntitlementRepository {
       entitlement.scanCount > 0 ||
       entitlement.refundLock
     ) {
-      throw new ConflictError('The frozen ticket can no longer be released');
+      throw new ConflictError("This ticket can't be taken off hold any more.");
     }
     const now = input.now ?? new Date();
     const released = { ...bumpVersion(entitlement, now), pendingTransferId: null };

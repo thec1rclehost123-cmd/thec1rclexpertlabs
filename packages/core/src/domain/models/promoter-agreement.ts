@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { InvalidOperationError } from '../errors.js';
+import { InvalidOperationError, InternalCheckError } from '../errors.js';
 import { bumpVersion } from '../identity.js';
 
 import type { EntityId } from '../identity.js';
@@ -46,14 +46,10 @@ export function recordPromoterAgreementAcceptance(
   allowTestFixture: boolean,
 ): OnboardingRequest {
   if (request.requestedType !== 'promoter') {
-    throw new InvalidOperationError(
-      'Promoter agreement can only be accepted by Promoter applicants',
-    );
+    throw new InvalidOperationError('Only a Promoter can accept this agreement.');
   }
   if (artifact.status === 'test_fixture' && !allowTestFixture) {
-    throw new InvalidOperationError(
-      'Test fixture agreement is available only in emulator/test mode',
-    );
+    throw new InternalCheckError('Test fixture agreement is available only in emulator/test mode');
   }
   const existing = request.promoterAgreementAcceptances?.find(
     (acceptance) => acceptance.version === artifact.version,
@@ -63,7 +59,7 @@ export function recordPromoterAgreementAcceptance(
       existing.textSha256 !== artifact.textSha256 ||
       existing.artifactStatus !== artifact.status
     ) {
-      throw new InvalidOperationError('Agreement content changed without a version change');
+      throw new InternalCheckError('Agreement content changed without a version change');
     }
     return request;
   }

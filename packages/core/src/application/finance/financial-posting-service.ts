@@ -2,6 +2,7 @@ import {
   IdempotencyConflictError,
   InvalidOperationError,
   NotFoundError,
+  InternalCheckError,
 } from '../../domain/errors.js';
 import {
   assertFinancialComponents,
@@ -70,15 +71,15 @@ function nonZero(
 
 export function buildTicketSaleJournals(input: TicketSalePostingInput): FinancialJournal[] {
   if (input.sourceType === 'door_electronic_sale' && !input.providerConfirmed) {
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       'An electronic door sale requires provider or terminal confirmation',
     );
   }
   if (input.sourceType === 'online_payment_capture' && !input.providerConfirmed) {
-    throw new InvalidOperationError('An online sale requires provider capture confirmation');
+    throw new InternalCheckError('An online sale requires provider capture confirmation');
   }
   if (input.sourceType !== 'door_cash_sale' && input.paymentId === null) {
-    throw new InvalidOperationError('An electronic sale requires a provider payment id');
+    throw new InternalCheckError('An electronic sale requires a provider payment id');
   }
   const saleComponents: FinancialComponentBreakdown = {
     ticketFaceValuePaise: input.ticketFaceValuePaise,
@@ -401,7 +402,7 @@ export class FinancialPostingService {
     postedAt?: Date;
   }): Promise<FinancialJournal[]> {
     const [reservation] = await this.journals.findBySource('payout_reservation', input.payoutId);
-    if (!reservation) throw new InvalidOperationError('Payout reservation journal is missing');
+    if (!reservation) throw new InternalCheckError('Payout reservation journal is missing');
     return this.journals.postBatch([
       createReversalJournal({
         original: reservation,
@@ -426,7 +427,7 @@ export class FinancialPostingService {
     postedAt?: Date;
   }): Promise<FinancialJournal[]> {
     const [reservation] = await this.journals.findBySource('payout_reservation', input.payoutId);
-    if (!reservation) throw new InvalidOperationError('Payout reservation journal is missing');
+    if (!reservation) throw new InternalCheckError('Payout reservation journal is missing');
     return this.journals.postBatch([
       createPostedJournal({
         organizationId: input.organizationId,
@@ -476,7 +477,10 @@ export class FinancialPostingService {
     readonly postedAt?: Date;
   }): Promise<FinancialJournal[]> {
     if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise <= 0) {
-      throw new InvalidOperationError('Refund amount must be positive integer paise');
+      throw new InternalCheckError(
+        'Refund amount must be positive integer paise',
+        'The refund amount must be more than ₹0.',
+      );
     }
     const requestedComponents = input.refundComponents;
     const componentAmounts: number[] = requestedComponents
@@ -493,7 +497,7 @@ export class FinancialPostingService {
       (componentAmounts.some((amount) => !Number.isSafeInteger(amount) || amount < 0) ||
         componentAmounts.reduce((sum, amount) => sum + amount, 0) !== input.amountPaise)
     )
-      throw new InvalidOperationError('Refund components must equal the approved refund amount');
+      throw new InternalCheckError('Refund components must equal the approved refund amount');
     const exactComponents = requestedComponents
       ? {
           refundedAdmissionPaise: requestedComponents.admissionPaise,
@@ -582,7 +586,10 @@ export class FinancialPostingService {
       journal.idempotencyKey.endsWith(':allocation'),
     );
     if (!collection || !allocation || !collection.components) {
-      throw new InvalidOperationError('Refund requires the original posted sale journals');
+      throw new InternalCheckError(
+        'Refund requires the original posted sale journals',
+        "The payment records for this order aren't ready yet. Please ask the finance team to check it.",
+      );
     }
     const collectedCredits = collection.lines.filter((entry) => entry.side === 'credit');
     const orderJournals = await this.journals.findByOrderId(input.orderId);
@@ -620,14 +627,16 @@ export class FinancialPostingService {
             .filter((entry) => entry.side === 'debit' && entry.account === account)
             .reduce((total, entry) => total + entry.amountPaise, 0);
           if (legacyAmount > 0 && account === 'platform_fee_revenue')
-            throw new InvalidOperationError(
+            throw new InternalCheckError(
               'Original refund fee components require financial review',
+              'The finance team needs to check this refund first.',
             );
           return sum + legacyAmount;
         }, 0);
         if (amount > originalAmounts[key] - consumed)
-          throw new InvalidOperationError(
+          throw new InternalCheckError(
             'Refund component exceeds the original remaining paid component',
+            "The refund can't be more than what the customer paid.",
           );
       }
     }
@@ -647,7 +656,10 @@ export class FinancialPostingService {
     };
     const customerTotal = collectedCredits.reduce((sum, entry) => sum + entry.amountPaise, 0);
     if (input.previouslyRefundedPaise + input.amountPaise > customerTotal) {
-      throw new InvalidOperationError('Refund exceeds the original customer payment');
+      throw new InternalCheckError(
+        'Refund exceeds the original customer payment',
+        "The refund can't be more than what the customer paid.",
+      );
     }
     const collectionWeights = collectedCredits.map((entry) => entry.amountPaise);
     const recognizedConsumed = consumedByKey(':recognition');
@@ -668,8 +680,9 @@ export class FinancialPostingService {
         );
         const remaining = indices.map((index) => remainingCredits[index] ?? 0);
         if (amount > remaining.reduce((sum, balance) => sum + balance, 0))
-          throw new InvalidOperationError(
+          throw new InternalCheckError(
             'Refund component exceeds the original remaining paid component',
+            "The refund can't be more than what the customer paid.",
           );
         const shares = allocateProRata(amount, remaining);
         indices.forEach((index, position) => {
@@ -677,8 +690,9 @@ export class FinancialPostingService {
         });
       }
       if (recognized.reduce((sum, amount) => sum + amount, 0) !== input.amountPaise)
-        throw new InvalidOperationError(
+        throw new InternalCheckError(
           'Original journal does not support these refund components',
+          'The finance team needs to check this refund first.',
         );
     }
     const refundedTicketRevenue = collectedCredits.reduce(
@@ -837,7 +851,7 @@ export class FinancialPostingService {
   /** Reserve disputed funds against future payable before the provider outcome. */
   async postChargebackHold(input: ChargebackPostingInput): Promise<FinancialJournal[]> {
     if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise <= 0) {
-      throw new InvalidOperationError('Chargeback amount must be positive integer paise');
+      throw new InternalCheckError('Chargeback amount must be positive integer paise');
     }
     const saleJournals = await this.journals.findByOrderId(input.orderId);
     const allocation = saleJournals.find((journal) =>
@@ -847,7 +861,7 @@ export class FinancialPostingService {
       journal.idempotencyKey.endsWith(':collection'),
     );
     if (!allocation || !collection) {
-      throw new InvalidOperationError('Chargeback requires the original posted sale journals');
+      throw new InternalCheckError('Chargeback requires the original posted sale journals');
     }
     const allocationCredits = collection.accountingPolicy.holdsOnDispute
       ? allocation.lines.filter((entry) => entry.side === 'credit')
@@ -918,10 +932,10 @@ export class FinancialPostingService {
 
   async settleChargebackLoss(input: ChargebackPostingInput): Promise<FinancialJournal[]> {
     const [hold] = await this.postChargebackHold(input);
-    if (!hold) throw new InvalidOperationError('Chargeback hold was not posted');
+    if (!hold) throw new InternalCheckError('Chargeback hold was not posted');
     const deductedPaise = input.providerDeductedPaise ?? input.amountPaise;
     if (deductedPaise !== input.amountPaise) {
-      throw new InvalidOperationError('Partial provider dispute deductions require reconciliation');
+      throw new InternalCheckError('Partial provider dispute deductions require reconciliation');
     }
     return this.journals.postBatch([
       createPostedJournal({
@@ -964,7 +978,7 @@ export class FinancialPostingService {
 
   async releaseChargebackHold(input: ChargebackPostingInput): Promise<FinancialJournal[]> {
     const [hold] = await this.postChargebackHold(input);
-    if (!hold) throw new InvalidOperationError('Chargeback hold was not posted');
+    if (!hold) throw new InternalCheckError('Chargeback hold was not posted');
     return this.journals.postBatch([
       createReversalJournal({
         original: hold,
@@ -991,7 +1005,7 @@ export class FinancialPostingService {
         postedAt: input.postedAt,
       }),
     ]);
-    if (!posted) throw new InvalidOperationError('Journal repository returned no reversal');
+    if (!posted) throw new InternalCheckError('Journal repository returned no reversal');
     return posted;
   }
 
@@ -1006,9 +1020,9 @@ export class FinancialPostingService {
     readonly postedAt?: Date;
   }): Promise<FinancialJournal[]> {
     const reason = input.reason.trim();
-    if (!reason) throw new InvalidOperationError('A manual adjustment requires a reason');
+    if (!reason) throw new InvalidOperationError('Please enter a reason for this adjustment.');
     if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise <= 0) {
-      throw new InvalidOperationError('A manual adjustment requires positive integer paise');
+      throw new InvalidOperationError('The adjustment amount must be more than ₹0.');
     }
     const payableSide = input.direction === 'credit' ? 'credit' : 'debit';
     const controlSide = payableSide === 'credit' ? 'debit' : 'credit';
@@ -1063,7 +1077,7 @@ interface ChargebackPostingInput {
 /** Largest-remainder integer allocation with stable index tie-breaking. */
 function allocateProRata(amountPaise: number, weights: readonly number[]): number[] {
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
-  if (totalWeight <= 0) throw new InvalidOperationError('Cannot allocate across zero weight');
+  if (totalWeight <= 0) throw new InternalCheckError('Cannot allocate across zero weight');
   const exact = weights.map((weight) => (amountPaise * weight) / totalWeight);
   const allocated = exact.map(Math.floor);
   let remainder = amountPaise - allocated.reduce((sum, amount) => sum + amount, 0);

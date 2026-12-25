@@ -160,7 +160,7 @@ describe('TicketService transfer controls', () => {
     const { service: tickets } = service(true, { manifestsDisabled: true, drainComplete: true });
     await expect(
       tickets.requestTransfer(ticket.id, 'a'.repeat(255) + '@example.test', actor('USR-sender')),
-    ).rejects.toThrow('A valid recipient email is required for ticket transfer');
+    ).rejects.toThrow('Please enter a valid email address for the person getting this ticket.');
   });
 
   it('supports V1 online transfers without enabling provisional M5 flags', async () => {
@@ -207,7 +207,9 @@ describe('TicketService transfer controls', () => {
 
     await expect(
       tickets.requestTransfer(ticket.id, 'recipient@example.test', actor('USR-sender')),
-    ).rejects.toThrow(/event cover is reserved or frozen/);
+    ).rejects.toThrow(
+      "This ticket can't be transferred while its cover is being used or is on hold.",
+    );
   });
 
   it('creates an email-bound invite without revealing whether its recipient has an account', async () => {
@@ -420,7 +422,7 @@ describe('TicketService transfer controls', () => {
 
     await expect(
       tickets.requestTransfer(ticket.id, 'recipient@example.test', actor('USR-sender')),
-    ).rejects.toThrow(/Free RSVPs cannot be transferred/);
+    ).rejects.toThrow("Free RSVPs can't be transferred.");
   });
 
   it('binds acceptance to the recipient account and returns the ticket only to that holder', async () => {
@@ -513,7 +515,7 @@ describe('TicketService material event-change responses', () => {
     expect(await entitlements.getById(ticket.id)).toMatchObject({ status: 'valid', scanCount: 0 });
     await expect(
       tickets.respondToMaterialEventChange(ticket.id, 2, 'refund_requested', actor('USR-sender')),
-    ).rejects.toThrow(/different response is already recorded/);
+    ).rejects.toThrow("You've already given a different answer for this event change.");
   });
 
   it('allows only the current holder to accept and only the purchaser to request refund review', async () => {
@@ -648,7 +650,7 @@ describe('M3 purchaser roster and invitation previews', () => {
       canTransfer: true,
     });
     await expect(tickets.listPurchasedManagement(actor(''), { limit: 7 })).rejects.toThrow(
-      /Sign in/,
+      /sign in/,
     );
   });
 
@@ -660,7 +662,7 @@ describe('M3 purchaser roster and invitation previews', () => {
       'recipient@example.test',
       actor('USR-sender'),
     );
-    await expect(tickets.previewTransfer(invite.id, actor(''))).rejects.toThrow(/Sign in/);
+    await expect(tickets.previewTransfer(invite.id, actor(''))).rejects.toThrow(/sign in/);
     await expect(
       tickets.previewTransfer(invite.id, actor('USR-unverified')),
     ).rejects.toBeInstanceOf(NotFoundError);

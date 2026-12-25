@@ -1,4 +1,4 @@
-import { InvalidOperationError, NotFoundError } from '../../domain/errors.js';
+import { InvalidOperationError, NotFoundError, InternalCheckError } from '../../domain/errors.js';
 import { isExecutable } from '../../domain/models/admin-authority.js';
 import {
   beginProcessing,
@@ -55,10 +55,10 @@ export class AdminPayoutService {
     const admin = await this.authority.authorize(adminUserId, 'PAYOUT_FREEZE');
     const proposal = await this.authority.getProposal(adminUserId, proposalId);
     if (proposal.action !== 'PAYOUT_FREEZE') {
-      throw new InvalidOperationError('This proposal does not freeze a payout');
+      throw new InvalidOperationError("This request isn't for putting a payout on hold.");
     }
     if (!isExecutable(proposal)) {
-      throw new InvalidOperationError('This proposal has not been approved by a second admin');
+      throw new InvalidOperationError('A second admin needs to approve this request first.');
     }
     const payoutId = readPayoutIdPayload(proposal.payload);
     const payout = await this.requirePayout(payoutId);
@@ -87,10 +87,10 @@ export class AdminPayoutService {
     const admin = await this.authority.authorize(adminUserId, 'PAYOUT_RELEASE');
     const proposal = await this.authority.getProposal(adminUserId, proposalId);
     if (proposal.action !== 'PAYOUT_RELEASE') {
-      throw new InvalidOperationError('This proposal does not release a payout');
+      throw new InvalidOperationError("This request isn't for releasing a payout.");
     }
     if (!isExecutable(proposal)) {
-      throw new InvalidOperationError('This proposal has not been approved by a second admin');
+      throw new InvalidOperationError('A second admin needs to approve this request first.');
     }
     const payoutId = readPayoutIdPayload(proposal.payload);
     const payout = await this.requirePayout(payoutId);
@@ -229,7 +229,10 @@ export class AdminPayoutService {
 function readPayoutIdPayload(payload: Record<string, unknown>): string {
   const payoutId = payload.payoutId;
   if (typeof payoutId !== 'string' || payoutId.length === 0) {
-    throw new InvalidOperationError('Proposal payload is missing `payoutId`');
+    throw new InternalCheckError(
+      'Proposal payload is missing `payoutId`',
+      'Please choose a payout for this request.',
+    );
   }
   return payoutId;
 }

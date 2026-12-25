@@ -553,7 +553,9 @@ describe('executing an approved refund', () => {
       },
     });
     expect(response.statusCode, response.body).toBe(400);
-    expect(response.body).toContain('selecting every active ticket');
+    expect(response.body).toContain(
+      'To refund the full amount, please select all the active tickets.',
+    );
     expect(await services.repos().orders.getById(orderId)).toMatchObject({
       status: 'paid',
       refundedPaise: 0,

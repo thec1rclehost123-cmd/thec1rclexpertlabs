@@ -41,7 +41,7 @@ describe('MemoryComplimentaryAllocationRepository', () => {
     expect(replay.allocation.claimedCount).toBe(1);
     await expect(
       repository.issueClaim({ ...input, claimId: 'claim_2', orderId: 'COMP-order_2' }),
-    ).rejects.toThrow(/already has a claim/);
+    ).rejects.toThrow('This person already has a free ticket from this set.');
     const second = await repository.issueClaim({
       ...input,
       claimId: 'claim_2',
@@ -57,6 +57,6 @@ describe('MemoryComplimentaryAllocationRepository', () => {
         orderId: 'COMP-order_3',
         recipientUserId: 'guest_3',
       }),
-    ).rejects.toThrow(/quota is exhausted/);
+    ).rejects.toThrow(/have been given out/);
   });
 });

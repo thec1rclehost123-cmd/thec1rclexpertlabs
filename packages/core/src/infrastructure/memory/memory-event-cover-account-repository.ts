@@ -1,4 +1,9 @@
-import { ConflictError, InvalidOperationError, NotFoundError } from '../../domain/errors.js';
+import {
+  InvalidOperationError,
+  NotFoundError,
+  InternalConflictError,
+  InternalCheckError,
+} from '../../domain/errors.js';
 import { newVersionedEntity } from '../../domain/identity.js';
 import {
   confirmEventCoverRedemptionChallenge,
@@ -47,7 +52,9 @@ export class MemoryEventCoverAccountRepository implements EventCoverAccountRepos
         !sameIssuance(current, account) ||
         !issuanceEntryMatches(existingEntry, current)
       ) {
-        throw new ConflictError('Event cover account already exists with different issuance terms');
+        throw new InternalConflictError(
+          'Event cover account already exists with different issuance terms',
+        );
       }
       return current;
     }
@@ -119,7 +126,10 @@ export class MemoryEventCoverAccountRepository implements EventCoverAccountRepos
     const current = this.challenges.get(challenge.id);
     if (current) {
       if (!sameChallenge(current, challenge)) {
-        throw new ConflictError('Cover redemption challenge id is already used');
+        throw new InternalConflictError(
+          'Cover redemption challenge id is already used',
+          'Please start this cover request again.',
+        );
       }
       return current;
     }
@@ -152,7 +162,7 @@ export class MemoryEventCoverAccountRepository implements EventCoverAccountRepos
     const expired = expireEventCoverRedemptionChallenge(challenge, now);
     const account = this.requireAccount(challenge.accountId);
     const reserve = this.entries.get(eventCoverEntryId(account.id, challenge.id, 'reserve'));
-    if (!reserve) throw new InvalidOperationError('Expired cover request has no reservation');
+    if (!reserve) throw new InternalCheckError('Expired cover request has no reservation');
     const priorEntries = [...this.entries.values()].filter(
       (entry) => entry.accountId === account.id,
     );
@@ -196,7 +206,7 @@ export class MemoryEventCoverAccountRepository implements EventCoverAccountRepos
     if (challenge.status === 'consumed') {
       const account = this.requireAccount(challenge.accountId);
       const entry = this.entries.get(eventCoverEntryId(account.id, challenge.id, 'capture'));
-      if (!entry) throw new InvalidOperationError('Consumed cover redemption has no capture fact');
+      if (!entry) throw new InternalCheckError('Consumed cover redemption has no capture fact');
       return { account, entry };
     }
     if (
@@ -205,7 +215,9 @@ export class MemoryEventCoverAccountRepository implements EventCoverAccountRepos
       Date.parse(challenge.expiresAt) <= now.getTime() ||
       this.consumingChallenges.has(challengeId)
     ) {
-      throw new InvalidOperationError('Cover redemption is not confirmed or has expired');
+      throw new InvalidOperationError(
+        "This cover request wasn't confirmed or has expired. Please start again.",
+      );
     }
     this.consumingChallenges.add(challengeId);
     try {
@@ -228,7 +240,10 @@ export class MemoryEventCoverAccountRepository implements EventCoverAccountRepos
         existing.terminalId !== input.terminalId ||
         existing.receiptReference !== input.receiptReference.trim()
       ) {
-        throw new ConflictError('Event cover operation id is already used');
+        throw new InternalConflictError(
+          'Event cover operation id is already used',
+          'This was already sent. Please refresh the page to see the result.',
+        );
       }
       return { account, entry: existing, replayed: true };
     }
@@ -290,7 +305,10 @@ export class MemoryEventCoverAccountRepository implements EventCoverAccountRepos
     const existing = this.entries.get(entryId);
     if (existing) {
       if (!refundEntryMatches(existing, account, input)) {
-        throw new ConflictError('Event cover refund operation id is already used');
+        throw new InternalConflictError(
+          'Event cover refund operation id is already used',
+          'This was already sent. Please refresh the page to see the result.',
+        );
       }
       return { account, entry: existing, replayed: true };
     }
@@ -319,7 +337,10 @@ export class MemoryEventCoverAccountRepository implements EventCoverAccountRepos
         existing.reversesEntryId !== capture.id ||
         existing.reason !== reason.trim()
       ) {
-        throw new ConflictError('Event cover reversal operation id is already used');
+        throw new InternalConflictError(
+          'Event cover reversal operation id is already used',
+          'This was already sent. Please refresh the page to see the result.',
+        );
       }
       return { account, entry: existing, replayed: true };
     }

@@ -1,4 +1,4 @@
-import { ConflictError, InvalidOperationError } from '../errors.js';
+import { ConflictError, InvalidOperationError, InternalConflictError } from '../errors.js';
 
 import { freezeEntitlementForRefund } from './entitlement.js';
 import { lockOrderForRefund, refundableBalance } from './order.js';
@@ -49,7 +49,10 @@ export function prepareRefundIntake(
 ): { request: AdminRefundRequest; order: Order; entitlements: Entitlement[]; replay: boolean } {
   const request = input.request;
   if (!order || order.id !== request.orderId || order.organizationId !== request.organizationId) {
-    throw new ConflictError('Refund intake does not match its order');
+    throw new InternalConflictError(
+      'Refund intake does not match its order',
+      "This refund doesn't match its order. Please refresh the page and try again.",
+    );
   }
   if (existing) {
     if (
@@ -57,7 +60,10 @@ export function prepareRefundIntake(
       !existing.intakeFingerprint ||
       intent(existing) !== intent(request)
     ) {
-      throw new ConflictError('Refund intake id was already used for different intent');
+      throw new InternalConflictError(
+        'Refund intake id was already used for different intent',
+        'This refund was already sent with different details. Please refresh the page and try again.',
+      );
     }
     return { request: existing, order, entitlements: [], replay: true };
   }
@@ -66,7 +72,10 @@ export function prepareRefundIntake(
     (input.expectedEventVersion !== undefined &&
       (!event || event.id !== order.eventId || event.version !== input.expectedEventVersion))
   ) {
-    throw new ConflictError('Refund event changed; re-evaluate the authoritative refund cause');
+    throw new InternalConflictError(
+      'Refund event changed; re-evaluate the authoritative refund cause',
+      'The event was updated after this refund was started. Please refresh the page and review the refund again.',
+    );
   }
   if (
     !request.intakeFingerprint ||
@@ -76,14 +85,17 @@ export function prepareRefundIntake(
     order.status !== 'paid' ||
     order.version !== input.expectedOrderVersion
   ) {
-    throw new ConflictError('Refund order changed; re-evaluate intake and approval requirements');
+    throw new InternalConflictError(
+      'Refund order changed; re-evaluate intake and approval requirements',
+      'The order was updated after this refund was started. Please refresh the page and review the refund again.',
+    );
   }
   if (
     !Number.isSafeInteger(request.amountPaise) ||
     request.amountPaise <= 0 ||
     request.amountPaise > refundableBalance(order)
   ) {
-    throw new InvalidOperationError('Refund amount exceeds the remaining paid balance');
+    throw new InvalidOperationError("The refund can't be more than the amount left on this order.");
   }
   if (
     request.refundCause === 'fulfillment_failure' &&
@@ -95,8 +107,9 @@ export function prepareRefundIntake(
       request.scope !== 'amount_only' ||
       request.targetEntitlementIds.length !== 0)
   )
-    throw new ConflictError(
+    throw new InternalConflictError(
       'Capture compensation requires the full unfulfilled purchase without issued admissions',
+      'This payment can only be returned in full, and only if no tickets were given.',
     );
   const expected = new Map(
     input.expectedEntitlementVersions.map((ticket) => [ticket.id, ticket.version]),
@@ -112,8 +125,9 @@ export function prepareRefundIntake(
         expected.get(ticket.id) !== ticket.version,
     )
   ) {
-    throw new ConflictError(
+    throw new InternalConflictError(
       'Refund ticket state changed; re-evaluate intake and approval requirements',
+      'A ticket in this refund was updated. Please refresh the page and review the refund again.',
     );
   }
   if (
@@ -125,7 +139,10 @@ export function prepareRefundIntake(
     ) &&
     request.approversRequired < 1
   ) {
-    throw new ConflictError('Used admission requires a fresh refund approval evaluation');
+    throw new InternalConflictError(
+      'Used admission requires a fresh refund approval evaluation',
+      'One of these tickets has been used, so the refund needs a new approval.',
+    );
   }
   const targets = new Set(request.targetEntitlementIds);
   if (
@@ -133,7 +150,7 @@ export function prepareRefundIntake(
     (request.scope === 'amount_only' && (targets.size !== 0 || request.ticketLines.length !== 0)) ||
     (request.scope === 'ticket_lines' && (targets.size === 0 || request.ticketLines.length === 0))
   ) {
-    throw new InvalidOperationError('Invalid exact refund ticket selection');
+    throw new InvalidOperationError('Please check the tickets you selected for this refund.');
   }
   const selected = tickets.filter((ticket) => targets.has(ticket.id));
   if (
@@ -144,7 +161,7 @@ export function prepareRefundIntake(
     )
   ) {
     throw new ConflictError(
-      'Selected refund tickets are missing, void, transferring or already locked',
+      "Some selected tickets can't be refunded. They may be cancelled, being transferred or already in another refund.",
     );
   }
   if (request.scope === 'ticket_lines') {
@@ -153,11 +170,11 @@ export function prepareRefundIntake(
       quantities.set(ticket.tierId, (quantities.get(ticket.tierId) ?? 0) + 1);
     for (const line of request.ticketLines) {
       if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0)
-        throw new InvalidOperationError('Invalid refund ticket quantity');
+        throw new InvalidOperationError('Please check the number of tickets for this refund.');
       quantities.set(line.tierId, (quantities.get(line.tierId) ?? 0) - line.quantity);
     }
     if ([...quantities.values()].some((quantity) => quantity !== 0))
-      throw new ConflictError('Refund ticket quantities do not match exact selection');
+      throw new ConflictError("The number of tickets doesn't match the tickets you selected.");
   }
   return {
     request,

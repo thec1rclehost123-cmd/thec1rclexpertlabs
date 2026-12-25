@@ -91,7 +91,7 @@ describe('Razorpay bounded read-only order recovery', () => {
   });
   it('keeps an unconfigured provider unavailable for recovery', async () => {
     await expect(new UnconfiguredPaymentProvider().findOrdersByReceipt(receipt)).rejects.toThrow(
-      /not configured/,
+      "Payments aren't available right now. Please try again later.",
     );
   });
 });

@@ -15,6 +15,6 @@ describe('buildActorContext', () => {
     // "Authentication required"; a bespoke message here made the same missing
     // session read differently depending on which route it hit.
     expect(() => buildActorContext({})).toThrow(UnauthorizedError);
-    expect(() => buildActorContext({})).toThrow('Authentication required');
+    expect(() => buildActorContext({})).toThrow('Please sign in to continue.');
   });
 });

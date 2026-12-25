@@ -1,4 +1,4 @@
-import { InvalidOperationError } from '../errors.js';
+import { InvalidOperationError, InternalCheckError } from '../errors.js';
 
 import { entitlementId } from './entitlement.js';
 
@@ -30,10 +30,10 @@ function allocate(total: number, weights: readonly number[]): number[] {
     total < 0 ||
     weights.some((weight) => !Number.isSafeInteger(weight) || weight < 0)
   )
-    throw new InvalidOperationError('Invalid original purchase components');
+    throw new InternalCheckError('Invalid original purchase components');
   const sum = weights.reduce((amount, weight) => amount + BigInt(weight), 0n);
   if (sum === 0n) {
-    if (total !== 0) throw new InvalidOperationError('Paid components have no original allocation');
+    if (total !== 0) throw new InternalCheckError('Paid components have no original allocation');
     return weights.map(() => 0);
   }
   const shares = weights.map((weight, index) => {
@@ -49,7 +49,7 @@ function allocate(total: number, weights: readonly number[]): number[] {
     share.amount += 1;
     remaining -= 1;
   }
-  if (remaining !== 0) throw new InvalidOperationError('Original allocation did not reconcile');
+  if (remaining !== 0) throw new InternalCheckError('Original allocation did not reconcile');
   return shares.map((share) => share.amount);
 }
 
@@ -61,19 +61,19 @@ function total(components: RefundComponents): number {
     components.feeTaxPaise +
     components.otherPaidPaise;
   if (!Number.isSafeInteger(amount) || amount < 0)
-    throw new InvalidOperationError('Refund components exceed supported monetary range');
+    throw new InternalCheckError('Refund components exceed supported monetary range');
   return amount;
 }
 
 /** Captured once at purchase creation, never from current catalog/config. */
 export function snapshotOriginalPurchase(order: Order): OriginalPurchaseRefundSnapshot {
-  if (!order.feePolicy) throw new InvalidOperationError('Original fee policy is required');
+  if (!order.feePolicy) throw new InternalCheckError('Original fee policy is required');
   // Snapshot planned deterministic units without issuing admission rights.
   const issued = order.lines.flatMap((line) => {
     const count =
       line.quantity * (line.admissionMode === 'per_person' ? (line.guestCount ?? 1) : 1);
     if (!Number.isSafeInteger(count) || count < 1)
-      throw new InvalidOperationError('Invalid original admission count');
+      throw new InternalCheckError('Invalid original admission count');
     return Array.from({ length: count }, (_, index) => ({
       id: entitlementId(order.id, line.tierId, index),
       tierId: line.tierId,
@@ -128,7 +128,7 @@ export function snapshotOriginalPurchase(order: Order): OriginalPurchaseRefundSn
   if (
     tickets.reduce((amount, ticket) => amount + ticket.totalPaidPaise, 0) !== order.grandTotalPaise
   )
-    throw new InvalidOperationError('Original ticket components do not match the purchase total');
+    throw new InternalCheckError('Original ticket components do not match the purchase total');
   return Object.freeze({
     version: 'm4-original-paid-v1',
     policyVersion: order.feePolicy.version,
@@ -155,8 +155,9 @@ export function quoteOriginalRefund(
     new Set(ids).size !== ids.length ||
     !['guest_request', 'organizer_cancel', 'material_change', 'fulfillment_failure'].includes(cause)
   )
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       'A valid original purchase and exact ticket selection are required',
+      'Please select the tickets to refund.',
     );
   const components: RefundComponents = {
     admissionPaise: 0,
@@ -167,7 +168,7 @@ export function quoteOriginalRefund(
   };
   for (const id of ids) {
     const ticket = snapshot.tickets.find((item) => item.entitlementId === id);
-    if (!ticket) throw new InvalidOperationError('Ticket is not part of the original purchase');
+    if (!ticket) throw new InvalidOperationError("A ticket you selected isn't part of this order.");
     components.admissionPaise += ticket.admissionPaise;
     if (cause !== 'guest_request') {
       components.platformFeePaise += ticket.platformFeePaise;

@@ -1,4 +1,4 @@
-import { ForbiddenError, InvalidOperationError } from '../errors.js';
+import { ForbiddenError, InvalidOperationError, InternalCheckError } from '../errors.js';
 import { bumpVersion, newVersionedEntity } from '../identity.js';
 
 import type { AdminRole } from './admin-authority.js';
@@ -170,38 +170,48 @@ export function createRefundRequest(input: CreateAdminRefundRequestInput): Admin
       amounts.some((amount) => !Number.isSafeInteger(amount) || amount < 0) ||
       amounts.reduce((sum, amount) => sum + amount, 0) !== input.amountPaise
     ) {
-      throw new InvalidOperationError('Refund components must match the original quoted amount');
+      throw new InternalCheckError(
+        'Refund components must match the original quoted amount',
+        "The refund amount doesn't match the order. Please refresh the page and try again.",
+      );
     }
   } else if (input.refundCause || input.purchasePolicyVersion) {
-    throw new InvalidOperationError('Original refund components are required with purchase policy');
+    throw new InternalCheckError(
+      'Original refund components are required with purchase policy',
+      'Some refund details are missing for this order. Please contact support.',
+    );
   }
   if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise <= 0) {
-    throw new InvalidOperationError('Refund amount must be positive');
+    throw new InvalidOperationError('The refund amount must be more than ₹0.');
   }
   if (input.reason.trim().length === 0) {
-    throw new InvalidOperationError('A refund request requires a reason');
+    throw new InvalidOperationError('Please enter a reason for the refund.');
   }
   const scope = input.scope ?? 'amount_only';
   const ticketLines = input.ticketLines ?? [];
   const targetEntitlementIds = input.targetEntitlementIds ?? [];
   if (scope === 'amount_only' && (ticketLines.length > 0 || targetEntitlementIds.length > 0)) {
-    throw new InvalidOperationError('Amount-only refunds cannot select tickets');
+    throw new InvalidOperationError("To refund an amount only, please don't select any tickets.");
   }
   if (scope === 'ticket_lines') {
     if (ticketLines.length === 0 || targetEntitlementIds.length === 0) {
-      throw new InvalidOperationError('Ticket-line refunds require selected tickets');
+      throw new InvalidOperationError('Please select the tickets to refund.');
     }
     const quantity = ticketLines.reduce((sum, line) => {
       if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0) {
-        throw new InvalidOperationError('Refund ticket quantities must be positive integers');
+        throw new InvalidOperationError('The number of tickets to refund must be 1 or more.');
       }
       return sum + line.quantity;
     }, 0);
     if (quantity !== targetEntitlementIds.length) {
-      throw new InvalidOperationError('Selected entitlement count does not match ticket quantity');
+      throw new InvalidOperationError(
+        "The number of tickets doesn't match the tickets you selected.",
+      );
     }
     if (new Set(targetEntitlementIds).size !== targetEntitlementIds.length) {
-      throw new InvalidOperationError('A ticket cannot be selected twice');
+      throw new InvalidOperationError(
+        'A ticket was selected twice. Please select each ticket once.',
+      );
     }
   }
   const approversRequired = approversRequiredFor(
@@ -262,16 +272,18 @@ export function approveRefundRequest(
   now?: Date,
 ): AdminRefundRequest {
   if (request.status !== 'pending') {
-    throw new InvalidOperationError(`This refund request is already ${request.status}`);
+    throw new InvalidOperationError(
+      `This refund request is already ${request.status.replaceAll('_', ' ')}.`,
+    );
   }
   // Stronger than v1: the requester cannot count as one of their own
   // approvers, not just "no duplicate approval" — the same principle
   // admin-authority's dual control applies to TIER3 proposals.
   if (adminId === request.requestedBy) {
-    throw new ForbiddenError('The admin who requested this refund cannot approve it');
+    throw new ForbiddenError('You asked for this refund, so another admin must approve it.');
   }
   if (request.approvals.some((approval) => approval.adminId === adminId)) {
-    throw new ForbiddenError('This admin has already approved this refund request');
+    throw new ForbiddenError("You've already approved this refund.");
   }
 
   const at = now ?? new Date();
@@ -291,10 +303,12 @@ export function rejectRefundRequest(
   now?: Date,
 ): AdminRefundRequest {
   if (request.status !== 'pending') {
-    throw new InvalidOperationError(`This refund request is already ${request.status}`);
+    throw new InvalidOperationError(
+      `This refund request is already ${request.status.replaceAll('_', ' ')}.`,
+    );
   }
   if (reason.trim().length === 0) {
-    throw new InvalidOperationError('Rejecting a refund request requires a reason');
+    throw new InvalidOperationError('Please enter a reason for rejecting this refund.');
   }
   return {
     ...bumpVersion(request, now ?? new Date()),
@@ -318,12 +332,13 @@ export function rejectUnexecutedRefundForPolicyChange(
     request.refundCause !== 'guest_request' ||
     !request.purchasePolicyVersion
   ) {
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       'Only an unexecuted original-purchase refund can be replaced for a policy change',
+      "This refund has already started, so it can't be replaced.",
     );
   }
   if (!reason.trim())
-    throw new InvalidOperationError('Rejecting a refund request requires a reason');
+    throw new InvalidOperationError('Please enter a reason for rejecting this refund.');
   return {
     ...bumpVersion(request, now ?? new Date()),
     status: 'rejected',
@@ -339,7 +354,9 @@ export function markRefundSettled(
   now?: Date,
 ): AdminRefundRequest {
   if (request.status !== 'executing') {
-    throw new InvalidOperationError('This refund request is not executing');
+    throw new InvalidOperationError(
+      "This refund isn't being processed right now. Please refresh the page.",
+    );
   }
   return {
     ...bumpVersion(request, now ?? new Date()),
@@ -357,7 +374,9 @@ export function markRefundFailed(
   now?: Date,
 ): AdminRefundRequest {
   if (request.status !== 'executing') {
-    throw new InvalidOperationError('This refund request is not executing');
+    throw new InvalidOperationError(
+      "This refund isn't being processed right now. Please refresh the page.",
+    );
   }
   return {
     ...bumpVersion(request, now ?? new Date()),
@@ -373,7 +392,9 @@ export function markRefundExecutionUncertain(
   now?: Date,
 ): AdminRefundRequest {
   if (request.status !== 'executing') {
-    throw new InvalidOperationError('This refund request is not executing');
+    throw new InvalidOperationError(
+      "This refund isn't being processed right now. Please refresh the page.",
+    );
   }
   return {
     ...bumpVersion(request, now ?? new Date()),
@@ -384,7 +405,9 @@ export function markRefundExecutionUncertain(
 /** Claims provider execution. Optimistic repository save makes this single-winner. */
 export function beginRefundExecution(request: AdminRefundRequest, now?: Date): AdminRefundRequest {
   if (request.status !== 'approved' && request.status !== 'failed') {
-    throw new InvalidOperationError(`This refund request is ${request.status}, not executable`);
+    throw new InvalidOperationError(
+      `This refund can't be processed because it is ${request.status.replaceAll('_', ' ')}.`,
+    );
   }
   return {
     ...bumpVersion(request, now ?? new Date()),
@@ -402,10 +425,15 @@ export function recordRefundProviderFact(
   now?: Date,
 ): AdminRefundRequest {
   if (request.status !== 'executing') {
-    throw new InvalidOperationError('This refund request is not executing');
+    throw new InvalidOperationError(
+      "This refund isn't being processed right now. Please refresh the page.",
+    );
   }
   if (!providerRefundId.trim() || !providerStatus.trim()) {
-    throw new InvalidOperationError('Provider refund id and status are required');
+    throw new InternalCheckError(
+      'Provider refund id and status are required',
+      "The payment company's refund details are missing. Please try again.",
+    );
   }
   return {
     ...bumpVersion(request, now ?? new Date()),

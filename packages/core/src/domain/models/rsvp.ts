@@ -1,4 +1,9 @@
-import { ConflictError, InvalidOperationError, NotFoundError } from '../errors.js';
+import {
+  ConflictError,
+  InvalidOperationError,
+  NotFoundError,
+  InternalCheckError,
+} from '../errors.js';
 import { bumpVersion } from '../identity.js';
 
 import { eventAdmissionClosesAt } from './event-policy.js';
@@ -37,9 +42,9 @@ export function assertRsvpCapacity(
     input.entitlements.length !== 1 ||
     input.entitlements[0]?.orderId !== input.order.id
   )
-    throw new InvalidOperationError('Invalid RSVP allocation');
+    throw new InternalCheckError('Invalid RSVP allocation');
   if (event.version !== input.expectedEventVersion || tier.version !== input.expectedTierVersion)
-    throw new ConflictError('Event or ticket tier changed; refresh before booking');
+    throw new ConflictError('This event was just updated. Please refresh the page and book again.');
   if (
     event.status !== 'published' ||
     tier.status !== 'active' ||
@@ -47,7 +52,7 @@ export function assertRsvpCapacity(
     (tier.guestCount ?? 1) > 1 ||
     tier.admissionMode === 'per_person'
   )
-    throw new InvalidOperationError('This RSVP is not available');
+    throw new InvalidOperationError("This RSVP isn't available.");
   if (
     (tier.salesStartAt &&
       (!Number.isFinite(Date.parse(tier.salesStartAt)) ||
@@ -58,9 +63,9 @@ export function assertRsvpCapacity(
     !Number.isFinite(eventAdmissionClosesAt(event)) ||
     input.now.getTime() >= eventAdmissionClosesAt(event)
   )
-    throw new InvalidOperationError('RSVP sales are closed');
+    throw new InvalidOperationError('RSVPs are closed for this event.');
   if (committedTierQuantity(tier.id, orders, holds, input.now) + 1 > tier.quantity)
-    throw new InvalidOperationError('Insufficient inventory for this RSVP');
+    throw new InvalidOperationError('Sorry, there are no RSVP spots left.');
 }
 
 export function cancelledRsvp(
@@ -89,7 +94,7 @@ export function cancelledRsvp(
         Boolean(ticket.pendingTransferId),
     )
   )
-    throw new ConflictError('Only an unused RSVP can be cancelled');
+    throw new ConflictError("This RSVP has already been used, so it can't be cancelled.");
   return {
     order: bumpVersion(
       { ...order, status: 'cancelled' as const, failureReason: 'Cancelled by RSVP holder' },

@@ -20,7 +20,7 @@ export const hostPublicDtoSchema = z.object({
     .string()
     .min(1)
     .max(60)
-    .regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid slug format'),
+    .regex(/^[a-z0-9][a-z0-9-]*$/, "This link isn't valid. Please check it and try again."),
 });
 export type HostPublicDto = z.infer<typeof hostPublicDtoSchema>;
 
@@ -43,7 +43,7 @@ export const eventVenuePublicDtoSchema = z.object({
     .string()
     .min(1)
     .max(60)
-    .regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid slug format'),
+    .regex(/^[a-z0-9][a-z0-9-]*$/, "This link isn't valid. Please check it and try again."),
   photoUrl: z.url().nullable(),
   address: venueAddressSchema,
 });

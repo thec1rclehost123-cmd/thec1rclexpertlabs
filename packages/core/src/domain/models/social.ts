@@ -44,7 +44,7 @@ export function createFollow(input: {
   now: Date;
 }): Follow {
   if (!FOLLOW_TARGET_TYPES.includes(input.targetType)) {
-    throw new InvalidOperationError(`Unsupported follow target type: ${input.targetType}`);
+    throw new InvalidOperationError('You can only follow a Venue or a Host.');
   }
   return {
     id: followId(input.followerId, input.targetType, input.targetId),

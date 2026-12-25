@@ -24,7 +24,10 @@ describe('POST /auth/otp/send', () => {
       payload: { email: 'partner@example.com' },
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ message: 'If valid, a code has been sent.' });
+    expect(res.json()).toEqual({
+      message:
+        "If this email can get a code, we've sent one. Please check your inbox and spam folder.",
+    });
   });
 
   it('acknowledges a resend within the cooldown with the same generic ack (no oracle)', async () => {
@@ -90,7 +93,9 @@ describe('POST /auth/otp/verify', () => {
     // Same generic message for "never sent" as for "wrong code" below — the
     // route must not let an attacker distinguish the two (that would be an
     // oracle for whether a signup is pending for an arbitrary address).
-    expect(res.json().message).toBe('Invalid or expired code.');
+    expect(res.json().message).toBe(
+      'This code is wrong or has expired. Please check it or request a new one.',
+    );
   });
 
   it('gives the identical error for a wrong code as for no-send-in-progress (no oracle)', async () => {
@@ -116,7 +121,9 @@ describe('POST /auth/otp/verify', () => {
             payload: { email: 'wrongcode@example.com', code: '111111' },
           });
     expect(res.statusCode).toBe(400);
-    expect(res.json().message).toBe('Invalid or expired code.');
+    expect(res.json().message).toBe(
+      'This code is wrong or has expired. Please check it or request a new one.',
+    );
   });
 
   it('rejects a malformed code shape', async () => {

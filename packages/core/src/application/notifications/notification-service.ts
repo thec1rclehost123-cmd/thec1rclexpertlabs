@@ -123,7 +123,7 @@ export class NotificationService {
   ): Promise<Notification> {
     const notification = await this.owned(actor, notificationId);
     if (!notification.action) {
-      throw new InvalidOperationError('This notification has no quick action');
+      throw new InvalidOperationError("You can't act on this notification from here.");
     }
     const { resourceType, resourceId } = notification.action;
 
@@ -145,13 +145,13 @@ export class NotificationService {
         if (decision === 'approve') await slotRequests.accept(actor, resourceId);
         else {
           throw new InvalidOperationError(
-            'Open the slot request to provide a decline reason before rejecting it',
+            'Please open the slot request and enter a reason to decline it.',
           );
         }
         break;
       }
       default:
-        throw new InvalidOperationError(`Unsupported notification action: ${resourceType}`);
+        throw new InvalidOperationError("You can't act on this notification from here.");
     }
 
     const marked = await this.repo.markRead(

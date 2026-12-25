@@ -42,13 +42,13 @@ export class TicketAccessService {
     command: CreateTicketAccessCodeCommand,
   ): Promise<{ code: string; accessCode: TicketAccessCode }> {
     if (this.deps.config.features.m5PrivateAccess !== true) {
-      throw new ForbiddenError('Private ticket access is not enabled');
+      throw new ForbiddenError("Private ticket access isn't available right now.");
     }
     const event = await this.deps.repositories.events.getById(command.eventId);
     if (!event) throw new EventNotFoundError(command.eventId);
     requireOrgAccess(actor, event.organizationId);
     const userId = actor.userId;
-    if (!userId) throw new UnauthorizedError('A session is required to create access codes');
+    if (!userId) throw new UnauthorizedError('Please sign in to create access codes.');
 
     if (
       (command.scope ?? 'tiers') === 'event' &&
@@ -95,13 +95,13 @@ export class TicketAccessService {
     command: CreateTicketAccessInvitationCommand,
   ): Promise<{ code: string; accessCode: TicketAccessCode }> {
     if (this.deps.config.features.m5PrivateAccess !== true) {
-      throw new ForbiddenError('Private ticket access is not enabled');
+      throw new ForbiddenError("Private ticket access isn't available right now.");
     }
     const event = await this.deps.repositories.events.getById(command.eventId);
     if (!event) throw new EventNotFoundError(command.eventId);
     requireOrgAccess(actor, event.organizationId);
     const userId = actor.userId;
-    if (!userId) throw new UnauthorizedError('A session is required to create invitations');
+    if (!userId) throw new UnauthorizedError('Please sign in to create invitations.');
     if ((command.scope ?? 'tiers') === 'event' && event.visibilityMode !== 'invited') {
       throw new TicketTierNotFoundError(command.eventId);
     }
@@ -173,11 +173,10 @@ export class TicketAccessService {
     if (this.deps.config.features.m5PrivateAccess !== true) {
       throw new NotFoundError('Access code', 'unavailable');
     }
-    if (!actor.userId)
-      throw new UnauthorizedError('A session is required to redeem an access code');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in to use an access code.');
     const account = await this.deps.repositories.users.getById(actor.userId);
     if (!account?.emailVerified) {
-      throw new ForbiddenError('A verified account is required to redeem an access code');
+      throw new ForbiddenError('Please verify your account before you use an access code.');
     }
     const normalizedCode = submittedCode.trim();
     const codeHash = createHash('sha256').update(normalizedCode).digest('hex');

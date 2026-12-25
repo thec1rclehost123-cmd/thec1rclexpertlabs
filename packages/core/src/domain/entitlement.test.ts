@@ -97,7 +97,7 @@ describe('entitlement ownership', () => {
         holderName: 'Recipient Guest',
         now: T0,
       }),
-    ).toThrow(/holder changed/);
+    ).toThrow('This ticket now belongs to someone else. Please refresh the page.');
 
     expect(() =>
       changeEntitlementHolder(ticket, {
@@ -106,7 +106,7 @@ describe('entitlement ownership', () => {
         holderName: '   ',
         now: T0,
       }),
-    ).toThrow(/named holder/);
+    ).toThrow('Please enter the name of the person using this ticket.');
   });
 });
 

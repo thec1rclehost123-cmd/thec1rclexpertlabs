@@ -418,7 +418,7 @@ export const doorWalkInRequestSchema = z
     /** Exactly ten digits — an Indian mobile number, the only kind a door takes. */
     guestPhone: z
       .string()
-      .regex(/^\d{10}$/, 'Phone must be exactly 10 digits')
+      .regex(/^\d{10}$/, 'Please enter a 10-digit phone number.')
       .optional()
       .nullable(),
     /** Under-18s are a licensing problem, not a rounding one. */
@@ -897,7 +897,7 @@ export const doorTicketSaleBodySchema = z
     guestName: z.string().trim().min(1).max(120),
     guestPhone: z
       .string()
-      .regex(/^\d{10}$/, 'Phone must be exactly 10 digits')
+      .regex(/^\d{10}$/, 'Please enter a 10-digit phone number.')
       .optional()
       .nullable(),
     guestEmail: z.email().max(254).optional().nullable(),

@@ -87,7 +87,7 @@ export function canManageRole(actorRole: OrganizationRole, targetRole: Organizat
 export function assertCanGrantRole(actorRole: OrganizationRole, role: OrganizationRole): void {
   if (!assignableRoles(actorRole).includes(role)) {
     throw new ForbiddenError(
-      `A ${ROLE_LABELS[actorRole]} cannot assign the ${ROLE_LABELS[role]} role`,
+      `Your role (${ROLE_LABELS[actorRole]}) can't give someone the ${ROLE_LABELS[role]} role.`,
     );
   }
 }
@@ -98,7 +98,7 @@ export function assertCanManageRole(
 ): void {
   if (!canManageRole(actorRole, targetRole)) {
     throw new ForbiddenError(
-      `A ${ROLE_LABELS[actorRole]} cannot manage a ${ROLE_LABELS[targetRole]}`,
+      `Your role (${ROLE_LABELS[actorRole]}) can't make changes to a ${ROLE_LABELS[targetRole]}.`,
     );
   }
 }
@@ -278,13 +278,15 @@ export interface InviteMemberInput {
 /** Adds a member; rejects duplicate user ids and unknown roles. */
 export function addMember(org: Organization, input: InviteMemberInput): Organization {
   if (!ORGANIZATION_ROLES.includes(input.role)) {
-    throw new InvalidOperationError(`Unknown organization role: ${input.role}`);
+    throw new InvalidOperationError('Please choose a valid role.');
   }
   if (org.members.some((m) => m.userId === input.userId)) {
-    throw new InvalidOperationError(`User is already a member of this organization`);
+    throw new InvalidOperationError('This person is already a member of this organization.');
   }
   if (org.status !== 'active') {
-    throw new InvalidOperationError('Cannot add members to a non-active organization');
+    throw new InvalidOperationError(
+      "This organization isn't active, so you can't add people to it.",
+    );
   }
   const member: OrganizationMember = {
     userId: input.userId,
@@ -305,12 +307,12 @@ export function updateMemberRole(
   now?: Date,
 ): Organization {
   if (!ORGANIZATION_ROLES.includes(role)) {
-    throw new InvalidOperationError(`Unknown organization role: ${role}`);
+    throw new InvalidOperationError('Please choose a valid role.');
   }
   const member = org.members.find((m) => m.userId === userId);
-  if (!member) throw new InvalidOperationError(`User is not a member of this organization`);
+  if (!member) throw new InvalidOperationError("This person isn't a member of this organization.");
   if (member.role === 'owner' && role !== 'owner') {
-    throw new InvalidOperationError('The owner role cannot be changed');
+    throw new InvalidOperationError("The owner's role can't be changed.");
   }
   const ts = (now ?? new Date()).toISOString();
   return {
@@ -323,9 +325,9 @@ export function updateMemberRole(
 
 export function removeMember(org: Organization, userId: EntityId, now?: Date): Organization {
   const member = org.members.find((m) => m.userId === userId);
-  if (!member) throw new InvalidOperationError(`User is not a member of this organization`);
+  if (!member) throw new InvalidOperationError("This person isn't a member of this organization.");
   if (member.role === 'owner') {
-    throw new InvalidOperationError('The owner cannot be removed from the organization');
+    throw new InvalidOperationError("The owner can't be removed from the organization.");
   }
   const ts = (now ?? new Date()).toISOString();
   return {
@@ -358,7 +360,9 @@ export function suspendOrganization(org: Organization, now?: Date): Organization
 export function reinstateOrganization(org: Organization, now?: Date): Organization {
   if (org.status === 'active') return org;
   if (org.status === 'archived') {
-    throw new InvalidOperationError('An archived organization cannot be reinstated');
+    throw new InvalidOperationError(
+      "This organization is archived, so it can't be made active again.",
+    );
   }
   const ts = (now ?? new Date()).toISOString();
   return { ...org, status: 'active', version: org.version + 1, updatedAt: ts };
@@ -375,7 +379,7 @@ export function adjustPlatformFeePercent(
   now?: Date,
 ): Organization {
   if (!Number.isInteger(platformFeePercent) || platformFeePercent < 0 || platformFeePercent > 100) {
-    throw new InvalidOperationError('platformFeePercent must be a whole number between 0 and 100');
+    throw new InvalidOperationError('The platform fee must be a whole number between 0% and 100%.');
   }
   if (org.platformFeePercent === platformFeePercent) return org;
   const ts = (now ?? new Date()).toISOString();
@@ -400,16 +404,18 @@ export interface CreateInvitationInput {
 
 export function createInvitation(input: CreateInvitationInput): OrganizationInvitation {
   if (!ORGANIZATION_ROLES.includes(input.role)) {
-    throw new InvalidOperationError(`Unknown organization role: ${input.role}`);
+    throw new InvalidOperationError('Please choose a valid role.');
   }
   // Inviting someone as owner would create a second owner on acceptance; the
   // owner is set at creation and transferred deliberately, never by invitation.
   if (input.role === 'owner') {
-    throw new InvalidOperationError('An organization owner cannot be invited');
+    throw new InvalidOperationError(
+      "You can't invite someone as the owner. Please choose another role.",
+    );
   }
   const email = normalizeEmail(input.email);
   if (!email.includes('@')) {
-    throw new InvalidOperationError('An invitation needs a valid email address');
+    throw new InvalidOperationError('Please enter a valid email address.');
   }
 
   const now = input.now ?? new Date();
@@ -462,7 +468,7 @@ function transitionInvitation(
   const from = effectiveInvitationStatus(invitation, now);
   if (from === to) return invitation;
   if (!INVITATION_TRANSITIONS[from].includes(to)) {
-    throw new InvalidOperationError(`Cannot move an invitation from ${from} to ${to}`);
+    throw new InvalidOperationError(`This invitation is already ${from}, so it can't be changed.`);
   }
   return {
     ...invitation,
@@ -499,10 +505,10 @@ export function acceptInvitation(
 ): { organization: Organization; invitation: OrganizationInvitation } {
   const at = now ?? new Date();
   if (invitation.organizationId !== org.id) {
-    throw new InvalidOperationError('Invitation does not belong to this organization');
+    throw new InvalidOperationError('This invitation is for a different organization.');
   }
   if (isInvitationExpired(invitation, at)) {
-    throw new InvalidOperationError('This invitation has expired');
+    throw new InvalidOperationError('This invitation has expired. Please ask for a new one.');
   }
   // Explicit, because `transitionInvitation` treats same-state as a no-op:
   // without this, re-accepting an already-accepted invitation would return
@@ -510,7 +516,9 @@ export function acceptInvitation(
   // different user than the one who originally accepted.
   const current = effectiveInvitationStatus(invitation, at);
   if (current !== 'pending') {
-    throw new InvalidOperationError(`This invitation is ${current} and cannot be accepted`);
+    throw new InvalidOperationError(
+      `This invitation is already ${current}, so it can't be accepted.`,
+    );
   }
 
   const accepted = transitionInvitation(invitation, 'accepted', at);
@@ -542,7 +550,9 @@ export function acceptInvitationForRecipient(
     typeof account.email !== 'string' ||
     normalizeEmail(account.email) !== normalizeEmail(invitation.email)
   ) {
-    throw new ForbiddenError('Invitation requires the intended verified recipient');
+    throw new ForbiddenError(
+      'This invitation was sent to a different email. Please sign in with that email.',
+    );
   }
   if (account.emailVerified !== true) {
     throw new ForbiddenError('Please verify your email before accepting this invitation.');

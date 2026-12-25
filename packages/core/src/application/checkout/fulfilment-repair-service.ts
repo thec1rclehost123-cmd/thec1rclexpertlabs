@@ -135,8 +135,7 @@ export class FulfilmentRepairService {
             report.findings.push({
               ...finding,
               outcome: 'still_incomplete',
-              detail:
-                'Captured payment has no exact provider-order/hold binding; support is required',
+              detail: "This payment couldn't be matched to an order. Please contact support.",
             });
             continue;
           }
@@ -184,7 +183,7 @@ export class FulfilmentRepairService {
           orderId,
           missing: gaps.missing,
           outcome: 'still_incomplete',
-          detail: 'No hold is bound to this order, so it cannot be repaired automatically',
+          detail: "This order has no saved ticket reservation, so it can't be fixed automatically.",
         });
         return;
       }

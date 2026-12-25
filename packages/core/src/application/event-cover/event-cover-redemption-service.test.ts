@@ -155,7 +155,7 @@ describe('EventCoverRedemptionService', () => {
 
     await expect(
       service.createChallenge(venueActor, { ...input, containsAlcohol: true }),
-    ).rejects.toThrow(/approved age-check flow/);
+    ).rejects.toThrow("Cover can't be used for alcohol because an age check is needed.");
     await expect(accounts.listEntries(account.id)).resolves.toHaveLength(1);
   });
 
@@ -165,7 +165,7 @@ describe('EventCoverRedemptionService', () => {
     const challenge = await service.createChallenge(venueActor, input);
 
     await expect(service.confirmChallenge(guestActor, challenge.id)).rejects.toThrow(
-      /Verify your account/,
+      'Please verify your account before you use your cover.',
     );
     await expect(service.getChallengeForGuest(guestActor, challenge.id)).resolves.toMatchObject({
       status: 'pending',
@@ -194,7 +194,7 @@ describe('EventCoverRedemptionService', () => {
       reservedPaise: 4_000,
     });
     await expect(accounts.freezeForRefund([account.entitlementId], 'refund-1')).rejects.toThrow(
-      /fully unused cover/,
+      "Some of this cover has been used, so it can't be refunded.",
     );
 
     const expired = await accounts.expireRedemptionChallenge(
@@ -215,7 +215,7 @@ describe('EventCoverRedemptionService', () => {
     await accounts.createIssuedAccount(account);
 
     await expect(service.createChallenge(venueActor, input)).rejects.toThrow(
-      /ticket ownership is changing/,
+      "Cover can't be used while this ticket is being transferred.",
     );
     await expect(accounts.getByEntitlement(account.entitlementId)).resolves.toMatchObject({
       reservedPaise: 0,

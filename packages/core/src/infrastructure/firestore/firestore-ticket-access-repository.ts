@@ -27,7 +27,8 @@ export class FirestoreTicketAccessRepository implements TicketAccessRepository {
     const ref = this.db.collection(CODES).doc(code.id);
     await this.db.runTransaction(async (tx) => {
       const existing = await tx.get(ref);
-      if (existing.exists) throw new ConflictError('Access code already exists');
+      if (existing.exists)
+        throw new ConflictError('This access code already exists. Please use a different one.');
       tx.create(ref, code);
     });
   }

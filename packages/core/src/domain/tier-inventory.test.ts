@@ -72,9 +72,11 @@ describe('Couple tier shape', () => {
   };
   it('keeps the canonical paired credential rather than independently issued seats', () => {
     expect(createTicketTier(input)).toMatchObject({ guestCount: 2, admissionMode: 'bundle' });
-    expect(() => createTicketTier({ ...input, guestCount: 1 })).toThrow('entering together');
+    expect(() => createTicketTier({ ...input, guestCount: 1 })).toThrow(
+      'A couple ticket must be for two guests who come in together.',
+    );
     expect(() =>
       createTicketTier({ ...input, guestCount: 2, admissionMode: 'per_person' }),
-    ).toThrow('entering together');
+    ).toThrow('A couple ticket must be for two guests who come in together.');
   });
 });

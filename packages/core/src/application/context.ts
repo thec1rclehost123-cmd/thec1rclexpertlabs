@@ -250,7 +250,7 @@ export const SYSTEM_ACTOR: ActorContext = {
 export function requireOrgAccess(actor: ActorContext, organizationId: EntityId): void {
   if (isSystemActor(actor)) return;
   if (actor.organizationId !== organizationId) {
-    throw new ForbiddenError('Cross-tenant access denied');
+    throw new ForbiddenError("You don't have access to this organization.");
   }
 }
 

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { ForbiddenError, InvalidOperationError } from '../../domain/errors.js';
+import { ForbiddenError, InternalCheckError } from '../../domain/errors.js';
 import { currentEntitlementHolderId } from '../../domain/models/entitlement.js';
 import { fulfilmentPending } from '../../domain/models/fulfilment.js';
 import { requireOrgAccess } from '../context.js';
@@ -24,8 +24,9 @@ export class PartnerMarketingService {
       rows.push(...page.items);
       cursor = page.nextCursor;
       if (rows.length > 5000 || (rows.length >= 5000 && cursor)) {
-        throw new InvalidOperationError(
+        throw new InternalCheckError(
           'Audience exceeds the current read limit. A dedicated audience index is required.',
+          'This audience is too big to show. Please choose fewer events or a shorter period.',
         );
       }
     } while (cursor);
@@ -99,7 +100,7 @@ export class PartnerMarketingService {
       !['owner', 'admin', 'manager'].includes(actor.role) ||
       !actor.capabilities.some((value) => value === 'host' || value === 'venue')
     ) {
-      throw new ForbiddenError('Partner audience access required');
+      throw new ForbiddenError("You don't have access to this audience.");
     }
     const [events, orders, tickets] = await Promise.all([
       this.collect((q) => this.repos.events.listByOrganization(organizationId, q)),

@@ -1,4 +1,4 @@
-import { InvalidOperationError } from '../errors.js';
+import { InvalidOperationError, InternalCheckError } from '../errors.js';
 import { bumpVersion, newVersionedEntity } from '../identity.js';
 
 import type { EntityId, VersionedEntity } from '../identity.js';
@@ -64,9 +64,7 @@ export interface PayoutCreateInput {
 
 export function createPayout(input: PayoutCreateInput): Payout {
   if (input.amount < MINIMUM_PAYOUT_PAISE) {
-    throw new InvalidOperationError(
-      `Payout amount ${input.amount} is below the minimum of ${MINIMUM_PAYOUT_PAISE} paise (₹100)`,
-    );
+    throw new InvalidOperationError('The smallest payout you can ask for is ₹100.');
   }
   const now = input.now ?? new Date();
   return {
@@ -91,7 +89,7 @@ export function createPayout(input: PayoutCreateInput): Payout {
 export function beginProcessing(payout: Payout, now: Date = new Date()): Payout {
   if (payout.status !== 'requested') {
     throw new InvalidOperationError(
-      `Cannot begin processing a payout that is ${payout.status}, not requested`,
+      `This payout is already ${payout.status}, so it can't be started again.`,
     );
   }
   return { ...bumpVersion(payout, now), status: 'processing' };
@@ -104,30 +102,36 @@ export function markPayoutPaid(
 ): Payout {
   if (payout.status !== 'processing') {
     throw new InvalidOperationError(
-      `Cannot mark paid a payout that is ${payout.status}, not processing`,
+      `This payout is ${payout.status}, so it can't be marked as paid.`,
     );
   }
   if (!evidence.transferReference.trim()) {
-    throw new InvalidOperationError('A paid payout requires a transfer reference');
+    throw new InvalidOperationError('Please enter the bank transfer reference number.');
   }
   if (!evidence.transferMethod.trim()) {
-    throw new InvalidOperationError('A paid payout requires a transfer method');
+    throw new InvalidOperationError('Please choose how the money was sent.');
   }
   if (Number.isNaN(Date.parse(evidence.transferredAt))) {
-    throw new InvalidOperationError('A paid payout requires a valid transfer timestamp');
+    throw new InvalidOperationError('Please enter a valid date and time for the transfer.');
   }
   if (!/^[a-f0-9]{64}$/i.test(evidence.proof.sha256)) {
-    throw new InvalidOperationError('A paid payout requires a SHA-256 transfer proof hash');
+    throw new InternalCheckError(
+      'A paid payout requires a SHA-256 transfer proof hash',
+      'Please upload the proof of transfer again.',
+    );
   }
   if (
     !evidence.proof.contentType.trim() ||
     !Number.isSafeInteger(evidence.proof.sizeBytes) ||
     evidence.proof.sizeBytes <= 0
   ) {
-    throw new InvalidOperationError('A paid payout requires immutable transfer proof metadata');
+    throw new InternalCheckError(
+      'A paid payout requires immutable transfer proof metadata',
+      'Please upload the proof of transfer again.',
+    );
   }
   if (!evidence.approvedBy.trim() || evidence.approvedBy === payout.requestedBy) {
-    throw new InvalidOperationError('Payout requester cannot approve the same payout transfer');
+    throw new InvalidOperationError('You asked for this payout, so someone else must approve it.');
   }
   return {
     ...bumpVersion(payout, now),
@@ -143,7 +147,9 @@ export function markPayoutPaid(
 
 export function markPayoutFailed(payout: Payout, reason: string, now: Date = new Date()): Payout {
   if (payout.status !== 'processing' && payout.status !== 'requested') {
-    throw new InvalidOperationError(`Cannot fail a payout that is already ${payout.status}`);
+    throw new InvalidOperationError(
+      `This payout is already ${payout.status}, so it can't be marked as failed.`,
+    );
   }
   return {
     ...bumpVersion(payout, now),
@@ -164,7 +170,9 @@ export function markPayoutFailed(payout: Payout, reason: string, now: Date = new
 export function freezePayout(payout: Payout, now: Date = new Date()): Payout {
   if (payout.status === 'frozen') return payout;
   if (payout.status === 'paid' || payout.status === 'failed') {
-    throw new InvalidOperationError(`Cannot freeze a payout that is already ${payout.status}`);
+    throw new InvalidOperationError(
+      `This payout is already ${payout.status}, so it can't be put on hold.`,
+    );
   }
   return {
     ...bumpVersion(payout, now),
@@ -183,11 +191,11 @@ export function freezePayout(payout: Payout, now: Date = new Date()): Payout {
  */
 export function releasePayout(payout: Payout, now: Date = new Date()): Payout {
   if (payout.status !== 'frozen') {
-    throw new InvalidOperationError(`Cannot release a payout that is not frozen`);
+    throw new InvalidOperationError("This payout isn't on hold.");
   }
   const restored = payout.previousStatus;
   if (restored === null) {
-    throw new InvalidOperationError(`Frozen payout ${payout.id} has no recorded previous status`);
+    throw new InternalCheckError(`Frozen payout ${payout.id} has no recorded previous status`);
   }
   return {
     ...bumpVersion(payout, now),

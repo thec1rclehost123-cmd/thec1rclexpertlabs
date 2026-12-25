@@ -25,6 +25,7 @@ import { createReadinessChecks } from './lib/readiness.js';
 import { createRedisClient, createRedisReadinessCheck } from './lib/redis.js';
 import { createRequestIdGenerator, onRequestHook } from './lib/request-tracing.js';
 import { createGatewayRuntimeState, type GatewayRuntimeState } from './lib/runtime-state.js';
+import { NOT_FOUND_MESSAGE } from './lib/user-messages.js';
 import { createV2Services } from './lib/v2-services.js';
 import apiDocsPlugin from './plugins/api-docs.js';
 import cachePlugin from './plugins/cache.js';
@@ -188,7 +189,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         buildV2ErrorResponse({
           status: 403,
           code: 'forbidden',
-          message: 'Cross-origin request rejected',
+          message:
+            "This request came from a page we don't trust. Please open the C1RCLE website and try again.",
           requestId: request.id,
         }),
       );
@@ -254,7 +256,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   app.setNotFoundHandler((request, reply) => {
     const body = buildV2ErrorResponse({
       status: 404,
-      message: `Route ${request.method} ${request.url} not found`,
+      message: NOT_FOUND_MESSAGE,
       requestId: request.id,
     });
     // Flat envelope — see plugins/error-handler.ts for why this must never be

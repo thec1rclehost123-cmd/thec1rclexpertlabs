@@ -251,7 +251,7 @@ describe('OrganizationService.createInvitation emails', () => {
     const service = new OrganizationService(deps);
 
     await expect(service.listMyInvitations('not-an-email')).rejects.toThrow(
-      'A valid email address is required',
+      'Please enter a valid email address.',
     );
   });
 
@@ -291,7 +291,7 @@ describe('OrganizationService.createInvitation emails', () => {
         email: 'owner@example.com',
         role: 'manager',
       }),
-    ).rejects.toThrow('User is already a member of this organization');
+    ).rejects.toThrow('This person is already a member of this organization.');
 
     const listed = await service.listInvitations(owner, orgId, { limit: 20, cursor: null });
     expect(listed.items).toHaveLength(0);
@@ -444,10 +444,10 @@ describe('invitation recipient binding and atomic acceptance', () => {
     return { deps, service, orgId, owner, account, invite };
   }
   it.each([
-    ['wrong-email', 'intended verified recipient'],
+    ['wrong-email', 'different email'],
     ['unverified', 'verify your email'],
-    ['missing', 'intended verified recipient'],
-    ['forged-user-id', 'must be the authenticated user'],
+    ['missing', 'different email'],
+    ['forged-user-id', 'different email'],
   ])(
     'refuses %s without consuming the invitation or adding membership',
     async (scenario, message) => {

@@ -155,7 +155,9 @@ export class MemoryWaitlistRepository implements WaitlistRepository {
     if (!entry) throw new NotFoundError('waitlist_entry', input.entryId);
     if (entry.status === 'cancelled' && entry.userId === input.userId) return entry;
     if (entry.status === 'accepted')
-      throw new ConflictError('An accepted waitlist offer cannot be cancelled');
+      throw new ConflictError(
+        "You've already accepted this waitlist offer, so it can't be cancelled.",
+      );
     const cancelled = cancelWaitlistEntry(entry, input);
     this.entries.set(cancelled.id, cancelled);
     return cancelled;

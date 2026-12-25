@@ -8,6 +8,7 @@ import { type z } from 'zod';
 
 import type { EmailOtpService } from '@c1rcle/core/application';
 
+import { INVALID_CODE_MESSAGE, SERVER_ERROR_MESSAGE } from '../../../lib/user-messages.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
 
@@ -28,7 +29,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
  */
 const services = createV2Services();
 
-const GENERIC_ACK = { message: 'If valid, a code has been sent.' };
+const GENERIC_ACK = {
+  message: "If this email can get a code, we've sent one. Please check your inbox and spam folder.",
+};
 
 export default async function otpRoutes(
   fastify: FastifyInstance,
@@ -61,7 +64,7 @@ export default async function otpRoutes(
           reply.status(500).send(
             buildV2ErrorResponse({
               status: 500,
-              message: 'Internal server error',
+              message: SERVER_ERROR_MESSAGE,
               code: 'server',
               requestId: request.id,
             }),
@@ -118,7 +121,7 @@ function mapVerifyError(reply: FastifyReply, request: FastifyRequest, error: unk
     reply.status(400).send(
       buildV2ErrorResponse({
         status: 400,
-        message: 'Invalid or expired code.',
+        message: INVALID_CODE_MESSAGE,
         code: 'validation',
         requestId: request.id,
       }),
@@ -129,7 +132,7 @@ function mapVerifyError(reply: FastifyReply, request: FastifyRequest, error: unk
   reply.status(500).send(
     buildV2ErrorResponse({
       status: 500,
-      message: 'Internal server error',
+      message: SERVER_ERROR_MESSAGE,
       code: 'server',
       requestId: request.id,
     }),

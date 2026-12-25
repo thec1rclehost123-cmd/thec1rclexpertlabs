@@ -75,11 +75,11 @@ describe('EventCoverPolicyService', () => {
     const { service } = createService();
     await expect(
       service.propose({ ...hostActor, organizationId: 'other' }, event.id, 'v1', terms),
-    ).rejects.toThrow('Cross-tenant access denied');
+    ).rejects.toThrow("You don't have access to this organization.");
     const proposal = await service.propose(hostActor, event.id, 'fixture-v1', terms);
     await expect(
       service.accept({ ...venueActor, organizationId: 'other' }, event.id, proposal.id),
-    ).rejects.toThrow('Cross-tenant access denied');
+    ).rejects.toThrow("You don't have access to this organization.");
     const acceptance = await service.accept(venueActor, event.id, proposal.id);
     expect(acceptance).toMatchObject({
       proposalId: proposal.id,
@@ -93,7 +93,7 @@ describe('EventCoverPolicyService', () => {
     const { service } = createService();
     const proposal = await service.propose(hostActor, event.id, 'fixture-v1', terms);
     await expect(service.accept(venueActor, 'other-event', proposal.id)).rejects.toThrow(
-      'does not belong to this event',
+      'This cover policy is for a different event.',
     );
   });
 
@@ -118,7 +118,7 @@ describe('EventCoverPolicyService', () => {
   it('requires an active partnership for Host-owned events', async () => {
     const { service } = createService({ hasPartnership: false });
     await expect(service.propose(hostActor, event.id, 'fixture-v1', terms)).rejects.toThrow(
-      'active Host/Venue partnership',
+      'The Host and Venue need an active partnership to offer cover.',
     );
   });
 
@@ -135,7 +135,7 @@ describe('EventCoverPolicyService', () => {
       },
     } as never);
     await expect(gated.accept(venueActor, event.id, proposal.id)).rejects.toThrow(
-      'disabled until reviewed policy approval is recorded',
+      "Cover policies can't be accepted yet. Please try again later.",
     );
     await expect(gated.listForEvent(venueActor, event.id)).resolves.toEqual({
       acceptanceEnabled: false,

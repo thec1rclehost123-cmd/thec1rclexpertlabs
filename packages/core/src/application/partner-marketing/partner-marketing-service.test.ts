@@ -115,10 +115,14 @@ it('filters only names and canonical event/tier ids', async () => {
     expect((await service.list('org-a', actor, query)).rows).toEqual([]);
 });
 it('denies cross tenant, member and promoter access', async () => {
-  await expect(service.list('org-b', actor, {})).rejects.toThrow('Cross-tenant');
-  await expect(service.list('org-a', { ...actor, role: 'member' }, {})).rejects.toThrow('audience');
+  await expect(service.list('org-b', actor, {})).rejects.toThrow(
+    "You don't have access to this organization.",
+  );
+  await expect(service.list('org-a', { ...actor, role: 'member' }, {})).rejects.toThrow(
+    "You don't have access to this audience.",
+  );
   await expect(service.list('org-a', { ...actor, capabilities: ['promoter'] }, {})).rejects.toThrow(
-    'audience',
+    "You don't have access to this audience.",
   );
 });
 

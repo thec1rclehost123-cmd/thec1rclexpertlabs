@@ -101,7 +101,7 @@ describe('PUT /profile/me', () => {
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({
       code: 'validation',
-      message: 'Guest must be at least 18 years old.',
+      message: 'You must be at least 18 years old.',
     });
     await server.close();
   });

@@ -1,4 +1,4 @@
-import { InvalidOperationError, ServiceUnavailableError } from '../errors.js';
+import { ServiceUnavailableError, InternalCheckError } from '../errors.js';
 
 /** Server-owned commercial terms. These rates are authorized for tests only. */
 export interface BookingFeePolicy {
@@ -34,7 +34,10 @@ export function resolveGuestBookingFeePolicy(
   configuredPolicy?: BookingFeePolicy | null,
 ): BookingFeePolicy {
   if (environment === 'production') {
-    throw new ServiceUnavailableError('Production guest checkout pricing is not configured.');
+    throw new ServiceUnavailableError(
+      'Production guest checkout pricing is not configured.',
+      "Ticket booking isn't available right now. Please try again later.",
+    );
   }
   return snapshotBookingFeePolicy(configuredPolicy ?? NON_PRODUCTION_BOOKING_FEE_POLICY);
 }
@@ -53,7 +56,7 @@ export function snapshotBookingFeePolicy(policy: BookingFeePolicy): BookingFeePo
       (rate) => !Number.isSafeInteger(rate) || rate < 0 || rate > 10000,
     )
   )
-    throw new InvalidOperationError('Invalid server booking fee policy');
+    throw new InternalCheckError('Invalid server booking fee policy');
   return Object.freeze({
     version: policy.version,
     label: policy.label,
@@ -76,10 +79,10 @@ export function feeAtBasisPoints(amountPaise: number, basisPoints: number): numb
     basisPoints < 0 ||
     basisPoints > 10000
   ) {
-    throw new InvalidOperationError('Invalid amount or fee rate');
+    throw new InternalCheckError('Invalid amount or fee rate');
   }
   const result = (BigInt(amountPaise) * BigInt(basisPoints) + 5000n) / 10000n;
   if (result > BigInt(Number.MAX_SAFE_INTEGER))
-    throw new InvalidOperationError('Fee exceeds supported monetary range');
+    throw new InternalCheckError('Fee exceeds supported monetary range');
   return Number(result);
 }

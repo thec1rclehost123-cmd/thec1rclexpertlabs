@@ -1,4 +1,4 @@
-import { InvalidOperationError } from '../../domain/errors.js';
+import { InvalidOperationError, InternalCheckError } from '../../domain/errors.js';
 import { activeTicketPricingPhase, assertPromoUsable } from '../../domain/models/event-catalog.js';
 import { calculatePricing } from '../../domain/models/pricing.js';
 
@@ -53,26 +53,31 @@ export class PricingService {
     const pricingLines = await Promise.all(
       lines.map(async (l) => {
         if (seenTiers.has(l.tierId))
-          throw new InvalidOperationError('A tier may appear only once per order');
+          throw new InvalidOperationError(
+            'The same ticket type was added twice. Please add it once and change the quantity.',
+          );
         seenTiers.add(l.tierId);
         const tier = tierMap.get(l.tierId);
         if (!tier)
-          throw new InvalidOperationError(`Tier ${l.tierId} not found for event ${eventId}`);
+          throw new InternalCheckError(
+            `Tier ${l.tierId} not found for event ${eventId}`,
+            'A ticket type you chose is no longer available. Please choose your tickets again.',
+          );
         if (tier.audienceType === 'STUDENT' || tier.audienceType === 'MEMBER')
-          throw new InvalidOperationError('This ticket category is not available in V1');
+          throw new InvalidOperationError("This ticket type isn't available yet.");
         if (tier.status !== 'active')
-          throw new InvalidOperationError(`Tier ${tier.name} is not available`);
+          throw new InvalidOperationError(`${tier.name} tickets aren't available right now.`);
         if (tier.salesStartAt && Date.parse(tier.salesStartAt) > now.getTime())
-          throw new InvalidOperationError(`${tier.name} sales have not started`);
+          throw new InvalidOperationError(`${tier.name} tickets aren't on sale yet.`);
         if (tier.salesEndAt && Date.parse(tier.salesEndAt) <= now.getTime())
-          throw new InvalidOperationError(`${tier.name} sales have ended`);
+          throw new InvalidOperationError(`${tier.name} ticket sales have ended.`);
         if (
           tier.minPerOrder !== null &&
           tier.minPerOrder !== undefined &&
           l.quantity < tier.minPerOrder
         ) {
           throw new InvalidOperationError(
-            `${tier.name} requires at least ${tier.minPerOrder} ticket(s)`,
+            `Please choose at least ${tier.minPerOrder} ${tier.name} tickets.`,
           );
         }
         if (
@@ -81,13 +86,16 @@ export class PricingService {
           l.quantity > tier.maxPerUser
         ) {
           throw new InvalidOperationError(
-            `${tier.name} allows at most ${tier.maxPerUser} ticket(s) per user`,
+            `You can buy up to ${tier.maxPerUser} ${tier.name} tickets.`,
           );
         }
         let phase = activeTicketPricingPhase(tier.pricingPhases, now);
         if (phase?.quantity != null) {
           if (!this.deps.inventory)
-            throw new InvalidOperationError('Quantity-priced availability is unavailable');
+            throw new InternalCheckError(
+              'Quantity-priced availability is unavailable',
+              "We couldn't check the ticket price right now. Please try again.",
+            );
           const available = await this.deps.inventory.getAvailablePricingPhaseQuantity(
             eventId,
             tier.id,
@@ -102,21 +110,23 @@ export class PricingService {
         const seenAddons = new Set<EntityId>();
         const ticketAddons: TicketAddonSelection[] = (l.ticketAddons ?? []).map((requested) => {
           if (seenAddons.has(requested.addonId)) {
-            throw new InvalidOperationError('An add-on may appear only once per ticket line');
+            throw new InvalidOperationError(
+              'The same add-on was added twice. Please add it once and change the quantity.',
+            );
           }
           seenAddons.add(requested.addonId);
           const addon = addonMap.get(requested.addonId);
           if (!addon || addon.eventId !== eventId || addon.organizationId !== tier.organizationId) {
-            throw new InvalidOperationError('Ticket add-on is not available for this event');
+            throw new InvalidOperationError("This add-on isn't available for this event.");
           }
           if (addon.status !== 'active') {
-            throw new InvalidOperationError(`${addon.name} is not available`);
+            throw new InvalidOperationError(`${addon.name} isn't available right now.`);
           }
           if (
             (addon.salesStartAt && Date.parse(addon.salesStartAt) > now.getTime()) ||
             (addon.salesEndAt && Date.parse(addon.salesEndAt) <= now.getTime())
           ) {
-            throw new InvalidOperationError(`${addon.name} is outside its sales window`);
+            throw new InvalidOperationError(`${addon.name} isn't on sale right now.`);
           }
           if (
             !Number.isSafeInteger(requested.quantityPerEntitlement) ||
@@ -124,7 +134,7 @@ export class PricingService {
             requested.quantityPerEntitlement > addon.maxPerEntitlement
           ) {
             throw new InvalidOperationError(
-              `${addon.name} allows 1 to ${addon.maxPerEntitlement} per ticket`,
+              `You can add 1 to ${addon.maxPerEntitlement} of ${addon.name} for each ticket.`,
             );
           }
           return {
@@ -150,7 +160,10 @@ export class PricingService {
     const normalizedPromoCode = promoCode?.trim().toUpperCase();
     if (normalizedPromoCode) {
       promo = await this.deps.eventCatalog.getPromoByCode(normalizedPromoCode, eventId);
-      if (!promo) throw new InvalidOperationError(`Promo code ${normalizedPromoCode} not found`);
+      if (!promo)
+        throw new InvalidOperationError(
+          `Promo code ${normalizedPromoCode} isn't valid. Please check it and try again.`,
+        );
       assertPromoUsable(promo, now);
     }
 

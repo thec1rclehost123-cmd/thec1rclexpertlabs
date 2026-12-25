@@ -218,21 +218,23 @@ export default async function partnerSettingsRoutes(fastify: FastifyInstance) {
       const membership = current.members.find((member) => member.userId === actor.userId);
       if (body.handle !== undefined) {
         if (!membership?.capabilities.includes('promoter')) {
-          return reply
-            .status(403)
-            .send({ code: 'forbidden', message: 'Only Promoters can change a public handle.' });
+          return reply.status(403).send({
+            code: 'forbidden',
+            message: 'Only a Promoter can change the public username.',
+          });
         }
         if (membership.role !== 'owner' && membership.role !== 'admin') {
           return reply.status(403).send({
             code: 'forbidden',
-            message: 'Only Promoter owners and admins can change the public handle.',
+            message: 'Only the owner or an admin can change the public username.',
           });
         }
         const existing = await services.repos().organizations.getBySlug(body.handle);
         if (existing && existing.id !== current.id) {
-          return reply
-            .status(409)
-            .send({ code: 'conflict', message: 'That handle is already in use.' });
+          return reply.status(409).send({
+            code: 'conflict',
+            message: 'This username is already taken. Please choose another one.',
+          });
         }
       }
 
@@ -243,7 +245,7 @@ export default async function partnerSettingsRoutes(fastify: FastifyInstance) {
         if (!url.startsWith(prefix)) {
           return reply.status(400).send({
             code: 'validation',
-            message: 'Profile images must use an upload issued for this organization.',
+            message: 'Please upload the image again from your settings page.',
           });
         }
       }

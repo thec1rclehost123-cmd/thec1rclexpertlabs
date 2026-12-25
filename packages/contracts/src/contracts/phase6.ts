@@ -190,7 +190,9 @@ export const bankAccountRequestSchema = z
     bankName: z.string().min(1).max(120),
     accountHolder: z.string().min(1).max(120),
     accountNumber: z.string().min(4).max(34),
-    ifscCode: z.string().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'Invalid IFSC code format'),
+    ifscCode: z
+      .string()
+      .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'Please enter a valid IFSC code, for example HDFC0001234.'),
   })
   .strict();
 export type BankAccountRequest = z.infer<typeof bankAccountRequestSchema>;

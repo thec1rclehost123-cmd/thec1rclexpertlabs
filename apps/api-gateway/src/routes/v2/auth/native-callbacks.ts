@@ -1,6 +1,10 @@
 import { getAppleAuthConfig } from '../../../config/apple-auth.js';
 import { getBetterAuthTrustedOrigins, getGatewayConfig } from '../../../config/index.js';
-import { extendGuestSessionCookie, isSessionCookie } from '../../../lib/auth/guest-session-cookie.js';
+import {
+  extendGuestSessionCookie,
+  isSessionCookie,
+} from '../../../lib/auth/guest-session-cookie.js';
+import { NOT_FOUND_MESSAGE } from '../../../lib/user-messages.js';
 import { toWebHeaders } from '../../../plugins/auth.js';
 
 import type { BetterAuthInstance } from '../../../plugins/auth.js';
@@ -35,7 +39,10 @@ export async function registerNativeCallbacks(app: FastifyInstance, auth: Better
         const config = getGatewayConfig();
         const origin = request.headers.origin;
         if (!origin || !getBetterAuthTrustedOrigins(config).includes(origin)) {
-          return reply.status(403).send({ message: 'Authentication request unavailable.' });
+          return reply.status(403).send({
+            message:
+              "Sign-in isn't available from this page. Please open the C1RCLE website and try again.",
+          });
         }
         const body = request.body as { next?: unknown } | null;
         const next = body?.next;
@@ -48,7 +55,9 @@ export async function registerNativeCallbacks(app: FastifyInstance, auth: Better
           /[\u0000-\u001f\u007f]/.test(next) ||
           new URL(next, origin).origin !== origin
         ) {
-          return reply.status(400).send({ message: 'Invalid return destination.' });
+          return reply
+            .status(400)
+            .send({ message: "This sign-in link isn't valid. Please go back and try again." });
         }
         const response = await auth.handler(
           new Request(new URL('/api/v2/auth/sign-in/social', config.BETTER_AUTH_URL), {
@@ -107,7 +116,7 @@ export async function registerNativeCallbacks(app: FastifyInstance, auth: Better
     );
     scoped.post('/callback/apple', async (request, reply) => {
       const apple = getAppleAuthConfig();
-      if (!apple) return reply.status(404).send({ message: 'Not found.' });
+      if (!apple) return reply.status(404).send({ message: NOT_FOUND_MESSAGE });
       const fields = (request.body ?? {}) as Record<string, unknown>;
       const target = new URL(apple.redirectURI);
       for (const name of APPLE_CALLBACK_FIELDS) {

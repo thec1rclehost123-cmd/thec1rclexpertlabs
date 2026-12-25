@@ -2,9 +2,10 @@ import { createHash, createHmac } from 'node:crypto';
 
 import {
   DefiniteProviderFailureError,
-  InvalidOperationError,
   computeCheckoutSignature,
   safeHexEqual,
+  InternalCheckError,
+  PAYMENT_PROBLEM_MESSAGE,
 } from '@c1rcle/core/domain';
 
 import type {
@@ -146,7 +147,7 @@ const PROVIDER_ID_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
 
 function assertProviderId(value: string, field: string): string {
   if (!PROVIDER_ID_PATTERN.test(value)) {
-    throw new InvalidOperationError(`Invalid Razorpay ${field}`);
+    throw new InternalCheckError(`Invalid Razorpay ${field}`);
   }
   return value;
 }
@@ -198,20 +199,32 @@ export class RazorpayPaymentProvider {
         .json()
         .catch(() => ({ error: { description: 'Unknown error' } }));
       if (!isRazorpayErrorResponseDataWithDescription(error)) {
-        throw new InvalidOperationError(`Razorpay create order failed: ${response.statusText}`);
+        throw new InternalCheckError(
+          `Razorpay create order failed: ${response.statusText}`,
+          "We couldn't start your payment. You haven't been charged. Please try again.",
+        );
       }
-      throw new InvalidOperationError(`Razorpay create order failed: ${error.error.description}`);
+      throw new InternalCheckError(
+        `Razorpay create order failed: ${error.error.description}`,
+        "We couldn't start your payment. You haven't been charged. Please try again.",
+      );
     }
 
     const data = await response.json();
     if (!isRazorpayOrderResponse(data)) {
-      throw new InvalidOperationError('Invalid Razorpay order response');
+      throw new InternalCheckError(
+        'Invalid Razorpay order response',
+        "We couldn't start your payment. Please try again.",
+      );
     }
     // The amount the guest will be charged is whatever the provider order says.
     // If it ever differs from what we asked for, fail here rather than let the
     // guest pay a total the server never quoted.
     if (data.amount !== request.amountPaise || data.currency !== request.currency) {
-      throw new InvalidOperationError('Razorpay order does not match the requested amount');
+      throw new InternalCheckError(
+        'Razorpay order does not match the requested amount',
+        "We couldn't start your payment. Please try again.",
+      );
     }
     return {
       id: data.id,
@@ -223,8 +236,7 @@ export class RazorpayPaymentProvider {
 
   /** Razorpay documents GET /orders?receipt=...; no create POST is used here. */
   async findOrdersByReceipt(receipt: string): Promise<ProviderOrder[]> {
-    if (!receipt || receipt.length > 40)
-      throw new InvalidOperationError('Invalid provider receipt');
+    if (!receipt || receipt.length > 40) throw new InternalCheckError('Invalid provider receipt');
     const response = await fetch(
       `${this.baseUrl}/orders?${new URLSearchParams({ receipt, count: '2' })}`,
       {
@@ -235,7 +247,8 @@ export class RazorpayPaymentProvider {
         headers: { Authorization: this.authHeader },
       },
     );
-    if (!response.ok) throw new InvalidOperationError('Razorpay order lookup unavailable');
+    if (!response.ok)
+      throw new InternalCheckError('Razorpay order lookup unavailable', PAYMENT_PROBLEM_MESSAGE);
     const data: unknown = await response.json();
     if (
       !data ||
@@ -246,7 +259,10 @@ export class RazorpayPaymentProvider {
       data.count !== data.items.length ||
       data.items.length > 2
     ) {
-      throw new InvalidOperationError('Invalid Razorpay order lookup response');
+      throw new InternalCheckError(
+        'Invalid Razorpay order lookup response',
+        PAYMENT_PROBLEM_MESSAGE,
+      );
     }
     return data.items.map((item: unknown) => {
       if (
@@ -259,7 +275,7 @@ export class RazorpayPaymentProvider {
         Array.isArray(item.notes) ||
         Object.values(item.notes).some((value) => typeof value !== 'string')
       ) {
-        throw new InvalidOperationError('Invalid Razorpay order identity');
+        throw new InternalCheckError('Invalid Razorpay order identity', PAYMENT_PROBLEM_MESSAGE);
       }
       return {
         id: item.id,
@@ -281,11 +297,11 @@ export class RazorpayPaymentProvider {
     });
 
     if (!safeHexEqual(expectedSignature, request.signature)) {
-      throw new InvalidOperationError('Invalid payment signature');
+      throw new InternalCheckError('Invalid payment signature', PAYMENT_PROBLEM_MESSAGE);
     }
 
     const payment = await this.getPayment(request.paymentId);
-    if (!payment) throw new InvalidOperationError('Payment not found');
+    if (!payment) throw new InternalCheckError('Payment not found', PAYMENT_PROBLEM_MESSAGE);
     return payment;
   }
 
@@ -311,14 +327,20 @@ export class RazorpayPaymentProvider {
         .json()
         .catch(() => ({ error: { description: 'Unknown error' } }));
       if (!isRazorpayErrorResponseDataWithDescription(error)) {
-        throw new InvalidOperationError(`Razorpay capture failed: ${response.statusText}`);
+        throw new InternalCheckError(
+          `Razorpay capture failed: ${response.statusText}`,
+          PAYMENT_PROBLEM_MESSAGE,
+        );
       }
-      throw new InvalidOperationError(`Razorpay capture failed: ${error.error.description}`);
+      throw new InternalCheckError(
+        `Razorpay capture failed: ${error.error.description}`,
+        PAYMENT_PROBLEM_MESSAGE,
+      );
     }
 
     const data = await response.json();
     if (!isRazorpayPaymentResponse(data)) {
-      throw new InvalidOperationError('Invalid Razorpay payment response');
+      throw new InternalCheckError('Invalid Razorpay payment response', PAYMENT_PROBLEM_MESSAGE);
     }
     return {
       verified: data.status === 'captured',
@@ -335,7 +357,7 @@ export class RazorpayPaymentProvider {
   async refundPayment(request: RefundRequest): Promise<RefundResponse> {
     const id = assertProviderId(request.paymentId, 'payment id');
     if (!request.idempotencyKey.trim())
-      throw new InvalidOperationError('Refund requires a canonical idempotency key');
+      throw new InternalCheckError('Refund requires a canonical idempotency key');
     // Razorpay's refund idempotency header permits only alphanumerics, '-' and
     // '_'. Preserve the canonical receipt used by provider-fact reconciliation.
     const providerKey = `c1r_${createHash('sha256').update(request.idempotencyKey).digest('hex')}`;
@@ -362,12 +384,18 @@ export class RazorpayPaymentProvider {
           `Razorpay refund was rejected: ${error.error.description}`,
         );
       }
-      throw new InvalidOperationError('Razorpay refund result is uncertain');
+      throw new InternalCheckError(
+        'Razorpay refund result is uncertain',
+        "The payment company hasn't confirmed this refund yet. Please check its result before you try again.",
+      );
     }
 
     const data = await response.json();
     if (!isRazorpayRefundResponse(data)) {
-      throw new InvalidOperationError('Invalid Razorpay refund response');
+      throw new InternalCheckError(
+        'Invalid Razorpay refund response',
+        "The payment company hasn't confirmed this refund yet. Please check its result before you try again.",
+      );
     }
     return {
       id: data.id,
@@ -386,10 +414,17 @@ export class RazorpayPaymentProvider {
       headers: { Authorization: this.authHeader },
     });
     // Missing, failed or malformed lookups do not prove refund failure/absence.
-    if (!response.ok) throw new InvalidOperationError('Unable to establish provider refund fact');
+    if (!response.ok)
+      throw new InternalCheckError(
+        'Unable to establish provider refund fact',
+        "The payment company hasn't confirmed this refund yet. Please check its result before you try again.",
+      );
     const data: unknown = await response.json();
     if (!isRazorpayRefundResponse(data)) {
-      throw new InvalidOperationError('Invalid provider refund fact');
+      throw new InternalCheckError(
+        'Invalid provider refund fact',
+        "The payment company hasn't confirmed this refund yet. Please check its result before you try again.",
+      );
     }
     const fact = data as unknown as Record<string, unknown>;
     if (
@@ -401,7 +436,10 @@ export class RazorpayPaymentProvider {
       typeof fact.currency !== 'string' ||
       !(fact.receipt === null || typeof fact.receipt === 'string')
     )
-      throw new InvalidOperationError('Invalid provider refund fact');
+      throw new InternalCheckError(
+        'Invalid provider refund fact',
+        "The payment company hasn't confirmed this refund yet. Please check its result before you try again.",
+      );
     return {
       id: data.id,
       status: data.status,
@@ -425,20 +463,26 @@ export class RazorpayPaymentProvider {
 
     if (!response.ok) {
       if (response.status === 404) {
-        throw new InvalidOperationError('Payment not found');
+        throw new InternalCheckError('Payment not found', PAYMENT_PROBLEM_MESSAGE);
       }
       const error = await response
         .json()
         .catch(() => ({ error: { description: 'Unknown error' } }));
       if (!isRazorpayErrorResponseDataWithDescription(error)) {
-        throw new InvalidOperationError(`Razorpay get payment failed: ${response.statusText}`);
+        throw new InternalCheckError(
+          `Razorpay get payment failed: ${response.statusText}`,
+          PAYMENT_PROBLEM_MESSAGE,
+        );
       }
-      throw new InvalidOperationError(`Razorpay get payment failed: ${error.error.description}`);
+      throw new InternalCheckError(
+        `Razorpay get payment failed: ${error.error.description}`,
+        PAYMENT_PROBLEM_MESSAGE,
+      );
     }
 
     const data = await response.json();
     if (!isRazorpayPaymentResponse(data)) {
-      throw new InvalidOperationError('Invalid Razorpay payment response');
+      throw new InternalCheckError('Invalid Razorpay payment response', PAYMENT_PROBLEM_MESSAGE);
     }
     return {
       verified: data.status === 'captured',

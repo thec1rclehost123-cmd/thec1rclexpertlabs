@@ -65,7 +65,7 @@ describe('requirePayoutsEnabled', () => {
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({
       status: 503,
-      message: 'Payouts are not enabled on this deployment.',
+      message: "Payouts aren't available right now. Please try again later.",
     });
     expect(runs()).toBe(0);
     await server.close();

@@ -207,13 +207,13 @@ describe('InventoryService quantity-priced allocations', () => {
     const { catalog, tier, inventory, hold } = fixture();
     await expect(
       inventory.getAvailablePricingPhaseQuantity(tier.eventId, tier.id, 'missing'),
-    ).rejects.toThrow(/unavailable/);
+    ).rejects.toThrow('This ticket price is no longer available. Please refresh and choose again.');
     const stale = await hold('stale-phase', 1, 'removed-phase');
     expect(await inventory.firstOverbookedTier(stale)).toBe(tier.id);
     catalog.tiers.delete(tier.id);
     await expect(
       inventory.getAvailablePricingPhaseQuantity(tier.eventId, tier.id, 'early'),
-    ).rejects.toThrow(/unavailable/);
+    ).rejects.toThrow(/no longer available/);
     await expect(inventory.firstOverbookedTier(stale)).rejects.toThrow(/not found/);
   });
 });

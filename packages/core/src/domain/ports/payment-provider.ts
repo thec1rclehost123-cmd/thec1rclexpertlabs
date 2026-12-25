@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { InvalidOperationError } from '../errors.js';
+import { InternalCheckError, PAYMENT_PROBLEM_MESSAGE } from '../errors.js';
 
 /**
  * ─── PaymentProvider Port (Phase 4) ────────────────────────────────────────────
@@ -201,11 +201,11 @@ export class MemoryPaymentProvider implements PaymentProvider {
       orderId: request.orderId,
     });
     if (!safeHexEqual(expected, request.signature)) {
-      throw new InvalidOperationError('Invalid payment signature');
+      throw new InternalCheckError('Invalid payment signature', PAYMENT_PROBLEM_MESSAGE);
     }
 
     const payment = await this.getPayment(request.paymentId);
-    if (!payment) throw new InvalidOperationError('Payment not found');
+    if (!payment) throw new InternalCheckError('Payment not found', PAYMENT_PROBLEM_MESSAGE);
     return payment;
   }
 
@@ -245,7 +245,10 @@ export class MemoryPaymentProvider implements PaymentProvider {
   async getRefund(paymentId: string, refundId: string): Promise<ProviderRefund> {
     const refund = this.refunds.get(refundId);
     if (!refund || refund.paymentId !== paymentId) {
-      throw new InvalidOperationError('Provider refund not found');
+      throw new InternalCheckError(
+        'Provider refund not found',
+        "We couldn't find this refund with the payment company.",
+      );
     }
     return { ...refund };
   }

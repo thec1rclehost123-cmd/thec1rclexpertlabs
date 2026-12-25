@@ -24,6 +24,14 @@ import type { BankAccount, Dispute, LedgerEntry, Payout } from '@c1rcle/core/dom
 
 import { getGatewayConfig } from '../../../config/index.js';
 import { payoutsEnabled, requirePayoutsEnabled } from '../../../lib/payouts-gate.js';
+import {
+  NOT_FOUND_MESSAGE,
+  NO_PERMISSION_MESSAGE,
+  SERVER_ERROR_MESSAGE,
+  SIGN_IN_MESSAGE,
+  WRONG_ORGANIZATION_MESSAGE,
+  userMessageOf,
+} from '../../../lib/user-messages.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
@@ -147,7 +155,7 @@ export default async function financeRoutes(fastify: FastifyInstance) {
           reply,
           request,
           organizationId,
-          new ForbiddenError('Finance organization does not match the active organization'),
+          new ForbiddenError(WRONG_ORGANIZATION_MESSAGE),
         );
         return reply;
       }
@@ -159,7 +167,7 @@ export default async function financeRoutes(fastify: FastifyInstance) {
           reply,
           request,
           organizationId,
-          new ForbiddenError('Promoter workspaces cannot access purchaser order details'),
+          new ForbiddenError("Promoters can't see the buyer's order details."),
         );
         return reply;
       }
@@ -677,7 +685,7 @@ function mapDomainError(
     reply.status(404).send(
       buildV2ErrorResponse({
         status: 404,
-        message: 'Not found',
+        message: NOT_FOUND_MESSAGE,
         code: 'not_found',
         requestId: request.id,
       }),
@@ -688,7 +696,7 @@ function mapDomainError(
     reply.status(401).send(
       buildV2ErrorResponse({
         status: 401,
-        message: known.message ?? 'Authentication required',
+        message: userMessageOf(request, error, SIGN_IN_MESSAGE),
         code: 'unauthorized',
         requestId: request.id,
       }),
@@ -701,7 +709,9 @@ function mapDomainError(
     reply.status(status).send(
       buildV2ErrorResponse({
         status,
-        message: options.hideForbidden ? 'Not found' : (known.message ?? 'Forbidden'),
+        message: options.hideForbidden
+          ? NOT_FOUND_MESSAGE
+          : userMessageOf(request, error, NO_PERMISSION_MESSAGE),
         code,
         requestId: request.id,
       }),
@@ -712,7 +722,7 @@ function mapDomainError(
     reply.status(400).send(
       buildV2ErrorResponse({
         status: 400,
-        message: known.message ?? 'Invalid operation',
+        message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
         code: 'validation',
         requestId: request.id,
       }),
@@ -723,7 +733,7 @@ function mapDomainError(
     reply.status(409).send(
       buildV2ErrorResponse({
         status: 409,
-        message: known.message ?? 'Version conflict',
+        message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
         code: 'conflict',
         requestId: request.id,
       }),
@@ -734,7 +744,7 @@ function mapDomainError(
     reply.status(409).send(
       buildV2ErrorResponse({
         status: 409,
-        message: known.message ?? 'Idempotency conflict',
+        message: userMessageOf(request, error, SERVER_ERROR_MESSAGE),
         code: 'conflict',
         requestId: request.id,
         details: { idempotencyKey: options.conflictId },
@@ -746,7 +756,7 @@ function mapDomainError(
   reply.status(500).send(
     buildV2ErrorResponse({
       status: 500,
-      message: 'Internal server error',
+      message: SERVER_ERROR_MESSAGE,
       code: 'server',
       requestId: request.id,
     }),

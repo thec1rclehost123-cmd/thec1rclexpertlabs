@@ -284,7 +284,9 @@ describe('auth routes — login failure is not an account-existence oracle', () 
     expect(wrongPassword.json().code).toBe('unauthorized');
     // The whole body, verbatim — message, code, status and requestId all match.
     expect(unknownEmail.body).toBe(wrongPassword.body);
-    expect(unknownEmail.json().message).toBe('Authentication failed');
+    expect(unknownEmail.json().message).toBe(
+      'The email or password is incorrect. Please check them and try again.',
+    );
     expect(unknownEmail.json()).not.toHaveProperty('message', 'User not found');
 
     await unknownEmailApp.close();
@@ -304,7 +306,9 @@ describe('auth routes — login failure is not an account-existence oracle', () 
       payload: { email: 'nobody@example.com', password: 'whatever1' },
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json().message).toBe('Authentication failed');
+    expect(res.json().message).toBe(
+      'The email or password is incorrect. Please check them and try again.',
+    );
     await app.close();
   });
 
@@ -349,7 +353,7 @@ describe('auth routes — login failure is not an account-existence oracle', () 
   });
 
   it.each([
-    ['/signup', 'Email already registered.'],
+    ['/signup', 'This email is already registered. Please sign in instead.'],
     [
       '/partner/signup',
       'This email is already registered. Log in with the same password, or use Forgot password to set one.',
@@ -753,7 +757,7 @@ describe('auth routes — password reset', () => {
     await app.close();
   });
 
-  it('POST /forgot-password forwards a thrown Better Auth error (e.g. RESET_PASSWORD_DISABLED)', async () => {
+  it('POST /forgot-password never shows the raw text of an unexpected error', async () => {
     const app = await buildTestApp(
       fakeAuth({
         requestPasswordReset: () =>
@@ -768,7 +772,7 @@ describe('auth routes — password reset', () => {
       payload: { email: 'nobody@example.com' },
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json().message).toBe('Reset password is not enabled');
+    expect(res.json().message).toBe("We couldn't complete this request. Please try again.");
     await app.close();
   });
 
@@ -788,11 +792,16 @@ describe('auth routes — password reset', () => {
     await app.close();
   });
 
-  it('POST /reset-password forwards a thrown Better Auth INVALID_TOKEN error', async () => {
+  it('POST /reset-password explains a Better Auth INVALID_TOKEN error in plain words', async () => {
     const app = await buildTestApp(
       fakeAuth({
         resetPassword: () =>
-          Promise.reject(Object.assign(new Error('INVALID_TOKEN'), { status: 400 })),
+          Promise.reject(
+            Object.assign(new Error('Invalid token'), {
+              status: 400,
+              body: { code: 'INVALID_TOKEN', message: 'Invalid token' },
+            }),
+          ),
       }),
     );
     const res = await app.inject({
@@ -801,7 +810,9 @@ describe('auth routes — password reset', () => {
       payload: { newPassword: 'newsecret1', token: 'expired' },
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json().message).toBe('INVALID_TOKEN');
+    expect(res.json().message).toBe(
+      'This link is not valid or has expired. Please request a new one.',
+    );
     await app.close();
   });
 
@@ -1121,7 +1132,9 @@ describe('auth routes — phone OTP (one-time verification)', () => {
       payload: { phoneNumber: '+919876543210', code: '123456' },
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json().message).toBe('Invalid or expired code.');
+    expect(res.json().message).toBe(
+      'This code is wrong or has expired. Please check it or request a new one.',
+    );
     await app.close();
   });
 
@@ -1171,7 +1184,7 @@ describe('auth routes — phone OTP (one-time verification)', () => {
         expect(res.statusCode).toBe(403);
         expect(res.json()).toMatchObject({
           code: 'forbidden',
-          message: 'Phone verification is for guest accounts.',
+          message: 'Only guest accounts can verify a phone number here.',
         });
       }
       expect(send).not.toHaveBeenCalled();
@@ -1295,7 +1308,9 @@ describe('auth routes — email OTP sign-in (guest only)', () => {
       payload: { email: 'guest@example.com', code: '000000' },
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json().message).toBe('Invalid or expired code.');
+    expect(res.json().message).toBe(
+      'This code is wrong or has expired. Please check it or request a new one.',
+    );
     await app.close();
   });
 
@@ -1318,7 +1333,9 @@ describe('auth routes — email OTP sign-in (guest only)', () => {
         payload: { email, code: '123456' },
       });
       expect(refused.statusCode).toBe(400);
-      expect(refused.json().message).toBe('Invalid or expired code.');
+      expect(refused.json().message).toBe(
+        'This code is wrong or has expired. Please check it or request a new one.',
+      );
       expect(refused.body).toBe(wrongCode.body);
       expect(refused.headers['set-cookie']).toBeUndefined();
       expect(signIn).not.toHaveBeenCalled();

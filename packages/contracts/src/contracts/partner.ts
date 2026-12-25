@@ -74,7 +74,7 @@ export const requestPartnershipSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['hostOrganizationId'],
-        message: 'hostOrganizationId is required when initiatedBy is venue',
+        message: 'Please choose a Host to invite.',
       });
     }
   });
@@ -233,7 +233,9 @@ export type TrendGranularity = z.infer<typeof trendGranularitySchema>;
  * never existed".
  */
 export const trendBucketDtoSchema = z.object({
-  key: z.string().regex(/^\d{4}-\d{2}(-\d{2}(T\d{2}:00)?)?$/, 'Expected a trends bucket key'),
+  key: z
+    .string()
+    .regex(/^\d{4}-\d{2}(-\d{2}(T\d{2}:00)?)?$/, 'Please choose a valid date or month.'),
   revenuePaise: z.number().int().nonnegative(),
   tickets: z.number().int().nonnegative(),
   checkIns: z.number().int().nonnegative(),
@@ -320,7 +322,7 @@ export type OrganizationEventCardListResponse = z.infer<
 export const organizationCalendarDtoSchema = z.object({
   organizationId: opaqueIdSchema,
   /** `YYYY-MM`. */
-  month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected a YYYY-MM month'),
+  month: z.string().regex(/^\d{4}-\d{2}$/, 'Please choose a valid month.'),
   firstDayOffset: z.number().int().min(0).max(6),
   days: z.array(calendarDayDtoSchema).min(28).max(31),
 });
@@ -542,7 +544,7 @@ export const createReferralLinkSchema = z
       .string()
       .min(4)
       .max(16)
-      .regex(/^[A-Za-z0-9 -]+$/, 'A referral code may contain letters and digits only')
+      .regex(/^[A-Za-z0-9 -]+$/, 'A referral code can only have letters and numbers.')
       .optional(),
     label: z.string().min(1).max(120).optional(),
   })

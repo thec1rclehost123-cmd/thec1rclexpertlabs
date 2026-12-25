@@ -36,8 +36,12 @@ describe('createDispute', () => {
   });
 
   it('rejects a non-positive amount', () => {
-    expect(() => createDispute(input({ amount: 0 }))).toThrow(/positive/);
-    expect(() => createDispute(input({ amount: -1 }))).toThrow(/positive/);
+    expect(() => createDispute(input({ amount: 0 }))).toThrow(
+      'The dispute amount must be more than ₹0.',
+    );
+    expect(() => createDispute(input({ amount: -1 }))).toThrow(
+      'The dispute amount must be more than ₹0.',
+    );
   });
 });
 
@@ -60,7 +64,7 @@ describe('dispute FSM', () => {
 
   it('cannot begin review on a dispute that is already under_review', () => {
     const reviewing = beginReview(createDispute(input()));
-    expect(() => beginReview(reviewing)).toThrow(/not open/);
+    expect(() => beginReview(reviewing)).toThrow(", so a review can't be started.");
   });
 
   it('cannot resolve a dispute that is already resolved', () => {

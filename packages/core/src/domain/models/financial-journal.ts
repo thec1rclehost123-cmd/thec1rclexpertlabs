@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { InvalidOperationError } from '../errors.js';
+import { InternalCheckError } from '../errors.js';
 
 import type { EntityId } from '../identity.js';
 
@@ -175,14 +175,14 @@ export interface CreateJournalInput {
 
 function assertPaise(value: number, label: string, allowZero = true): void {
   if (!Number.isSafeInteger(value) || value < 0 || (!allowZero && value === 0)) {
-    throw new InvalidOperationError(`${label} must be a non-negative integer number of paise`);
+    throw new InternalCheckError(`${label} must be a non-negative integer number of paise`);
   }
 }
 
 export function normalizeCurrency(currency: string): CurrencyCode {
   const normalized = currency.trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(normalized)) {
-    throw new InvalidOperationError('Journal currency must be a three-letter ISO code');
+    throw new InternalCheckError('Journal currency must be a three-letter ISO code');
   }
   return normalized;
 }
@@ -209,13 +209,13 @@ export function journalTotals(journal: Pick<FinancialJournal, 'lines'>): {
 export function createPostedJournal(input: CreateJournalInput): FinancialJournal {
   const currency = normalizeCurrency(input.currency);
   if (input.lines.length < 2) {
-    throw new InvalidOperationError('A posted journal requires at least two lines');
+    throw new InternalCheckError('A posted journal requires at least two lines');
   }
   if (input.idempotencyKey.trim().length === 0) {
-    throw new InvalidOperationError('A posted journal requires an idempotency key');
+    throw new InternalCheckError('A posted journal requires an idempotency key');
   }
   if (input.accountingPolicy.version.trim().length === 0) {
-    throw new InvalidOperationError('A posted journal requires an accounting policy version');
+    throw new InternalCheckError('A posted journal requires an accounting policy version');
   }
 
   const lines = input.lines.map((line, index): JournalLine => {
@@ -233,12 +233,15 @@ export function createPostedJournal(input: CreateJournalInput): FinancialJournal
     .filter((line) => line.side === 'credit')
     .reduce((sum, line) => sum + line.amountPaise, 0);
   if (debitPaise !== creditPaise) {
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       `Journal is not balanced: debit ${String(debitPaise)} != credit ${String(creditPaise)}`,
     );
   }
   if (!input.evidenceOnly && debitPaise === 0) {
-    throw new InvalidOperationError('A financial journal must move a positive amount');
+    throw new InternalCheckError(
+      'A financial journal must move a positive amount',
+      'The amount must be more than ₹0.',
+    );
   }
 
   const postedAt = input.postedAt ?? new Date();
@@ -292,13 +295,13 @@ export function assertFinancialComponents(components: FinancialComponentBreakdow
     assertPaise(amount as number, name);
   }
   if (components.discountPaise > 0 && components.discountFundingOwner === null) {
-    throw new InvalidOperationError('A financially effective discount requires a funding owner');
+    throw new InternalCheckError('A financially effective discount requires a funding owner');
   }
   if (
     components.ticketFaceValuePaise - components.discountPaise !==
     components.netTicketRevenuePaise
   ) {
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       'Net ticket revenue does not reconcile with face value and discount',
     );
   }

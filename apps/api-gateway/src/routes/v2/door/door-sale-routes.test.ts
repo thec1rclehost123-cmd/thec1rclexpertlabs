@@ -163,7 +163,7 @@ describe('V2 door sales slice — walk-in / dine-in / sales list', () => {
       // ever reaches DoorService.
       expect(response.json().fieldErrors).toHaveProperty('_root');
       (response.json().fieldErrors._root as string[]).forEach((message: string) =>
-        expect(message).toMatch(/unrecognized/i),
+        expect(message).toMatch(/can't be used here/),
       );
     }
     await server.close();

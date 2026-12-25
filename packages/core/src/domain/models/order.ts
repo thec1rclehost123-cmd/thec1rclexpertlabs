@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { InvalidOperationError } from '../errors.js';
+import { InvalidOperationError, InternalCheckError, PAYMENT_PROBLEM_MESSAGE } from '../errors.js';
 import { transitionStatus } from '../fsm.js';
 import { bumpVersion, newVersionedEntity } from '../identity.js';
 
@@ -324,11 +324,16 @@ export function isReservationExpired(order: Order, now: Date): boolean {
 export function attachPaymentIntent(order: Order, paymentIntentId: string, now?: Date): Order {
   const at = now ?? new Date();
   if (isReservationExpired(order, at)) {
-    throw new InvalidOperationError('This reservation has expired — start a new order');
+    throw new InvalidOperationError(
+      'Your ticket reservation has expired. Please choose your tickets again.',
+    );
   }
   if (order.paymentIntentId && order.paymentIntentId !== paymentIntentId) {
     // Two intents for one order means two ways to pay it.
-    throw new InvalidOperationError('This order already has a different payment intent');
+    throw new InternalCheckError(
+      'This order already has a different payment intent',
+      PAYMENT_PROBLEM_MESSAGE,
+    );
   }
   if (order.status === 'awaiting_payment' && order.paymentIntentId === paymentIntentId) {
     return order; // Idempotent retry of the same intent.
@@ -356,8 +361,9 @@ export function attachPaymentIntent(order: Order, paymentIntentId: string, now?:
 export function markPaid(order: Order, paymentId: string, now?: Date): Order {
   if (order.status === 'paid') {
     if (order.paymentId === paymentId) return order;
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       `Order ${order.id} is already paid under a different payment id`,
+      PAYMENT_PROBLEM_MESSAGE,
     );
   }
   const at = now ?? new Date();
@@ -382,8 +388,9 @@ export function markZeroValueOrderIssued(order: Order, now?: Date): Order {
     order.paymentFeePaise !== 0 ||
     order.gstPaise !== 0
   ) {
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       'Only a zero-value order can be issued without provider payment',
+      'This order needs a payment before tickets can be given.',
     );
   }
   const at = now ?? new Date();
@@ -407,8 +414,9 @@ export function markZeroValueOrderVoided(order: Order, now?: Date): Order {
     order.paymentId !== null ||
     order.paymentIntentId !== null
   ) {
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       'Only a zero-value order can be voided without provider refund',
+      'This order was paid for, so it needs a refund instead.',
     );
   }
   return {
@@ -528,8 +536,9 @@ export function lockOrderForRefund(order: Order, now?: Date): Order {
  */
 export function restoreOrderAfterRefundFailure(order: Order, now?: Date): Order {
   if (order.status !== 'refund_requested') {
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       `Cannot restore order ${order.id}: not currently locked for refund`,
+      "This order isn't waiting for a refund. Please refresh the page.",
     );
   }
   const at = now ?? new Date();
@@ -553,19 +562,23 @@ export function applyOrderRefund(
 ): Order {
   if (refundRequestId && order.appliedRefundRequestIds.includes(refundRequestId)) return order;
   if (order.status !== 'refund_requested') {
-    throw new InvalidOperationError(`Cannot apply a refund to order ${order.id}: not locked`);
+    throw new InternalCheckError(
+      `Cannot apply a refund to order ${order.id}: not locked`,
+      "This order isn't ready for a refund yet. Please refresh the page and try again.",
+    );
   }
   if (amountPaise <= 0) {
-    throw new InvalidOperationError('Refund amount must be positive');
+    throw new InvalidOperationError('The refund amount must be more than ₹0.');
   }
   const refundedPaise = order.refundedPaise + amountPaise;
   if (refundedPaise > order.grandTotalPaise) {
-    throw new InvalidOperationError(`Refund of ${amountPaise} exceeds order ${order.id}'s balance`);
+    throw new InternalCheckError(
+      `Refund of ${amountPaise} exceeds order ${order.id}'s balance`,
+      "The refund can't be more than the amount left on this order.",
+    );
   }
   if (settledTicketClaims.length && !refundRequestId)
-    throw new InvalidOperationError(
-      'A settled ticket release requires its refund request identity',
-    );
+    throw new InternalCheckError('A settled ticket release requires its refund request identity');
   const priorClaims = order.refundedTicketClaims ?? [];
   const allIds = new Set(priorClaims.map((claim) => claim.entitlementId));
   for (const claim of settledTicketClaims) {
@@ -573,9 +586,7 @@ export function applyOrderRefund(
       allIds.has(claim.entitlementId) ||
       !order.lines.some((line) => line.tierId === claim.tierId)
     )
-      throw new InvalidOperationError(
-        'Refunded admission release is duplicate or outside this order',
-      );
+      throw new InternalCheckError('Refunded admission release is duplicate or outside this order');
     allIds.add(claim.entitlementId);
   }
   const nextClaims = [
@@ -586,7 +597,7 @@ export function applyOrderRefund(
     const units =
       line.quantity * (line.admissionMode === 'per_person' ? (line.guestCount ?? 1) : 1);
     if (nextClaims.filter((claim) => claim.tierId === line.tierId).length > units)
-      throw new InvalidOperationError('Refunded admission releases exceed purchased tickets');
+      throw new InternalCheckError('Refunded admission releases exceed purchased tickets');
   }
   const at = now ?? new Date();
   const nextStatus = refundedPaise === order.grandTotalPaise ? 'refunded' : 'paid';

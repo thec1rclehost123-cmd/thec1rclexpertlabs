@@ -35,9 +35,7 @@ export class MemoryEmailOtpRepository implements EmailOtpRepository {
     if (verifyAccountAt !== undefined) {
       const account = existing?.userId ? this.users.users.get(existing.userId) : undefined;
       if (next !== null || !account || account.email !== key) {
-        throw new InvalidOperationError(
-          'Verification account no longer matches. Request a new code.',
-        );
+        throw new InvalidOperationError('Your account details changed. Please request a new code.');
       }
       this.users.save({ ...account, emailVerified: true, updatedAt: Date.parse(verifyAccountAt) });
     }

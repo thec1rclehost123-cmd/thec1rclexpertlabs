@@ -85,7 +85,7 @@ export default async function adminOrdersRoutes(fastify: FastifyInstance) {
           buildV2ErrorResponse({
             status: 404,
             code: 'not_found',
-            message: 'Order not found',
+            message: "We couldn't find this order. Please check the booking number.",
             requestId: request.id,
           }),
         );

@@ -27,7 +27,7 @@ export function requirePayoutsEnabled(readConfig: () => GatewayConfig = getGatew
       buildV2ErrorResponse({
         status: 503,
         code: 'server',
-        message: 'Payouts are not enabled on this deployment.',
+        message: "Payouts aren't available right now. Please try again later.",
         requestId: request.id,
       }),
     );

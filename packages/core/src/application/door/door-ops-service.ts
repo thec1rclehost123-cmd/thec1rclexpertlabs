@@ -1,4 +1,9 @@
-import { ForbiddenError, InvalidOperationError, NotFoundError } from '../../domain/errors.js';
+import {
+  ForbiddenError,
+  InvalidOperationError,
+  NotFoundError,
+  InternalCheckError,
+} from '../../domain/errors.js';
 import { currentEntitlementHolderId } from '../../domain/models/entitlement.js';
 import { canSessionCharge } from '../../domain/models/event-code.js';
 import { isEventInProgress } from '../../domain/models/event-policy.js';
@@ -280,7 +285,7 @@ function istDateKey(iso: string): string {
 export function resolveDoorDate(dateSpec: string, now = new Date()): string {
   if (dateSpec === 'today') return istDateKey(now.toISOString());
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateSpec)) {
-    throw new InvalidOperationError('date must be `today` or YYYY-MM-DD');
+    throw new InvalidOperationError('Please choose a valid date.');
   }
   return dateSpec;
 }
@@ -306,7 +311,9 @@ export function createDoorOpsService(deps: DoorOpsServiceDeps): DoorOpsService {
     const session = await deps.scanner.authenticateSession(sessionToken, eventId);
     requireOrgAccess(actor, session.organizationId);
     if (!canSessionCharge(session)) {
-      throw new ForbiddenError('This scanner session may not charge cover wallets');
+      throw new ForbiddenError(
+        "Your door code doesn't let you charge wallets. Please ask your manager.",
+      );
     }
     return session;
   }
@@ -325,7 +332,8 @@ export function createDoorOpsService(deps: DoorOpsServiceDeps): DoorOpsService {
     const walletId = deps.coverWallet.verifyWalletQr(command.qrPayload);
     // A forged or stale tab QR is refused outright. It is never treated as a
     // bare wallet id, which is how a signature check gets quietly bypassed.
-    if (!walletId) throw new InvalidOperationError('That QR code could not be verified');
+    if (!walletId)
+      throw new InvalidOperationError("This QR code isn't valid. Please scan it again.");
 
     const view = await deps.coverWallet.getChargeView(walletId, actor);
     // A tab from another event at the same venue is not this door's business.
@@ -348,7 +356,8 @@ export function createDoorOpsService(deps: DoorOpsServiceDeps): DoorOpsService {
     const session = await requireChargeSession(command.sessionToken, command.eventId, actor);
 
     const walletId = deps.coverWallet.verifyWalletQr(command.qrPayload);
-    if (!walletId) throw new InvalidOperationError('That QR code could not be verified');
+    if (!walletId)
+      throw new InvalidOperationError("This QR code isn't valid. Please scan it again.");
 
     const before = await deps.coverWallet.getChargeView(walletId, actor);
     if (before.eventId !== command.eventId) {
@@ -432,7 +441,7 @@ export function createDoorOpsService(deps: DoorOpsServiceDeps): DoorOpsService {
     });
     if (distance > GEOFENCE_RADIUS_METERS) {
       throw new ForbiddenError(
-        `Device is ${Math.round(distance)}m from the venue — shifts can only be opened on-site.`,
+        `You're ${Math.round(distance)}m away from the venue. Please go to the venue to start your shift.`,
       );
     }
   }
@@ -672,12 +681,13 @@ export function createDoorOpsService(deps: DoorOpsServiceDeps): DoorOpsService {
   ): Promise<{ guest: DoorGuest; scan: ScanLedger }> {
     const result = await deps.scanner.manualScan({ eventId, entitlementId, ...options }, actor);
     if (result.status !== 'consumed' || !result.scan) {
-      throw new InvalidOperationError(result.denyMessage ?? 'This ticket cannot be checked in');
+      throw new InvalidOperationError(result.denyMessage ?? "This ticket can't be checked in.");
     }
     const ticket = result.entitlement;
     if (!ticket)
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         'Admission recorded, but its guest projection is unavailable',
+        "The guest was let in, but the guest list couldn't be updated. Please refresh the list.",
       );
     try {
       await deps.adminAudit.write({
@@ -692,7 +702,7 @@ export function createDoorOpsService(deps: DoorOpsServiceDeps): DoorOpsService {
           entitlementId,
           deviceId: result.scan.deviceId,
           method: 'manual',
-          reason: options.reason ?? 'QR unavailable',
+          reason: options.reason ?? "The QR code isn't available",
           scansUsed: result.scan.scanCountUsed,
         },
       });

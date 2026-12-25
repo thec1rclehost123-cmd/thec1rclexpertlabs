@@ -344,7 +344,7 @@ describe.runIf(EMULATOR)('ticket transfer transactions (Firestore emulator)', ()
         now,
       });
       await expect(repo.createTicketTransfer(blockedRetry, senderUserId)).rejects.toThrow(
-        /cannot be transferred now/,
+        "This ticket can't be transferred right now.",
       );
       expect((await outboxCollection.doc(freezeEvent.id).get()).data()).toMatchObject({
         type: 'ticket.transfer.resolved',
@@ -396,7 +396,7 @@ describe.runIf(EMULATOR)('ticket transfer transactions (Firestore emulator)', ()
       });
       await expect(
         repo.releaseFrozenTicketTransfer({ transferId: frozenTransferId, now }),
-      ).rejects.toThrow(/no longer be released/);
+      ).rejects.toThrow("This ticket can't be taken off hold any more.");
     } finally {
       await Promise.all([
         entitlementCollection.doc(entitlementId).delete(),

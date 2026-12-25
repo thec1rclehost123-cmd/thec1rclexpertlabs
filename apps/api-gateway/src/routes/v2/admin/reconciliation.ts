@@ -12,7 +12,12 @@ import {
   resolveReconciliationDiscrepancySchema,
 } from '@c1rcle/contracts/client';
 import { FinancialPostingService } from '@c1rcle/core/application';
-import { InvalidOperationError, isExecutable, NotFoundError } from '@c1rcle/core/domain';
+import {
+  InvalidOperationError,
+  isExecutable,
+  NotFoundError,
+  InternalCheckError,
+} from '@c1rcle/core/domain';
 import { z } from 'zod';
 
 import type { ReconciliationDiscrepancy } from '@c1rcle/core/domain';
@@ -95,12 +100,13 @@ export default async function adminReconciliationRoutes(fastify: FastifyInstance
           const admin = await services.adminAuthority.authorize(userId, 'FINANCIAL_ADJUSTMENT');
           const proposal = await services.adminAuthority.getProposal(userId, proposalId);
           if (proposal.action !== 'FINANCIAL_ADJUSTMENT' || !isExecutable(proposal)) {
-            throw new InvalidOperationError('Financial adjustment proposal is not approved');
+            throw new InvalidOperationError("This adjustment hasn't been approved yet.");
           }
           const transition = await services.repos().journalTransition.get();
           if (transition.readModel !== 'financial_journal_v2') {
-            throw new InvalidOperationError(
+            throw new InternalCheckError(
               'Financial adjustments require the journal read model to be active',
+              "Adjustments aren't available right now. Please try again later.",
             );
           }
           const payload = adjustmentPayloadSchema.parse(proposal.payload);
@@ -355,7 +361,9 @@ export default async function adminReconciliationRoutes(fastify: FastifyInstance
           if (item.repair !== 'recheck_evidence') {
             return {
               statusCode: 409,
-              body: { error: { code: 'conflict', message: 'Repair is not allow-listed' } },
+              body: {
+                error: { code: 'conflict', message: "This problem can't be fixed automatically." },
+              },
             };
           }
           const admin = await services.adminAuthority.authorize(userId, 'RECONCILIATION_RUN');

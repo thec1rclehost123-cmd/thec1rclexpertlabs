@@ -111,7 +111,7 @@ describe('PricingService ticket-tier pricing', () => {
       service(tier({ pricingPhases: [first, second] }), {
         clock: () => new Date('2026-11-19T12:00:00.000Z'),
       }).calculate({ eventId: 'EVT-1', lines: [{ tierId: 'TIER-1', quantity: 1 }] }),
-    ).rejects.toThrow(/Overlapping ticket price phases/);
+    ).rejects.toThrow("Two price periods overlap. Please change the dates so they don't.");
 
     const malformed = { ...first, startsAt: 'not-a-date' };
     const result = await service(tier({ priceInPaise: 80_000, pricingPhases: [malformed] }), {
@@ -192,7 +192,7 @@ describe('PricingService ticket-tier pricing', () => {
         eventId: 'EVT-1',
         lines: [{ tierId: 'TIER-1', quantity: 5 }],
       }),
-    ).rejects.toThrow(/maximum of 4 per order/);
+    ).rejects.toThrow('tickets in one order.');
   });
 
   it('rejects sales outside the ticket sales window', async () => {
@@ -201,7 +201,7 @@ describe('PricingService ticket-tier pricing', () => {
         eventId: 'EVT-1',
         lines: [{ tierId: 'TIER-1', quantity: 1 }],
       }),
-    ).rejects.toThrow(/not started/);
+    ).rejects.toThrow("tickets aren't on sale yet.");
   });
 
   it('uses server catalog price for a per-ticket add-on and keeps it outside the admission subtotal', async () => {
@@ -282,7 +282,7 @@ describe('PricingService ticket-tier pricing', () => {
           },
         ],
       }),
-    ).rejects.toThrow(/not available/);
+    ).rejects.toThrow("This add-on isn't available for this event.");
   });
 });
 
@@ -336,6 +336,8 @@ describe('quantity-priced Early Bird allocations', () => {
           { tierId: 'TIER-1', quantity: 1 },
         ],
       }),
-    ).rejects.toThrow('only once');
+    ).rejects.toThrow(
+      'The same ticket type was added twice. Please add it once and change the quantity.',
+    );
   });
 });

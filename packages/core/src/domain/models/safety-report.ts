@@ -127,9 +127,10 @@ function assertOpen(report: SafetyReport) {
 
 export function createSafetyReport(input: CreateSafetyReportInput): SafetyReport {
   const targetId = input.target.id.trim();
-  if (targetId.length === 0) throw new InvalidOperationError('A report requires a target id');
+  if (targetId.length === 0)
+    throw new InvalidOperationError('Please choose what you want to report.');
   if (input.reporter.userId.trim().length === 0)
-    throw new InvalidOperationError('A report requires a reporter');
+    throw new InvalidOperationError('Please sign in to send a report.');
   const now = input.now ?? new Date();
   return {
     id: input.id,
@@ -167,7 +168,7 @@ export function dismissSafetyReport(
   now: Date = new Date(),
 ): SafetyReport {
   if (reason.trim().length === 0)
-    throw new InvalidOperationError('Dismissing a report requires a reason');
+    throw new InvalidOperationError('Please enter a reason for dismissing this report.');
   assertOpen(report);
   return {
     ...bumpVersion(report, now),
@@ -191,9 +192,10 @@ export function actionSafetyReport(
   reason: string,
   now: Date = new Date(),
 ): SafetyReport {
-  if (reason.trim().length === 0) throw new InvalidOperationError('Resolving requires a reason');
+  if (reason.trim().length === 0)
+    throw new InvalidOperationError('Please enter a reason for resolving this.');
   if (action.type.trim().length === 0 || action.ref.trim().length === 0)
-    throw new InvalidOperationError('Actioning a report requires a stated action');
+    throw new InvalidOperationError('Please say what action was taken.');
   assertOpen(report);
   return {
     ...bumpVersion(report, now),

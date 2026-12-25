@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { InvalidOperationError } from '../errors.js';
+import { InternalCheckError } from '../errors.js';
 
 import type { EntityId } from '../identity.js';
 
@@ -66,10 +66,10 @@ export function createProviderFinancialEvent(
   input: CreateProviderFinancialEventInput,
 ): ProviderFinancialEvent {
   if (!/^[a-f0-9]{64}$/i.test(input.payloadHash)) {
-    throw new InvalidOperationError('Provider event payload hash must be SHA-256 hex');
+    throw new InternalCheckError('Provider event payload hash must be SHA-256 hex');
   }
   if (!input.eventType.trim() || !input.paymentId.trim()) {
-    throw new InvalidOperationError('Provider event type and payment id are required');
+    throw new InternalCheckError('Provider event type and payment id are required');
   }
   const id = providerFinancialEventId(input);
   const suppliedProviderEventId = input.providerEventId?.trim();

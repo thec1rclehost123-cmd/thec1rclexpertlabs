@@ -1,4 +1,8 @@
-import { InvalidOperationError, VersionConflictError } from '../../domain/errors.js';
+import {
+  InvalidOperationError,
+  VersionConflictError,
+  InternalCheckError,
+} from '../../domain/errors.js';
 
 import type { EntityId } from '../../domain/identity.js';
 import type { FinancialJournal } from '../../domain/models/financial-journal.js';
@@ -55,10 +59,12 @@ export class MemoryPayoutRepository implements PayoutRepository {
         )
         .reduce((sum, item) => sum + item.amount, 0);
       if (committed + payout.amount > payableLimitPaise) {
-        throw new InvalidOperationError('Concurrent payout reservation exceeds available balance');
+        throw new InvalidOperationError(
+          "There isn't enough balance for this payout. Please refresh the page and check your balance.",
+        );
       }
       if (!this.financialJournals) {
-        throw new InvalidOperationError('Payout reservation journal repository is unavailable');
+        throw new InternalCheckError('Payout reservation journal repository is unavailable');
       }
       await this.financialJournals.postBatch([reservationJournal]);
       return await this.create(payout);

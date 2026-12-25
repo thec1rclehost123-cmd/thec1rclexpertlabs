@@ -90,12 +90,12 @@ describe('M5 event cover account', () => {
       now: NOW,
     }).account;
     expect(() => transferEventCoverHolder(reserved, 'guest-1', 'guest-2', NOW)).toThrow(
-      /redemption is locked/,
+      "Cover can't be transferred while it is being used or is on hold.",
     );
 
     expect(() =>
       transferEventCoverHolder({ ...account, redeemedPaise: 1 }, 'guest-1', 'guest-2', NOW),
-    ).toThrow(/redemption is locked/);
+    ).toThrow(/being used or is on hold/);
   });
 
   it('refunds only the full unused balance allowed by the frozen policy', () => {
@@ -128,10 +128,10 @@ describe('M5 event cover account', () => {
         'refund-request-2',
         NOW,
       ),
-    ).toThrow(/manual refund review/);
+    ).toThrow('This cover needs to be checked by our team before it can be refunded.');
     expect(() =>
       freezeUnusedEventCoverForRefund({ ...account, redeemedPaise: 1 }, 'refund-request-3', NOW),
-    ).toThrow(/fully unused cover/);
+    ).toThrow("Some of this cover has been used, so it can't be refunded.");
   });
 
   it('requires Venue acceptance of the exact proposed policy version and terms digest', () => {
@@ -155,7 +155,7 @@ describe('M5 event cover account', () => {
         acceptedByUserId: 'other-user',
         now: NOW,
       }),
-    ).toThrow('Only the participating Venue');
+    ).toThrow('Only the Venue for this event can accept this cover policy.');
   });
 
   it('creates a deterministic INR account linked to one entitlement and gates activation', () => {
@@ -189,10 +189,10 @@ describe('M5 event cover account', () => {
       now: NOW,
     };
     expect(() => reserveEventCover(account, { ...base, guestConfirmed: false })).toThrow(
-      'Guest confirmation',
+      'The guest needs to confirm before cover can be used.',
     );
     expect(() => reserveEventCover(account, { ...base, online: false })).toThrow(
-      'requires connectivity',
+      'You need an internet connection to use cover.',
     );
   });
 
@@ -223,7 +223,7 @@ describe('M5 event cover account', () => {
     expect(captured.reservedPaise).toBe(0);
     expect(() =>
       captureEventCoverReservation(captured, reservation, [reservation, entry], NOW),
-    ).toThrow('already resolved');
+    ).toThrow('This cover request is already finished.');
   });
 
   it('voids an authorization without reducing the balance and blocks overdrafts', () => {
@@ -258,9 +258,9 @@ describe('M5 event cover account', () => {
         receiptReference: 'pos-rcpt-3',
         now: NOW,
       }),
-    ).toThrow('exceeds the available');
+    ).toThrow("There isn't enough cover balance left for this amount.");
     expect(() => voidEventCoverReservation(voided, reservation, [reservation, entry], NOW)).toThrow(
-      'already resolved',
+      'already finished',
     );
   });
 
@@ -310,7 +310,7 @@ describe('M5 event cover account', () => {
         'Duplicate venue capture reviewed',
         NOW,
       ),
-    ).toThrow('Cover capture cannot be reversed');
+    ).toThrow("This cover payment can't be reversed.");
   });
 
   it('rebuilds available, reserved and redeemed balances from ledger facts', () => {

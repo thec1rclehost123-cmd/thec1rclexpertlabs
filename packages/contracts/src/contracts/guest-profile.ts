@@ -12,7 +12,10 @@ import { z } from 'zod';
 const displayNameSchema = z.string().trim().min(1).max(200);
 const dateOfBirthSchema = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date of birth must be YYYY-MM-DD');
+  .regex(
+    /^\d{4}-\d{2}-\d{2}$/,
+    'Please enter your date of birth as year-month-day, for example 2000-12-25.',
+  );
 const citySchema = z.string().trim().max(100);
 const tasteSchema = z.string().trim().min(1).max(60);
 const intentSchema = z.string().trim().min(1).max(60);

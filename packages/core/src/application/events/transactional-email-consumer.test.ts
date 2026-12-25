@@ -136,7 +136,9 @@ describe('transactional email consumer', () => {
       },
     });
     const consumer = createTransactionalEmailConsumer(deps);
-    await expect(consumer(event)).rejects.toThrow(/waiting for payment completion/);
+    await expect(consumer(event)).rejects.toThrow(
+      'Your tickets will be sent after your payment is complete.',
+    );
     expect(sent).not.toHaveBeenCalled();
     expect(emailDeliveries.records.size).toBe(0);
     complete = true;

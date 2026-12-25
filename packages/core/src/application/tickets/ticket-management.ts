@@ -69,7 +69,7 @@ export async function managedTicketRow(
   const refundEligibility =
     event && order
       ? refundReviewEligibility(event, order, ticket, actor.userId, deps.config.clock.now())
-      : { allowed: false, reason: 'Event or order details are unavailable.' };
+      : { allowed: false, reason: "We couldn't load the event or order details." };
   const venue = event?.venueId ? await deps.repositories.venues?.getById(event.venueId) : null;
   const now = deps.config.clock.now().getTime();
   const pendingTransfer =
@@ -88,7 +88,7 @@ export async function managedTicketRow(
   if (!reason) {
     const cover = await deps.repositories.eventCoverAccounts?.getByEntitlement(ticket.id);
     if (cover && (cover.status !== 'active' || cover.reservedPaise > 0))
-      reason = 'Transfer is unavailable while event cover is reserved or frozen.';
+      reason = "This ticket can't be transferred while its cover is being used or is on hold.";
   }
   let refundPending = Boolean(ticket.refundLock);
   if (!refundPending && order?.status === 'refund_requested') {
@@ -169,7 +169,7 @@ export async function managedTicketRow(
 }
 
 export async function readTicketManagement(deps: ServiceDeps, id: string, actor: ActorContext) {
-  if (!actor.userId) throw new UnauthorizedError('Sign in to view tickets');
+  if (!actor.userId) throw new UnauthorizedError('Please sign in to see your tickets.');
   const ticket = await deps.repositories.entitlements.getById(id);
   if (
     !ticket ||
@@ -184,7 +184,7 @@ export async function listPurchasedTicketManagement(
   actor: ActorContext,
   query: PaginationQuery,
 ) {
-  if (!actor.userId) throw new UnauthorizedError('Sign in to view bookings');
+  if (!actor.userId) throw new UnauthorizedError('Please sign in to see your bookings.');
   const page = await deps.repositories.entitlements.listByUser(actor.userId, query);
   const items = [];
   // Keep Firestore read fan-out bounded while including all units on the page.
@@ -199,7 +199,7 @@ export async function listPurchasedTicketManagement(
 }
 
 export async function readTransferPreview(deps: ServiceDeps, id: string, actor: ActorContext) {
-  if (!actor.userId) throw new UnauthorizedError('Sign in to view an invitation');
+  if (!actor.userId) throw new UnauthorizedError('Please sign in to see this invitation.');
   const transfer = await deps.repositories.entitlements.getTicketTransfer(id);
   const recipient = await deps.repositories.users.getById(actor.userId);
   const emailHash = recipient?.emailVerified
@@ -235,7 +235,7 @@ export async function readTransferPreview(deps: ServiceDeps, id: string, actor: 
   if (!reason) {
     const cover = await deps.repositories.eventCoverAccounts?.getByEntitlement(ticket.id);
     if (cover && (cover.status !== 'active' || cover.reservedPaise > 0))
-      reason = 'Transfer is unavailable while event cover is reserved or frozen.';
+      reason = "This ticket can't be transferred while its cover is being used or is on hold.";
   }
   return {
     id: transfer.id,

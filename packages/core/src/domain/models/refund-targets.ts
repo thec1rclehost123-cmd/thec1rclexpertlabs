@@ -19,9 +19,9 @@ export function selectRefundTargets(
   const ids = [...(input.targetEntitlementIds ?? [])];
   if (input.targetEntitlementIds) {
     if (ids.length === 0 || ids.length > 100 || new Set(ids).size !== ids.length)
-      throw new InvalidOperationError('Select unique specific tickets for this refund');
+      throw new InvalidOperationError('Please select each ticket to refund only once.');
     if (ids.some((id) => !eligible.some((ticket) => ticket.id === id)))
-      throw new InvalidOperationError('Selected ticket does not belong to this refundable order');
+      throw new InvalidOperationError("A ticket you selected isn't part of this order.");
   } else if (lines.length) {
     const seen = new Set<string>();
     for (const line of lines) {
@@ -32,9 +32,7 @@ export function selectRefundTargets(
         line.quantity < 1 ||
         line.quantity !== matches.length
       )
-        throw new InvalidOperationError(
-          'Select the specific ticket identities for a partial tier refund',
-        );
+        throw new InvalidOperationError('Please select exactly which tickets to refund.');
       seen.add(line.tierId);
       ids.push(...matches.map((ticket) => ticket.id));
     }
@@ -42,7 +40,7 @@ export function selectRefundTargets(
   const counts = new Map<string, number>();
   for (const id of ids) {
     const ticket = eligible.find((row) => row.id === id);
-    if (!ticket) throw new InvalidOperationError('Selected ticket is unavailable');
+    if (!ticket) throw new InvalidOperationError("A ticket you selected can't be refunded.");
     counts.set(ticket.tierId, (counts.get(ticket.tierId) ?? 0) + 1);
   }
   const selectedLines = [...counts].map(([tierId, quantity]) => ({ tierId, quantity }));
@@ -54,7 +52,7 @@ export function selectRefundTargets(
       new Set(lines.map((line) => line.tierId)).size !== lines.length)
   )
     throw new InvalidOperationError(
-      'Selected ticket identities do not match refund tier quantities',
+      "The number of tickets doesn't match the tickets you selected.",
     );
   return { targetEntitlementIds: ids, ticketLines: selectedLines };
 }

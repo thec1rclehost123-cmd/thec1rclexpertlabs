@@ -73,7 +73,9 @@ describe('payout release gate on the real routes', () => {
     for (const attempt of [attempts.requestPayout, attempts.batchRun, attempts.release]) {
       const response = await attempt(server);
       expect(response.statusCode).toBe(503);
-      expect(response.json().message).toBe('Payouts are not enabled on this deployment.');
+      expect(response.json().message).toBe(
+        "Payouts aren't available right now. Please try again later.",
+      );
     }
     await server.close();
   });

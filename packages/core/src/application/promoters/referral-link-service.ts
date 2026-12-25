@@ -94,7 +94,7 @@ export class ReferralLinkService {
     );
     if (!assignment) {
       throw new PromoterAssignmentNotFoundError(
-        `No accepted assignment for event ${command.eventId}`,
+        "You need to accept this event's assignment before you create a link.",
       );
     }
     const promoter = await this.deps.repositories.organizations.getById(command.promoterId);
@@ -166,7 +166,7 @@ export class ReferralLinkService {
       !promoterOrganization.members.some((member) => member.capabilities.includes('promoter'))
     ) {
       throw new InvalidOperationError(
-        'An active Promoter organization is required for campaign links',
+        'You need an active Promoter account to create campaign links.',
       );
     }
     const onboarding = await this.deps.repositories.onboarding.findByProvisionedOrganizationId(
@@ -180,14 +180,14 @@ export class ReferralLinkService {
       )
     ) {
       throw new InvalidOperationError(
-        'Current Promoter agreement acceptance is required before creating campaign links',
+        'Please accept the latest Promoter agreement before you create campaign links.',
       );
     }
     const id = `pl-${createHash('sha256').update(input.assignment.id).digest('hex').slice(0, 32)}`;
     const byAssignment = await this.repo.getById(id);
     if (byAssignment) {
       if (input.requestedCode && normalizeReferralCode(input.requestedCode) !== byAssignment.code) {
-        throw new InvalidOperationError('The referral code is already set for this assignment');
+        throw new InvalidOperationError('This assignment already has a referral code.');
       }
       return byAssignment;
     }
@@ -205,7 +205,9 @@ export class ReferralLinkService {
           return existing;
         }
         if (input.requestedCode) {
-          throw new InvalidOperationError('That referral code is already in use for this event');
+          throw new InvalidOperationError(
+            'This referral code is already used for this event. Please choose another one.',
+          );
         }
         proposed = generateReferralCode();
         continue;
@@ -218,16 +220,21 @@ export class ReferralLinkService {
       );
       if (!code && !input.requestedCode) proposed = generateReferralCode();
     }
-    if (!code) throw new InvalidOperationError('Could not reserve a unique referral code');
+    if (!code)
+      throw new InvalidOperationError("We couldn't create a referral code. Please try again.");
     if (input.requestedCode && normalizeReferralCode(input.requestedCode) !== code) {
-      throw new InvalidOperationError('The referral code is already set for this assignment');
+      throw new InvalidOperationError('This assignment already has a referral code.');
     }
     const globalClash = await this.repo.findByCodeGlobal(code);
     if (globalClash && globalClash.promoterId !== input.promoterId) {
-      throw new InvalidOperationError('That promoter code is already in use');
+      throw new InvalidOperationError(
+        'This Promoter code is already taken. Please choose another one.',
+      );
     }
     if (!globalClash && !(await this.repo.claimGlobalCode(code, input.promoterId))) {
-      throw new InvalidOperationError('That promoter code is already in use');
+      throw new InvalidOperationError(
+        'This Promoter code is already taken. Please choose another one.',
+      );
     }
     const canonical = {
       referralLinkId: id,
@@ -253,7 +260,9 @@ export class ReferralLinkService {
       ? vanityBase
       : `${vanityBase}-${randomBytes(12).toString('hex')}`;
     if (!(await this.repo.claimVanityAlias(input.vanityPrefix ?? '', vanitySlug, id))) {
-      throw new InvalidOperationError('That vanity URL is already in use');
+      throw new InvalidOperationError(
+        'This link name is already taken. Please choose another one.',
+      );
     }
     const link = createReferralLink({
       id,

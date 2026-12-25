@@ -382,7 +382,7 @@ describe('Refund execution repairs settled notification and audit intents', () =
     await f.repositories.refundRequests.save(legacy);
     const before = await f.repositories.orders.getById(f.order.id);
     await expect(f.service.executeRefund('USR-not-an-admin', f.request.id)).rejects.toThrow(
-      /Platform admin authority/,
+      'Only C1RCLE admins can do this.',
     );
     expect(
       f.adminAudit.all().filter((record) => record.action === 'FINANCIAL_REFUND.execute'),

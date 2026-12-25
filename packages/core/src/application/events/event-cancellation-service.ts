@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { ConflictError } from '../../domain/errors.js';
+import { InternalConflictError } from '../../domain/errors.js';
 import {
   deterministicDomainEventId,
   domainEvent,
@@ -161,7 +161,10 @@ export class EventCancellationService {
     if (canCreateRefund && initialOrder.refundSnapshot) {
       const event = await this.deps.repositories.events.getById(initialOrder.eventId);
       if (!event || event.status !== 'cancelled' || event.version !== eventVersion)
-        throw new ConflictError('Cancellation changed before original-purchase refund intake');
+        throw new InternalConflictError(
+          'Cancellation changed before original-purchase refund intake',
+          'This cancellation was just updated. Please refresh the page and try again.',
+        );
       const targets = entitlements
         .filter((ticket) => ticket.status !== 'void')
         .sort((left, right) => left.id.localeCompare(right.id));
@@ -177,7 +180,9 @@ export class EventCancellationService {
         settled.reduce((sum, request) => sum + request.amountPaise, 0) !==
           initialOrder.refundedPaise
       )
-        throw new ConflictError('Cancellation requires reconciled original refund components');
+        throw new InternalConflictError(
+          'Cancellation requires reconciled original refund components',
+        );
       for (const request of settled) {
         for (const key of Object.keys(quoted.components) as (keyof typeof quoted.components)[])
           quoted.components[key] -= request.refundComponents?.[key] ?? 0;
@@ -194,7 +199,7 @@ export class EventCancellationService {
         componentValues.some((amount) => !Number.isSafeInteger(amount) || amount < 0) ||
         quoted.amountPaise !== remainingPaise
       )
-        throw new ConflictError('Cancellation original refund components do not reconcile');
+        throw new InternalConflictError('Cancellation original refund components do not reconcile');
       const quantities = new Map<EntityId, number>();
       for (const ticket of targets)
         quantities.set(ticket.tierId, (quantities.get(ticket.tierId) ?? 0) + 1);

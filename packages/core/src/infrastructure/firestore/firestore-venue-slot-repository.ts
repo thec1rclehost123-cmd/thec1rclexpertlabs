@@ -101,7 +101,9 @@ export class FirestoreVenueSlotRepository implements VenueSlotRepository {
         current.status !== 'open' ||
         Number(current.version) !== slot.version
       ) {
-        throw new InvalidOperationError('Only unused open availability can be unpublished');
+        throw new InvalidOperationError(
+          "This time slot is already requested or booked, so it can't be removed.",
+        );
       }
       tx.set(ref, toDoc(cancelled));
     });

@@ -181,7 +181,7 @@ export class FirestoreEventCatalogRepository implements EventCatalogRepository {
         );
         if (tier.quantity < committed)
           throw new InvalidOperationError(
-            'Inventory cannot be reduced below sold and actively held tickets',
+            "You can't go below the number of tickets already sold or being booked.",
           );
       }
       // Hold creation, RSVP acquisition and configuration edits share this

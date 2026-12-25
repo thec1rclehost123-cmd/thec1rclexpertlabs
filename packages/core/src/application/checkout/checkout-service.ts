@@ -9,6 +9,8 @@ import {
   TicketTierNotFoundError,
   UnauthorizedError,
   VersionConflictError,
+  InternalCheckError,
+  PAYMENT_PROBLEM_MESSAGE,
 } from '../../domain/errors.js';
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
 import { newVersionedEntity } from '../../domain/identity.js';
@@ -104,7 +106,7 @@ export interface CheckoutAttribution {
  */
 export function rsvpOrderId(eventId: EntityId, userId: EntityId, attempt = 0): EntityId {
   if (!Number.isInteger(attempt) || attempt < 0) {
-    throw new InvalidOperationError('RSVP attempt must be a non-negative integer');
+    throw new InternalCheckError('RSVP attempt must be a non-negative integer');
   }
   const digest = createHash('sha256').update(`rsvp:${eventId}:${userId}`).digest('hex');
   return `RSVP-${digest.slice(0, 32)}${attempt === 0 ? '' : `-${attempt}`}`;
@@ -181,12 +183,12 @@ function assertEligibilityAttested(
     eligibilityRulesEnabled !== true
   ) {
     throw new ForbiddenError(
-      'This eligibility-restricted ticket is unavailable until the required policy and entry controls are approved',
+      "This ticket isn't available yet because its entry rules are still being approved.",
     );
   }
   if (requiresEligibilityAttestation(tier) && attested !== true) {
     throw new InvalidOperationError(
-      'Confirm that all attendees meet this ticket eligibility policy',
+      'Please confirm that everyone in your group meets the rules for this ticket.',
     );
   }
 }
@@ -204,7 +206,7 @@ export class CheckoutService {
     if (!actor.userId || isSystemActor(actor) || actor.organizationId) return;
     const profile = await this.deps.repositories.guestProfiles.getByUserId(actor.userId);
     if (!profile?.phoneNumber || !profile.phoneVerifiedAt) {
-      throw new ForbiddenError('Phone verification is required before booking tickets');
+      throw new ForbiddenError('Please verify your phone number before you book tickets.');
     }
   }
 
@@ -242,7 +244,9 @@ export class CheckoutService {
         this.deps.config.features[EVENT_COVER_MERCHANT_APPROVAL_FLAG] !== true ||
         this.deps.config.features.m5CoverAccountingApproved !== true)
     ) {
-      throw new InvalidOperationError('Event cover sales are not approved or enabled');
+      throw new InvalidOperationError(
+        "Tickets with cover aren't available for this event right now.",
+      );
     }
     const proposals = await this.deps.repositories.eventCoverPolicies.listProposalsByEvent(
       event.id,
@@ -281,7 +285,9 @@ export class CheckoutService {
       const acceptance = await this.deps.repositories.eventCoverPolicies.getAcceptance(proposal.id);
       if (isEventCoverPolicyAccepted(proposal, acceptance)) return proposal;
     }
-    throw new InvalidOperationError('This ticket requires an accepted current Venue cover policy');
+    throw new InvalidOperationError(
+      "This ticket can't be sold yet because the Venue hasn't accepted its cover policy.",
+    );
   }
 
   /**
@@ -320,7 +326,7 @@ export class CheckoutService {
       lines.some((line) => line.ticketAddons?.length) &&
       this.deps.config.features.m5TicketAddonsEnabled !== true
     ) {
-      throw new ForbiddenError('Ticket add-on sales are not enabled');
+      throw new ForbiddenError("Add-ons aren't available right now.");
     }
 
     let sourceUpgrade: Omit<
@@ -337,7 +343,7 @@ export class CheckoutService {
         referralCode
       ) {
         throw new InvalidOperationError(
-          'A ticket upgrade requires one authenticated, undiscounted ticket',
+          'To upgrade, sign in and choose one ticket without a promo code.',
         );
       }
       const source = await this.deps.repositories.entitlements.getById(upgradeFromEntitlementId);
@@ -351,7 +357,7 @@ export class CheckoutService {
         source.pendingTransferId ||
         (source.unitKind ?? (source.orderId.startsWith('RSVP-') ? 'free_rsvp' : 'paid')) !== 'paid'
       ) {
-        throw new InvalidOperationError('This ticket is not eligible for an upgrade');
+        throw new InvalidOperationError("This ticket can't be upgraded.");
       }
       const sourceOrder = await this.deps.repositories.orders.getById(source.orderId);
       const sourceLine = sourceOrder?.lines.find((line) => line.tierId === source.tierId);
@@ -381,7 +387,7 @@ export class CheckoutService {
         (sourcePrice.coverUnitPricePaise ?? 0) !== 0
       ) {
         throw new InvalidOperationError(
-          'Only a single-admission ticket without cover can be upgraded',
+          'Only a ticket for one person, without cover, can be upgraded.',
         );
       }
       const priorAdmissionPaidPaise =
@@ -408,7 +414,7 @@ export class CheckoutService {
         throw new TicketTierNotFoundError(line.tierId);
       }
       if (tier.accessType === 'RSVP' && line.ticketAddons?.length) {
-        throw new InvalidOperationError('Ticket add-ons cannot be purchased with a free RSVP');
+        throw new InvalidOperationError("Add-ons can't be bought with a free RSVP.");
       }
       assertEligibilityAttested(
         tier,
@@ -464,7 +470,8 @@ export class CheckoutService {
     let basePricing = targetPricing;
     if (sourceUpgrade) {
       const requestedTarget = lines[0];
-      if (!requestedTarget) throw new InvalidOperationError('A ticket upgrade requires one target');
+      if (!requestedTarget)
+        throw new InvalidOperationError('Please choose one ticket type to upgrade to.');
       const targetLine = targetPricing.lines[0];
       const targetTier = await this.deps.repositories.catalog.getTierById(requestedTarget.tierId);
       const replacementAdmissionPaise = targetLine?.admissionUnitPricePaise ?? 0;
@@ -479,7 +486,7 @@ export class CheckoutService {
         incrementalAdmissionPaise <= 0
       ) {
         throw new InvalidOperationError(
-          'The selected ticket does not have a positive upgrade price',
+          'Please choose a ticket that costs more than the one you have.',
         );
       }
       basePricing = calculatePricing({
@@ -516,8 +523,9 @@ export class CheckoutService {
     };
 
     if (pricing.discountPaise > 0 && pricing.discountFundingOwner == null) {
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         'This discount has no funding owner and cannot be used for a financial order',
+        "This promo code can't be used for this order. Please remove it and try again.",
       );
     }
 
@@ -527,7 +535,7 @@ export class CheckoutService {
     // has already been held. Say so up front. (A total of exactly zero is a free
     // order and does not go through a payment provider.)
     if (pricing.grandTotalPaise > 0 && pricing.grandTotalPaise < MIN_ONLINE_PAYMENT_PAISE) {
-      throw new InvalidOperationError('Online payments must be at least ₹1');
+      throw new InvalidOperationError('The total must be at least ₹1 to pay online.');
     }
 
     let attribution: CheckoutAttribution | null = null;
@@ -579,8 +587,9 @@ export class CheckoutService {
             venueShareRate,
           )
         ) {
-          throw new InvalidOperationError(
+          throw new InternalCheckError(
             'The assigned promoter commission exceeds this order’s distributable ticket revenue',
+            "We can't sell this ticket right now because of a price setup problem. Please contact support.",
           );
         }
         attribution = {
@@ -638,7 +647,7 @@ export class CheckoutService {
         (await redemptions.countByPromo(promo.id)) + (await redemptions.countByPromo(promo.code));
       if (Math.max(counted, promo.redemptionCount) >= promo.maxRedemptions) {
         throw new InvalidOperationError(
-          `Promo code ${promo.code} has reached its redemption limit`,
+          `Promo code ${promo.code} has already been used the maximum number of times.`,
         );
       }
     }
@@ -647,7 +656,7 @@ export class CheckoutService {
         (await redemptions.countByPromoAndUser(promo.id, userId)) +
         (await redemptions.countByPromoAndUser(promo.code, userId));
       if (byUser >= promo.maxPerUser) {
-        throw new InvalidOperationError(`You have already used promo code ${promo.code}`);
+        throw new InvalidOperationError(`You've already used promo code ${promo.code}.`);
       }
     }
   }
@@ -701,10 +710,10 @@ export class CheckoutService {
     const now = this.deps.config.clock.now();
     const buyerId = userId ?? input.actor.userId;
     if (!buyerId || (!isSystemActor(input.actor) && buyerId !== input.actor.userId))
-      throw new UnauthorizedError('A verified account is required to book tickets');
+      throw new UnauthorizedError('Please verify your account before you book tickets.');
     const buyer = await this.deps.repositories.users?.getById(buyerId);
     if (!buyer?.emailVerified)
-      throw new ForbiddenError('A verified account is required to book tickets');
+      throw new ForbiddenError('Please verify your account before you book tickets.');
     const event = await this.deps.repositories.events.getById(eventId);
     if (!event) throw new EventNotFoundError(eventId);
 
@@ -725,7 +734,9 @@ export class CheckoutService {
         source.refundLock ||
         source.pendingTransferId
       ) {
-        throw new InvalidOperationError('The source ticket changed after the upgrade quote');
+        throw new InvalidOperationError(
+          'Your ticket changed while you were upgrading. Please start the upgrade again.',
+        );
       }
     }
 
@@ -745,7 +756,7 @@ export class CheckoutService {
       lines.some((line) => line.ticketAddons?.length) &&
       this.deps.config.features.m5TicketAddonsEnabled !== true
     ) {
-      throw new ForbiddenError('Ticket add-on sales are not enabled');
+      throw new ForbiddenError("Add-ons aren't available right now.");
     }
 
     // The server owns group semantics. Snapshot the tier's attendee count and
@@ -757,7 +768,7 @@ export class CheckoutService {
           throw new TicketTierNotFoundError(line.tierId);
         }
         if (tier.accessType === 'RSVP' && line.ticketAddons?.length) {
-          throw new InvalidOperationError('Ticket add-ons cannot be purchased with a free RSVP');
+          throw new InvalidOperationError("Add-ons can't be bought with a free RSVP.");
         }
         assertEligibilityAttested(
           tier,
@@ -784,7 +795,9 @@ export class CheckoutService {
               (addon.salesStartAt !== null && Date.parse(addon.salesStartAt) > nowMs) ||
               (addon.salesEndAt !== null && Date.parse(addon.salesEndAt) <= nowMs)
             ) {
-              throw new InvalidOperationError('A selected ticket add-on changed after the quote');
+              throw new InvalidOperationError(
+                'An add-on you chose has changed. Please review your order and try again.',
+              );
             }
             return { ...selection };
           }),
@@ -803,7 +816,9 @@ export class CheckoutService {
                 ((tier.admissionMode ?? 'bundle') === 'per_person' ? (tier.guestCount ?? 1) : 1) +
               addOnUnitPricePaise * entitlementCountPerPurchaseUnit
         ) {
-          throw new InvalidOperationError('Ticket price components changed after the quote');
+          throw new InvalidOperationError(
+            'The ticket price has changed. Please review your order and try again.',
+          );
         }
         let coverPolicy: EventCoverPolicyProposal | null = null;
         if (coverAmountPaise > 0 && line.coverPolicy) {
@@ -813,7 +828,9 @@ export class CheckoutService {
             line.coverPolicy,
           );
         } else if (coverAmountPaise > 0 || line.coverPolicy) {
-          throw new InvalidOperationError('This ticket no longer has its accepted cover policy');
+          throw new InvalidOperationError(
+            'The cover offer for this ticket has changed. Please choose your tickets again.',
+          );
         }
         if (
           (tier.accessMode ?? 'public') !== 'public' &&
@@ -882,7 +899,9 @@ export class CheckoutService {
       const requestedUnits =
         line.quantity * (line.admissionMode === 'per_person' ? line.guestCount : 1);
       if (available < requestedUnits) {
-        throw new InvalidOperationError(`Insufficient inventory for tier ${line.tierName}`);
+        throw new InvalidOperationError(
+          `There aren't enough ${line.tierName} tickets left. Please choose fewer or pick another ticket.`,
+        );
       }
     }
 
@@ -900,7 +919,9 @@ export class CheckoutService {
     }
     for (const [addonId, requested] of requestedAddons) {
       if ((await this.deps.inventory.getAvailableTicketAddonQuantity(addonId)) < requested) {
-        throw new InvalidOperationError('Insufficient inventory for a selected ticket add-on');
+        throw new InvalidOperationError(
+          "There aren't enough of the add-on you chose. Please choose fewer.",
+        );
       }
     }
 
@@ -928,7 +949,7 @@ export class CheckoutService {
           line.quantity * (line.admissionMode === 'per_person' ? line.guestCount : 1);
         if (alreadyHeld + alreadyBought + requestedUnits > tier.maxPerUser) {
           throw new InvalidOperationError(
-            `${tier.name} has a maximum of ${tier.maxPerUser} per user`,
+            `You can buy up to ${tier.maxPerUser} ${tier.name} tickets.`,
           );
         }
       }
@@ -977,14 +998,16 @@ export class CheckoutService {
     if (overbooked !== null) {
       await this.deps.repositories.cartReservations.release(stored.id);
       const tierName = stored.lines.find((line) => line.tierId === overbooked)?.tierName ?? 'tier';
-      throw new InvalidOperationError(`Insufficient inventory for tier ${tierName}`);
+      throw new InvalidOperationError(
+        `There aren't enough ${tierName} tickets left. Please choose fewer or pick another ticket.`,
+      );
     }
     const overbookedAddon = await this.deps.inventory.firstOverbookedTicketAddon(stored);
     if (overbookedAddon !== null) {
       await this.deps.repositories.cartReservations.release(stored.id);
       const addon = await this.deps.repositories.catalog.getTicketAddonById(overbookedAddon);
       throw new InvalidOperationError(
-        `Insufficient inventory for ${addon?.name ?? 'a selected ticket add-on'}`,
+        `There isn't enough of ${addon?.name ?? 'the add-on you chose'} left. Please choose fewer.`,
       );
     }
 
@@ -994,12 +1017,12 @@ export class CheckoutService {
     const overCap = await this.firstTierOverUserCap(stored);
     if (overCap !== null) {
       await this.deps.repositories.cartReservations.release(stored.id);
-      throw new InvalidOperationError(`${overCap.name} has a maximum of ${overCap.max} per user`);
+      throw new InvalidOperationError(`You can buy up to ${overCap.max} ${overCap.name} tickets.`);
     }
     if (await this.isOverActivePaidUnitCap(stored)) {
       await this.deps.repositories.cartReservations.release(stored.id);
       throw new InvalidOperationError(
-        `A maximum of ${MAX_ACTIVE_PAID_UNITS_PER_EVENT_PER_PURCHASER} paid admission units is allowed per event`,
+        `You can buy up to ${MAX_ACTIVE_PAID_UNITS_PER_EVENT_PER_PURCHASER} paid tickets for one event.`,
       );
     }
     return stored;
@@ -1039,7 +1062,7 @@ export class CheckoutService {
     } = input;
 
     if (!actor.userId || isSystemActor(actor)) {
-      throw new UnauthorizedError('Authentication is required to book tickets');
+      throw new UnauthorizedError('Please sign in to book tickets.');
     }
 
     await this.requireVerifiedGuestPhone(actor);
@@ -1049,7 +1072,7 @@ export class CheckoutService {
     // closed; account IDs do not prove one-human-per-account identity.
     const account = await this.deps.repositories.users.getById(actor.userId);
     if (!account?.emailVerified) {
-      throw new ForbiddenError('A verified account is required to RSVP');
+      throw new ForbiddenError('Please verify your account before you RSVP.');
     }
 
     const event =
@@ -1083,19 +1106,21 @@ export class CheckoutService {
       this.deps.config.features.m5EligibilityRulesEnabled,
     );
     if (tier.audienceType === 'STUDENT' || tier.audienceType === 'MEMBER')
-      throw new InvalidOperationError('This ticket category is unavailable');
+      throw new InvalidOperationError("This ticket type isn't available.");
     if (tier.status !== 'active') {
-      throw new InvalidOperationError(`Tier ${tier.name} is ${tier.status}`);
+      throw new InvalidOperationError(`${tier.name} tickets aren't available right now.`);
     }
     // Legacy tolerance: tiers written before `priceInPaise` existed price via
     // `doorPriceInPaise` (or nothing) — see `effectiveTierPricePaise`.
     const unitPricePaise = effectiveTierPricePaise(tier);
     if (unitPricePaise !== 0) {
-      throw new InvalidOperationError('RSVP is available only for zero-price tiers');
+      throw new InvalidOperationError(
+        'Only free tickets can be booked as an RSVP. Please buy this ticket instead.',
+      );
     }
     if ((tier.guestCount ?? 1) > 1 || tier.admissionMode === 'per_person') {
       throw new InvalidOperationError(
-        'Group RSVPs require an individually verified attendee claim for every admission',
+        "Group RSVPs aren't available. Each person needs to RSVP from their own account.",
       );
     }
 
@@ -1238,7 +1263,7 @@ export class CheckoutService {
   }
 
   async cancelRsvp(orderId: EntityId, actor: ActorContext): Promise<Order> {
-    if (!actor.userId) throw new UnauthorizedError('Sign in to cancel your RSVP');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in to cancel your RSVP.');
     const order = await this.deps.repositories.orders.cancelRsvp(
       orderId,
       actor.userId,
@@ -1371,7 +1396,9 @@ export class CheckoutService {
     // Same answer for "missing" and "not yours", so a caller cannot probe which
     // hold ids exist.
     if (!hold || !this.actsForHold(input.actor, hold)) {
-      throw new InvalidOperationError('Hold not found');
+      throw new InvalidOperationError(
+        "We couldn't find your ticket reservation. Please choose your tickets again.",
+      );
     }
     // Recover provider identity even after expiration or event closure. This
     // never reopens payment: all current payability checks still run below.
@@ -1384,27 +1411,32 @@ export class CheckoutService {
           candidate.id,
         );
         if (bound !== candidate.id)
-          throw new InvalidOperationError('Provider order binding conflict');
+          throw new InternalCheckError('Provider order binding conflict', PAYMENT_PROBLEM_MESSAGE);
         hold = { ...hold, providerOrderId: bound };
       } catch {
         await this.deps.repositories.cartReservations.markProviderOrderRequiresSupport(
           hold.id,
           snapshot.receipt,
         );
-        throw new InvalidOperationError(
+        throw new InternalCheckError(
           'Payment creation requires_support; provider identity is unresolved',
+          PAYMENT_PROBLEM_MESSAGE,
         );
       }
     }
     if (hold.status !== 'active')
-      throw new InvalidOperationError(`Hold is ${hold.status}, cannot proceed to payment`);
+      throw new InvalidOperationError(
+        'Your ticket reservation is no longer active. Please choose your tickets again.',
+      );
     // Reservation TTLs are persisted using wall-clock timestamps, so validate
     // and claim them against the same clock. Event lifecycle uses the injected
     // clock independently in assertOnSale below.
     const now = new Date();
     if (now.getTime() >= Date.parse(hold.expiresAt)) {
       await this.deps.repositories.cartReservations.release(holdId);
-      throw new InvalidOperationError('Hold has expired');
+      throw new InvalidOperationError(
+        'Your ticket reservation has expired. Please choose your tickets again.',
+      );
     }
 
     // A hold made while the event was on sale does not oblige us to take money
@@ -1430,7 +1462,9 @@ export class CheckoutService {
         source.refundLock ||
         source.pendingTransferId
       ) {
-        throw new InvalidOperationError('The source ticket changed before upgrade payment began');
+        throw new InvalidOperationError(
+          'Your ticket changed before you paid. Please start the upgrade again.',
+        );
       }
     }
     for (const line of hold.lines) {
@@ -1476,11 +1510,15 @@ export class CheckoutService {
       receipt,
       now,
     );
-    if (!claim) throw new InvalidOperationError('Hold not found');
+    if (!claim)
+      throw new InvalidOperationError(
+        "We couldn't find your ticket reservation. Please choose your tickets again.",
+      );
     if (claim.hold.providerOrderId)
       return this.payableBoundIntent(holdId, claim.hold.providerOrderId);
     const snapshot = claim.hold.providerOrderCreation;
-    if (!snapshot) throw new InvalidOperationError('Payment creation requires_support');
+    if (!snapshot)
+      throw new InternalCheckError('Payment creation requires_support', PAYMENT_PROBLEM_MESSAGE);
     const paymentProvider = this.deps.paymentProvider;
     const metadata = {
       holdId: snapshot.holdId,
@@ -1504,22 +1542,26 @@ export class CheckoutService {
         paymentIntent.amountPaise !== snapshot.amountPaise ||
         paymentIntent.currency !== snapshot.currency
       ) {
-        throw new InvalidOperationError('Provider order amount or currency mismatch');
+        throw new InternalCheckError(
+          'Provider order amount or currency mismatch',
+          PAYMENT_PROBLEM_MESSAGE,
+        );
       }
       const bound = await this.deps.repositories.cartReservations.bindProviderOrder(
         holdId,
         paymentIntent.id,
       );
       if (!bound || bound !== paymentIntent.id)
-        throw new InvalidOperationError('Provider order binding conflict');
+        throw new InternalCheckError('Provider order binding conflict', PAYMENT_PROBLEM_MESSAGE);
       return await this.payableBoundIntent(holdId, bound);
     } catch {
       await this.deps.repositories.cartReservations.markProviderOrderRequiresSupport(
         holdId,
         snapshot.receipt,
       );
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         'Payment creation requires_support; retry recovery without creating another order',
+        PAYMENT_PROBLEM_MESSAGE,
       );
     }
   }
@@ -1529,7 +1571,7 @@ export class CheckoutService {
   ) {
     const provider = this.deps.paymentProvider;
     if (!provider.findOrdersByReceipt)
-      throw new InvalidOperationError('Provider order lookup unavailable');
+      throw new InternalCheckError('Provider order lookup unavailable', PAYMENT_PROBLEM_MESSAGE);
     const matches = await provider.findOrdersByReceipt(snapshot.receipt);
     const candidate = matches[0];
     if (
@@ -1542,8 +1584,9 @@ export class CheckoutService {
       candidate.metadata.eventId !== snapshot.eventId ||
       candidate.metadata.organizationId !== snapshot.organizationId
     )
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         'Provider order identity is missing, ambiguous or mismatched',
+        PAYMENT_PROBLEM_MESSAGE,
       );
     return candidate;
   }
@@ -1558,7 +1601,7 @@ export class CheckoutService {
       !(Date.parse(current.expiresAt) > Date.now())
     )
       throw new InvalidOperationError(
-        'The payment hold expired or changed before checkout could open',
+        'Your ticket reservation expired before the payment page opened. Please choose your tickets again.',
       );
     return {
       paymentIntentId: providerOrderId,
@@ -1589,13 +1632,18 @@ export class CheckoutService {
     const { actor, holdId, paymentId, signature, clientOrderId } = input;
 
     const hold = await this.deps.repositories.cartReservations.getById(holdId);
-    if (!hold || !this.actsForHold(actor, hold)) throw new InvalidOperationError('Hold not found');
+    if (!hold || !this.actsForHold(actor, hold))
+      throw new InvalidOperationError(
+        "We couldn't find your ticket reservation. Please choose your tickets again.",
+      );
     const serverOrderId = hold.providerOrderId;
     if (!serverOrderId) {
-      throw new InvalidOperationError('No payment attempt has been started for this hold');
+      throw new InvalidOperationError(
+        'No payment has been started for these tickets. Please go back to checkout and try again.',
+      );
     }
     if (clientOrderId !== undefined && clientOrderId !== serverOrderId) {
-      throw new InvalidOperationError('Payment does not belong to this hold');
+      throw new InternalCheckError('Payment does not belong to this hold', PAYMENT_PROBLEM_MESSAGE);
     }
 
     const verification = await this.deps.paymentProvider.verifyPayment({
@@ -1604,7 +1652,9 @@ export class CheckoutService {
       signature,
     });
     if (!verification.captured) {
-      throw new InvalidOperationError(`Payment ${paymentId} has not been captured`);
+      throw new InvalidOperationError(
+        "Your payment isn't complete yet. Please wait a moment and check again before you pay again.",
+      );
     }
 
     return this.confirmPayment({
@@ -1633,7 +1683,10 @@ export class CheckoutService {
     const { actor, paymentId, paymentIntentId, holdId, _verifiedPayment } = input;
 
     let hold = await this.deps.repositories.cartReservations.getById(holdId);
-    if (!hold || !this.actsForHold(actor, hold)) throw new InvalidOperationError('Hold not found');
+    if (!hold || !this.actsForHold(actor, hold))
+      throw new InvalidOperationError(
+        "We couldn't find your ticket reservation. Please choose your tickets again.",
+      );
 
     // Check for existing order with this payment id (idempotency) — both the
     // webhook and the client-redirect path call this method for the same
@@ -1654,7 +1707,11 @@ export class CheckoutService {
         existingOrder.userId === hold.userId &&
         existingOrder.eventId === hold.eventId &&
         (hold.convertedOrderId === null || hold.convertedOrderId === existingOrder.id);
-      if (!belongsToHold) throw new InvalidOperationError('Payment belongs to a different hold');
+      if (!belongsToHold)
+        throw new InternalCheckError(
+          'Payment belongs to a different hold',
+          PAYMENT_PROBLEM_MESSAGE,
+        );
       if (_verifiedPayment) {
         this.assertProviderCaptureMatchesHold(_verifiedPayment, hold, paymentIntentId, paymentId);
         await this.recordProviderCapture(_verifiedPayment, hold, null);
@@ -1694,7 +1751,10 @@ export class CheckoutService {
             );
             await this.recordContradictoryCapture(_verifiedPayment, hold);
           }
-          throw new InvalidOperationError('Converted hold belongs to a different payment');
+          throw new InternalCheckError(
+            'Converted hold belongs to a different payment',
+            PAYMENT_PROBLEM_MESSAGE,
+          );
         }
         if (_verifiedPayment) {
           this.assertProviderCaptureMatchesHold(_verifiedPayment, hold, paymentIntentId, paymentId);
@@ -1718,7 +1778,10 @@ export class CheckoutService {
       hold.status === 'released' ||
       (hold.status === 'active' && new Date().getTime() > Date.parse(hold.expiresAt));
     if (hold.status !== 'active' && !lateCapture)
-      throw new InvalidOperationError(`Hold is ${hold.status}, cannot confirm`);
+      throw new InternalCheckError(
+        `Hold is ${hold.status}, cannot confirm`,
+        'Your ticket reservation is no longer active. If money was taken from your account, please contact support before you pay again.',
+      );
 
     // The payment must have been made against the provider order bound to THIS
     // hold. Without this, one genuine payment (signature, capture and amount
@@ -1728,10 +1791,12 @@ export class CheckoutService {
     // after it matches the server-side binding, and the provider's own record
     // of the payment must agree.
     if (!hold.providerOrderId) {
-      throw new InvalidOperationError('No payment attempt has been started for this hold');
+      throw new InvalidOperationError(
+        'No payment has been started for these tickets. Please go back to checkout and try again.',
+      );
     }
     if (paymentIntentId !== hold.providerOrderId) {
-      throw new InvalidOperationError('Payment does not belong to this hold');
+      throw new InternalCheckError('Payment does not belong to this hold', PAYMENT_PROBLEM_MESSAGE);
     }
 
     // Verify with the payment provider before fulfilling — never trust a
@@ -1744,28 +1809,39 @@ export class CheckoutService {
     // money, which is a separate and equally required check (D-022).
     const verified = _verifiedPayment ?? (await this.deps.paymentProvider.getPayment(paymentId));
     if (!verified) {
-      throw new InvalidOperationError(`Payment ${paymentId} was not found with the provider`);
+      throw new InternalCheckError(
+        `Payment ${paymentId} was not found with the provider`,
+        PAYMENT_PROBLEM_MESSAGE,
+      );
     }
     if (verified.paymentId !== paymentId)
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         'Provider payment identity does not match the requested payment',
+        PAYMENT_PROBLEM_MESSAGE,
       );
     if (!verified.captured) {
-      throw new InvalidOperationError(`Payment ${paymentId} has not been captured`);
+      throw new InvalidOperationError(
+        "Your payment isn't complete yet. Please wait a moment and check again before you pay again.",
+      );
     }
     // Fail closed: a payment that does not name its order cannot be tied to
     // this hold, so it cannot fulfil it.
     if (verified.orderId !== hold.providerOrderId) {
-      throw new InvalidOperationError('Payment was not made against this hold');
+      throw new InternalCheckError(
+        'Payment was not made against this hold',
+        PAYMENT_PROBLEM_MESSAGE,
+      );
     }
     if (verified.amountPaise !== hold.pricing.grandTotalPaise) {
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         `Payment amount ${verified.amountPaise} does not match hold total ${hold.pricing.grandTotalPaise}`,
+        PAYMENT_PROBLEM_MESSAGE,
       );
     }
     if (verified.currency !== undefined && verified.currency !== hold.pricing.currency) {
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         `Payment currency ${verified.currency} does not match hold currency ${hold.pricing.currency}`,
+        PAYMENT_PROBLEM_MESSAGE,
       );
     }
 
@@ -1902,19 +1978,31 @@ export class CheckoutService {
     paymentId: string,
   ): void {
     if (verified.paymentId !== paymentId)
-      throw new InvalidOperationError(
+      throw new InternalCheckError(
         'Provider payment identity does not match the requested payment',
+        PAYMENT_PROBLEM_MESSAGE,
       );
     if (!verified.captured)
-      throw new InvalidOperationError(`Payment ${verified.paymentId} has not been captured`);
+      throw new InvalidOperationError(
+        "Your payment isn't complete yet. Please wait a moment and check again before you pay again.",
+      );
     if (verified.orderId !== providerOrderId || providerOrderId !== hold.providerOrderId) {
-      throw new InvalidOperationError('Payment was not made against this hold');
+      throw new InternalCheckError(
+        'Payment was not made against this hold',
+        PAYMENT_PROBLEM_MESSAGE,
+      );
     }
     if (verified.amountPaise !== hold.pricing.grandTotalPaise) {
-      throw new InvalidOperationError('Payment amount does not match hold total');
+      throw new InternalCheckError(
+        'Payment amount does not match hold total',
+        PAYMENT_PROBLEM_MESSAGE,
+      );
     }
     if (verified.currency !== undefined && verified.currency !== hold.pricing.currency) {
-      throw new InvalidOperationError('Payment currency does not match hold currency');
+      throw new InternalCheckError(
+        'Payment currency does not match hold currency',
+        PAYMENT_PROBLEM_MESSAGE,
+      );
     }
   }
 
@@ -1951,7 +2039,10 @@ export class CheckoutService {
         existing.currency !== (verified.currency ?? hold.pricing.currency) ||
         (orderId !== null && existing.orderId !== null && existing.orderId !== orderId)
       ) {
-        throw new InvalidOperationError('Provider payment record conflicts with verified capture');
+        throw new InternalCheckError(
+          'Provider payment record conflicts with verified capture',
+          PAYMENT_PROBLEM_MESSAGE,
+        );
       }
       if (orderId === null || existing.orderId === orderId) return;
     }
@@ -2113,7 +2204,10 @@ export class CheckoutService {
     const repo = this.deps.repositories.cartReservations;
     const lapsesAt = new Date(Date.now() + DEFAULT_HOLD_TTL_MS).toISOString();
     const revived = await repo.reactivate(hold.id, lapsesAt);
-    if (!revived) throw new InvalidOperationError('Hold not found');
+    if (!revived)
+      throw new InvalidOperationError(
+        "We couldn't find your ticket reservation. Please choose your tickets again.",
+      );
 
     let overbooked: EntityId | null;
     try {
@@ -2223,7 +2317,7 @@ export class CheckoutService {
     const order = await this.deps.repositories.orders.getById(orderId);
     if (!order) throw new NotFoundError('order', orderId);
     if (order.status !== 'paid' || !order.paymentId) {
-      throw new InvalidOperationError(`Order ${orderId} is not a paid order`);
+      throw new InvalidOperationError("This order hasn't been paid for.");
     }
     const before = await this.assessFulfilment(order);
     if (!before.holdFound || before.missing.length === 0) return before;
@@ -2327,7 +2421,7 @@ export class CheckoutService {
     if (hold.upgrade) {
       const issued = wanted[0];
       if (wanted.length !== 1 || !issued) {
-        throw new InvalidOperationError('A ticket upgrade must issue exactly one replacement pass');
+        throw new InternalCheckError('A ticket upgrade must issue exactly one replacement pass');
       }
       const replacement = {
         ...issued,
@@ -2359,7 +2453,7 @@ export class CheckoutService {
       const amountPaise = line?.coverUnitPricePaise ?? 0;
       if (amountPaise <= 0) continue;
       if (!event || !line?.coverPolicy) {
-        throw new InvalidOperationError('Paid cover entitlement has no accepted policy snapshot');
+        throw new InternalCheckError('Paid cover entitlement has no accepted policy snapshot');
       }
       const proposal = await this.requireAcceptedCoverPolicy(
         event,
@@ -2492,7 +2586,7 @@ export class CheckoutService {
   async repairSaleAccounting(orderId: EntityId): Promise<void> {
     const order = await this.deps.repositories.orders.getById(orderId);
     if (!order?.paymentId)
-      throw new InvalidOperationError('Original sale payment evidence is unavailable');
+      throw new InternalCheckError('Original sale payment evidence is unavailable');
     const repo = this.deps.repositories.financialJournals;
     let journals = await repo.findByOrderId(order.id);
     if (originalSaleJournalsComplete(order, journals)) {
@@ -2514,7 +2608,7 @@ export class CheckoutService {
         (provider.orderId && provider.orderId !== order.id) ||
         !provider.capturedAt
       ) {
-        throw new InvalidOperationError('Original sale captured payment evidence is invalid');
+        throw new InternalCheckError('Original sale captured payment evidence is invalid');
       }
       try {
         await this.recordSettlement(order);
@@ -2537,7 +2631,7 @@ export class CheckoutService {
         )
       ).every(Boolean)
     ) {
-      throw new InvalidOperationError('Original sale accounting is incomplete');
+      throw new InternalCheckError('Original sale accounting is incomplete');
     }
   }
 
@@ -2699,7 +2793,7 @@ export class CheckoutService {
               order.attribution,
             )
           : (() => {
-              throw new InvalidOperationError(
+              throw new InternalCheckError(
                 'Original sale allocation evidence is unavailable; finance review required',
               );
             })();

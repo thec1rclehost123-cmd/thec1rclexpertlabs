@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { InvalidOperationError } from '../errors.js';
+import { InvalidOperationError, InternalCheckError } from '../errors.js';
 import { transitionStatus } from '../fsm.js';
 import { bumpVersion, newVersionedEntity } from '../identity.js';
 
@@ -183,7 +183,7 @@ export interface IssueEntitlementsInput {
 export function issueEntitlements(input: IssueEntitlementsInput): Entitlement[] {
   const { order } = input;
   if (order.status !== 'paid') {
-    throw new InvalidOperationError('Entitlements are issued only for a paid order');
+    throw new InvalidOperationError('Tickets can only be given after the order is paid.');
   }
   const now = input.now ?? new Date();
 
@@ -192,11 +192,11 @@ export function issueEntitlements(input: IssueEntitlementsInput): Entitlement[] 
     const perPerson = line.admissionMode === 'per_person';
     const admits = perPerson ? 1 : (input.admitsPerUnit?.[line.tierId] ?? 1);
     if (!Number.isInteger(admits) || admits < 1) {
-      throw new InvalidOperationError(`Invalid admit count for tier ${line.tierId}`);
+      throw new InternalCheckError(`Invalid admit count for tier ${line.tierId}`);
     }
     const guestCount = line.guestCount ?? admits;
     if (!Number.isInteger(guestCount) || guestCount < 1) {
-      throw new InvalidOperationError(`Invalid guest count for tier ${line.tierId}`);
+      throw new InternalCheckError(`Invalid guest count for tier ${line.tierId}`);
     }
     const entitlementCount = line.quantity * (perPerson ? guestCount : 1);
     // Legacy bundles keep one multi-admit entitlement. New per-person group
@@ -266,21 +266,23 @@ export function changeEntitlementHolder(
   },
 ): Entitlement {
   if (entitlement.status !== 'valid' || entitlement.scanCount > 0 || entitlement.refundLock) {
-    throw new InvalidOperationError('Only an unused, unlocked ticket can change holders');
+    throw new InvalidOperationError('Only an unused ticket can be given to someone else.');
   }
   if (currentEntitlementHolderId(entitlement) !== input.expectedCurrentHolderUserId) {
-    throw new InvalidOperationError('Ticket holder changed before this operation completed');
+    throw new InvalidOperationError(
+      'This ticket now belongs to someone else. Please refresh the page.',
+    );
   }
   if (input.nextHolderUserId === input.expectedCurrentHolderUserId) {
-    throw new InvalidOperationError('The new holder must differ from the current holder');
+    throw new InvalidOperationError('This person already has this ticket.');
   }
   const holderName = input.holderName.trim();
   if (input.nextHolderUserId !== null && holderName.length === 0) {
-    throw new InvalidOperationError('A named holder is required for an assigned ticket');
+    throw new InvalidOperationError('Please enter the name of the person using this ticket.');
   }
   const version = entitlementCredentialVersion(entitlement);
   if (!Number.isSafeInteger(version) || version < 1 || version >= Number.MAX_SAFE_INTEGER) {
-    throw new InvalidOperationError('Ticket credential version is invalid');
+    throw new InternalCheckError('Ticket credential version is invalid');
   }
   return {
     ...bumpVersion(entitlement, input.now ?? new Date()),
@@ -299,10 +301,10 @@ export function changeEntitlementHolder(
  */
 export function scanEntitlement(entitlement: Entitlement, now?: Date): Entitlement {
   if (entitlement.refundLock) {
-    throw new InvalidOperationError('This ticket is temporarily locked for a refund');
+    throw new InvalidOperationError('This ticket is on hold while a refund is being processed.');
   }
   if (entitlement.status === 'void') {
-    throw new InvalidOperationError('This ticket has been voided');
+    throw new InvalidOperationError('This ticket has been cancelled.');
   }
   if (entitlement.scanCount >= entitlement.scanCountAllowed) {
     throw new InvalidOperationError('This ticket has already been fully used');
@@ -331,7 +333,7 @@ export function voidEntitlement(
     refundRequestId !== undefined &&
     entitlement.refundLock.refundRequestId !== refundRequestId
   ) {
-    throw new InvalidOperationError('This ticket is locked by a different refund request');
+    throw new InvalidOperationError('Another refund is already in progress for this ticket.');
   }
   return {
     ...bumpVersion(entitlement, now ?? new Date()),
@@ -355,12 +357,12 @@ export function redeemTicketAddonEntitlement(
   now = new Date(),
 ): Entitlement {
   if (entitlement.status === 'void') {
-    throw new InvalidOperationError('Ticket extras on a void ticket cannot be redeemed');
+    throw new InvalidOperationError("This ticket was cancelled, so its add-ons can't be used.");
   }
   const addon = entitlement.ticketAddons?.find((item) => item.id === addonEntitlementId);
-  if (!addon) throw new InvalidOperationError('Ticket extra was not found on this admission');
+  if (!addon) throw new InvalidOperationError("This add-on isn't on this ticket.");
   if (addon.status !== 'active') {
-    throw new InvalidOperationError('Ticket extra has already been used or voided');
+    throw new InvalidOperationError('This add-on has already been used or cancelled.');
   }
   return {
     ...bumpVersion(entitlement, now),
@@ -390,10 +392,10 @@ export function supersedeEntitlementForUpgrade(
     entitlement.pendingTransferId ||
     entitlement.ticketAddons?.some((addon) => addon.status !== 'void')
   ) {
-    throw new InvalidOperationError('Only an unused, unlocked paid ticket can be upgraded');
+    throw new InvalidOperationError('Only an unused paid ticket can be upgraded.');
   }
   if (replacementEntitlementId === entitlement.id) {
-    throw new InvalidOperationError('An upgrade must issue a replacement ticket');
+    throw new InternalCheckError('An upgrade must issue a replacement ticket');
   }
   return {
     ...bumpVersion(entitlement, now ?? new Date()),
@@ -441,7 +443,10 @@ export function restoreEntitlementAfterUpgradeRefund(input: {
     currentEntitlementHolderId(source) !== currentEntitlementHolderId(replacement) ||
     !refundRequestId
   ) {
-    throw new InvalidOperationError('The upgraded pass cannot be restored for this refund');
+    throw new InternalCheckError(
+      'The upgraded pass cannot be restored for this refund',
+      "This upgraded ticket can't be refunded automatically. Please contact support.",
+    );
   }
   const now = input.now ?? new Date();
   return {
@@ -461,11 +466,11 @@ export function freezeEntitlementForRefund(
   now?: Date,
 ): Entitlement {
   if (entitlement.status === 'void') {
-    throw new InvalidOperationError('A void ticket cannot be frozen for refund');
+    throw new InvalidOperationError("This ticket was cancelled, so it can't be refunded.");
   }
   if (entitlement.refundLock?.refundRequestId === refundRequestId) return entitlement;
   if (entitlement.refundLock) {
-    throw new InvalidOperationError('This ticket is already locked by another refund request');
+    throw new InvalidOperationError('Another refund is already in progress for this ticket.');
   }
   const at = now ?? new Date();
   return {
@@ -481,7 +486,7 @@ export function releaseEntitlementRefundLock(
 ): Entitlement {
   if (!entitlement.refundLock) return entitlement;
   if (entitlement.refundLock.refundRequestId !== refundRequestId) {
-    throw new InvalidOperationError('This ticket is locked by a different refund request');
+    throw new InvalidOperationError('Another refund is already in progress for this ticket.');
   }
   return { ...bumpVersion(entitlement, now ?? new Date()), refundLock: null };
 }
@@ -559,7 +564,7 @@ export function evaluateAdmission(
     return {
       admitted: false,
       denyReason: 'void_ticket',
-      denyMessage: 'Ticket has been voided',
+      denyMessage: 'This ticket has been cancelled',
       scansUsed,
       scansAllowed,
     };
@@ -568,7 +573,7 @@ export function evaluateAdmission(
     return {
       admitted: false,
       denyReason: 'void_ticket',
-      denyMessage: 'Ticket is temporarily unavailable while a refund is reviewed',
+      denyMessage: 'This ticket is on hold while a refund is being checked',
       scansUsed,
       scansAllowed,
     };
@@ -577,7 +582,7 @@ export function evaluateAdmission(
     return {
       admitted: false,
       denyReason: 'already_used',
-      denyMessage: 'All admissions on this ticket have been used',
+      denyMessage: 'This ticket has already been used',
       scansUsed,
       scansAllowed,
     };
@@ -634,7 +639,7 @@ export function admitSeats(
     return {
       admitted: false,
       denyReason: 'override_required',
-      denyMessage: 'A valid admission count is required',
+      denyMessage: 'Enter how many people are coming in',
       entitlement,
       scansUsed: entitlement?.scanCount ?? 0,
       scansAllowed: entitlement?.scanCountAllowed ?? 0,
@@ -649,7 +654,7 @@ export function admitSeats(
     return {
       admitted: false,
       denyReason: 'invalid_signature',
-      denyMessage: 'This ticket credential has been replaced',
+      denyMessage: 'This QR code is old. Ask the guest to open their latest ticket',
       entitlement,
       scansUsed: entitlement.scanCount,
       scansAllowed: entitlement.scanCountAllowed,
@@ -670,7 +675,7 @@ export function admitSeats(
     return {
       admitted: false,
       denyReason: 'override_required',
-      denyMessage: 'Couple admission requires both guests together',
+      denyMessage: 'Both guests on a couple ticket must come in together',
       entitlement,
       scansUsed: entitlement.scanCount,
       scansAllowed: entitlement.scanCountAllowed,
@@ -685,7 +690,7 @@ export function admitSeats(
     return {
       admitted: false,
       denyReason: 'eligibility_required',
-      denyMessage: 'Staff must verify this attendee meets the ticket eligibility policy',
+      denyMessage: 'Please check that this guest meets the ticket rules (for example, age)',
       entitlement,
       scansUsed: entitlement.scanCount,
       scansAllowed: entitlement.scanCountAllowed,
@@ -701,7 +706,7 @@ export function admitSeats(
     return {
       admitted: false,
       denyReason: 'already_used',
-      denyMessage: 'This ticket changed since the confirmation was requested',
+      denyMessage: 'This ticket was just updated. Please scan it again',
       entitlement,
       scansUsed: entitlement.scanCount,
       scansAllowed: entitlement.scanCountAllowed,
@@ -711,7 +716,7 @@ export function admitSeats(
     return {
       admitted: false,
       denyReason: 'already_used',
-      denyMessage: `This ticket cannot admit ${String(seats)} more`,
+      denyMessage: `This ticket can't let in ${String(seats)} more`,
       entitlement,
       scansUsed: entitlement.scanCount,
       scansAllowed: entitlement.scanCountAllowed,

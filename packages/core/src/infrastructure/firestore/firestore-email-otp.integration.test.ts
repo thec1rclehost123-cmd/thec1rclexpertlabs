@@ -115,10 +115,14 @@ describe.runIf(EMULATOR)('email OTP atomicity (local Firestore emulator)', () =>
     for (const result of results) {
       expect(result.status).toBe('rejected');
       if (result.status === 'rejected')
-        expect(result.reason).toMatchObject({ message: 'Invalid authorization code.' });
+        expect(result.reason).toMatchObject({
+          message: "This code isn't right. Please check it and try again.",
+        });
     }
     expect((await repo.get(recipient))?.attempts).toBe(5);
-    await expect(service.verify(recipient, code())).rejects.toThrow(/Too many attempts/);
+    await expect(service.verify(recipient, code())).rejects.toThrow(
+      "You've tried too many times. Please request a new code.",
+    );
   }, 45_000);
 
   it('consumes once across repository instances', async () => {

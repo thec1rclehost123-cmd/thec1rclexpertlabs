@@ -229,20 +229,22 @@ describe('OnboardingService — KYC document desk', () => {
     ctx.contactAccounts.set('user_a', { emailVerified: false });
     await expect(
       ctx.service.start('user_a', { requestedType: 'venue', plan: 'basic', profile: PROFILE }),
-    ).rejects.toThrow('Verify your email before starting partner onboarding');
+    ).rejects.toThrow('Please verify your email before you start your application.');
 
     ctx.contactAccounts.set('user_a', { emailVerified: true });
     ctx.contactProfiles.set('user_a', {});
     await expect(
       ctx.service.start('user_a', { requestedType: 'venue', plan: 'basic', profile: PROFILE }),
-    ).rejects.toThrow('Verify your phone before starting partner onboarding');
+    ).rejects.toThrow('Please verify your phone before you start your application.');
   });
 
   it('requires a different email from an existing guest account', async () => {
     ctx.contactAccounts.set('user_a', { emailVerified: true, role: 'guest' });
     await expect(
       ctx.service.start('user_a', { requestedType: 'venue', plan: 'basic', profile: PROFILE }),
-    ).rejects.toThrow('Use a different email to register as a partner');
+    ).rejects.toThrow(
+      'This email is already used by a guest account. Please use a different email to register as a partner.',
+    );
   });
 
   it('rejects an application phone number that differs from the verified account number', async () => {
@@ -252,7 +254,7 @@ describe('OnboardingService — KYC document desk', () => {
         plan: 'basic',
         profile: { ...PROFILE, phone: '9123456789' },
       }),
-    ).rejects.toThrow('Use the phone number verified for this account');
+    ).rejects.toThrow('Please use the phone number you verified for this account.');
   });
 
   it('requires the verified phone number to be included in the application', async () => {
@@ -263,7 +265,7 @@ describe('OnboardingService — KYC document desk', () => {
         plan: 'basic',
         profile: profileWithoutPhone,
       }),
-    ).rejects.toThrow('Use the phone number verified for this account');
+    ).rejects.toThrow('Please use the phone number you verified for this account.');
   });
 
   it('persists Firebase phone proof before returning a successful verification result', async () => {
@@ -284,7 +286,7 @@ describe('OnboardingService — KYC document desk', () => {
         documentNumber: '+919876543210',
         proofToken: 'synthetic-id-token',
       }),
-    ).rejects.toThrow('Use the phone verification flow for phone numbers');
+    ).rejects.toThrow('Please verify the phone number with a code instead.');
     expect(ctx.contactProfiles.get('user_a')?.phoneVerifiedAt).toBe(NOW.toISOString());
   });
 

@@ -18,7 +18,8 @@ export class MemoryTicketAccessRepository implements TicketAccessRepository {
   private readonly grants = new Map<EntityId, TicketAccessGrant>();
 
   async createCode(code: TicketAccessCode): Promise<void> {
-    if (this.codes.has(code.id)) throw new ConflictError('Access code already exists');
+    if (this.codes.has(code.id))
+      throw new ConflictError('This access code already exists. Please use a different one.');
     this.codes.set(code.id, code);
   }
 

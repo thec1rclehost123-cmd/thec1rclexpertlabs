@@ -306,7 +306,7 @@ async function buildMessage(event: DomainEvent, deps: ServiceDeps) {
       if (entitlement.fulfillmentRequired) {
         const paidOrder = await deps.repositories.orders.getById(entitlement.orderId);
         if (!paidOrder || paidOrder.fulfillmentState !== 'complete')
-          throw new ConflictError('Ticket delivery is waiting for payment completion');
+          throw new ConflictError('Your tickets will be sent after your payment is complete.');
       }
       const currentHolderUserId = currentEntitlementHolderId(entitlement);
       if (!currentHolderUserId) return null;

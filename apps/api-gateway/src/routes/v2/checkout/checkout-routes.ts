@@ -63,7 +63,7 @@ export default async function checkoutRoutes(fastify: FastifyInstance) {
           reply,
           request,
           body.eventId,
-          new UnauthorizedError('Authentication is required to book tickets'),
+          new UnauthorizedError('Please sign in to book tickets.'),
         );
         return reply;
       }
@@ -110,7 +110,7 @@ export default async function checkoutRoutes(fastify: FastifyInstance) {
           reply,
           request,
           body.eventId,
-          new UnauthorizedError('Authentication is required to book tickets'),
+          new UnauthorizedError('Please sign in to book tickets.'),
         );
         return reply;
       }

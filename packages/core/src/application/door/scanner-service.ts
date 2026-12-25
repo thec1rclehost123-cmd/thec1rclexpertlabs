@@ -430,7 +430,9 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
   async function requireBoundDevice(session: ScannerSession): Promise<ScannerDevice> {
     const deviceId = session.deviceId;
     if (deviceId === null || deviceId.length === 0) {
-      throw new DeviceNotAuthorizedError('This scanner session is not bound to a device');
+      throw new DeviceNotAuthorizedError(
+        "This shift isn't linked to a phone. Please enter your door code again.",
+      );
     }
     const device = await scannerDevices.findByDevice(session.organizationId, deviceId);
     if (!isDeviceAuthorized(device)) {
@@ -810,11 +812,15 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
       throw new NotFoundError('Event code', command.code);
     }
     if (code.status !== 'active') {
-      throw new InvalidOperationError(`Event code is ${code.status}`);
+      throw new InvalidOperationError(
+        `This door code is ${code.status}. Please ask your manager for a new one.`,
+      );
     }
     if (code.expiresAt && new Date(code.expiresAt) < new Date()) {
       await eventCodes.updateStatus(code.id, 'expired');
-      throw new InvalidOperationError('Event code has expired');
+      throw new InvalidOperationError(
+        'This door code has expired. Please ask your manager for a new one.',
+      );
     }
 
     // Device cap is counted from live sessions, not from a stored counter: a
@@ -829,7 +835,9 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
       await scannerSessions.revoke(sameDevice.id, 'replaced by a new session on the same device');
       await eventCodes.adjustActiveSessions(code.id, -1);
     } else if (!code.allowReuse && live.length >= code.maxDevices) {
-      throw new InvalidOperationError('Maximum devices already active for this door code');
+      throw new InvalidOperationError(
+        'This door code is already in use on the maximum number of phones. Please ask your manager.',
+      );
     }
 
     const result = await scannerSessions.create({
@@ -872,13 +880,15 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
   }
 
   async function authenticateSession(token: string, eventId: EntityId): Promise<ScannerSession> {
-    if (!token) throw new UnauthorizedError('Scanner session token required');
+    if (!token) throw new UnauthorizedError('Please enter your door code to start your shift.');
     const session = await scannerSessions.findByTokenHash(hashSessionToken(token));
     // One message for every failure mode (unknown token, revoked, expired,
     // wrong event) — a scanner that can tell "expired" from "never existed"
     // is a scanner that can enumerate tokens.
     if (!session || !isSessionValid(session) || session.eventId !== eventId) {
-      throw new UnauthorizedError('Scanner session is not valid for this event');
+      throw new UnauthorizedError(
+        'Your shift is for a different event. Please enter the door code for this event.',
+      );
     }
     return session;
   }
@@ -933,9 +943,13 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
     // so a token minted under one tenant can never be replayed under another.
     requireOrgAccess(actor, session.organizationId);
     if (session.venueId !== null && session.venueId !== event.venueId)
-      throw new DeviceNotAuthorizedError('The event venue changed. Start a new Scanner shift.');
+      throw new DeviceNotAuthorizedError(
+        'The venue for this event changed. Please enter your door code again.',
+      );
     if (!canSessionScan(session)) {
-      throw new ForbiddenError('This scanner session may not scan tickets');
+      throw new ForbiddenError(
+        "Your door code doesn't let you scan tickets. Please ask your manager.",
+      );
     }
 
     const boundDevice = await requireBoundDevice(session);
@@ -944,7 +958,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
     // A gate-restricted code pins the gate; a free code takes the operator's.
     const gate = code?.gate ?? input.gate;
     if (code?.gate && input.gate && input.gate !== code.gate) {
-      throw new ForbiddenError('This scanner session is restricted to a different gate');
+      throw new ForbiddenError('Your door code is for a different gate.');
     }
 
     const scanArgs = {
@@ -985,7 +999,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
         entitlement: null,
         admitted: false,
         denyReason: 'invalid_signature',
-        denyMessage: 'QR code could not be verified',
+        denyMessage: "This QR code isn't valid",
         scansUsed: null,
         scansAllowed: null,
       });
@@ -994,7 +1008,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
         scan: scanRecord,
         status: 'denied',
         denyReason: 'invalid_signature',
-        denyMessage: 'QR code could not be verified',
+        denyMessage: "This QR code isn't valid",
       };
     }
 
@@ -1023,7 +1037,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
         entitlement: preview,
         admitted: false,
         denyReason: 'invalid_signature',
-        denyMessage: 'Ticket credential has been replaced',
+        denyMessage: 'This QR code is old. Ask the guest to open their latest ticket',
         scansUsed: preview.scanCount,
         scansAllowed: preview.scanCountAllowed,
       });
@@ -1032,7 +1046,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
         scan: scanRecord,
         status: 'denied',
         denyReason: 'invalid_signature',
-        denyMessage: 'Ticket credential has been replaced',
+        denyMessage: 'This QR code is old. Ask the guest to open their latest ticket',
         entitlement: ticketSummary(preview, eligibilityPolicy),
       };
     }
@@ -1043,7 +1057,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
       !manual.coupleConfirmed
     ) {
       throw new ConflictError(
-        'Confirm one male and one female are present together before manual admission',
+        'Before you let them in, please check that one man and one woman are here together.',
       );
     }
     if (
@@ -1183,7 +1197,9 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
   }): Promise<Entitlement> {
     const session = await authenticateSession(input.sessionToken, input.eventId);
     if (!session.permissions.canScan) {
-      throw new ForbiddenError('This scanner session cannot redeem ticket extras');
+      throw new ForbiddenError(
+        "Your door code doesn't let you give add-ons. Please ask your manager.",
+      );
     }
     const current = await deps.entitlements.getById(input.entitlementId);
     if (!current || current.eventId !== input.eventId) {
@@ -1191,7 +1207,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
     }
     const now = deps.config.clock.now();
     const addon = current.ticketAddons?.find((item) => item.id === input.addonEntitlementId);
-    if (!addon) throw new InvalidOperationError('Ticket extra was not found on this admission');
+    if (!addon) throw new InvalidOperationError("This add-on isn't on this ticket.");
     const event = domainEvent({
       id: deterministicDomainEventId(
         'ticket.addon.redeemed',
@@ -1230,9 +1246,13 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
     const session = await authenticateSession(input.sessionToken, input.eventId);
     requireOrgAccess(actor, session.organizationId);
     if (session.venueId !== null && session.venueId !== event.venueId)
-      throw new DeviceNotAuthorizedError('The event venue changed. Start a new Scanner shift.');
+      throw new DeviceNotAuthorizedError(
+        'The venue for this event changed. Please enter your door code again.',
+      );
     if (!canSessionScan(session)) {
-      throw new ForbiddenError('This scanner session may not scan tickets');
+      throw new ForbiddenError(
+        "Your door code doesn't let you scan tickets. Please ask your manager.",
+      );
     }
 
     await requireBoundDevice(session);
@@ -1243,7 +1263,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
       return {
         status: 'invalid',
         denyReason: 'invalid_signature',
-        denyMessage: 'QR code could not be verified',
+        denyMessage: "This QR code isn't valid",
       };
     }
     const entitlement = await entitlements.findById(decoded.entitlementId);
@@ -1257,7 +1277,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
       return {
         status: 'invalid',
         denyReason: 'invalid_signature',
-        denyMessage: 'Ticket credential has been replaced',
+        denyMessage: 'This QR code is old. Ask the guest to open their latest ticket',
       };
     }
     const decision = evaluateAdmission(entitlement, event.id);
@@ -1294,7 +1314,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
   ): Promise<ScanLedger> {
     await getScan(checkInId, actor);
     throw new ConflictError(
-      'Admission overrides are unavailable. Use validated manual admission from the guest roster.',
+      "You can't override a scan. Please find the guest in the guest list and check them in there.",
     );
   }
 
@@ -1320,7 +1340,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
       entitlement.refundLock ||
       entitlement.scanCount >= entitlement.scanCountAllowed
     ) {
-      throw new ConflictError('A ticket QR is available only while the entitlement is active.');
+      throw new ConflictError('The QR code only shows while the ticket is active.');
     }
 
     if (entitlement.fulfillmentRequired) {
@@ -1376,7 +1396,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
     const existing = await scannerDevices.findByDevice(actor.organizationId, command.deviceId);
     if (existing && existing.status !== 'active') {
       throw new DeviceNotAuthorizedError(
-        'This device was unbound — a manager must re-authorize it',
+        'This phone was removed. Please ask your manager to approve it again.',
       );
     }
     const device = existing
@@ -1540,16 +1560,20 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
     const session = await authenticateSession(command.sessionToken, command.eventId);
     requireOrgAccess(actor, session.organizationId);
     if (session.venueId !== null && session.venueId !== event.venueId)
-      throw new DeviceNotAuthorizedError('The event venue changed. Start a new Scanner shift.');
+      throw new DeviceNotAuthorizedError(
+        'The venue for this event changed. Please enter your door code again.',
+      );
     if (!canSessionScan(session)) {
-      throw new ForbiddenError('This scanner session may not scan tickets');
+      throw new ForbiddenError(
+        "Your door code doesn't let you scan tickets. Please ask your manager.",
+      );
     }
     const boundDevice = await requireBoundDevice(session);
 
     const code = await eventCodes.findById(session.codeId);
     const gate = code?.gate ?? command.gate;
     if (code?.gate && command.gate && command.gate !== code.gate) {
-      throw new ForbiddenError('This scanner session is restricted to a different gate');
+      throw new ForbiddenError('Your door code is for a different gate.');
     }
     const claims = verifyConfirmationToken(command.confirmationToken);
     if (
@@ -1559,7 +1583,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
       claims.deviceId !== session.deviceId
     ) {
       // Expired, forged, or aimed at another door — one answer for all three.
-      throw new UnauthorizedError('Confirmation is no longer valid — scan the ticket again');
+      throw new UnauthorizedError('This took too long. Please scan the ticket again.');
     }
 
     const base = {
@@ -1739,20 +1763,18 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
       config.features.m5OfflineTicketManifests === false ||
       config.features.m5TicketTransfers === true
     ) {
-      throw new ServiceUnavailableError(
-        'Offline ticket manifests are disabled for this deployment',
-      );
+      throw new ServiceUnavailableError("Offline scanning isn't available right now.");
     }
     const event = await requireEvent(eventId, actor);
     if (event.status === 'cancelled') {
-      throw new InvalidOperationError(
-        'Offline admission is closed because this event was cancelled',
-      );
+      throw new InvalidOperationError("This event was cancelled, so guests can't be let in.");
     }
     const session = await authenticateSession(sessionToken, eventId);
     requireOrgAccess(actor, session.organizationId);
     if (!canSessionScan(session)) {
-      throw new ForbiddenError('This scanner session may not scan tickets');
+      throw new ForbiddenError(
+        "Your door code doesn't let you scan tickets. Please ask your manager.",
+      );
     }
 
     // Offline admission cannot perform the required per-holder staff check.
@@ -1780,7 +1802,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
           (!entitlement.eligibility && restrictedTierIds.has(entitlement.tierId))
         ) {
           throw new ServiceUnavailableError(
-            'Offline admission is unavailable for tickets that require eligibility verification',
+            "This ticket needs an ID or age check, so it can't be scanned offline.",
           );
         }
         entries.push({
@@ -1838,14 +1860,14 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
   ): Promise<OfflineSyncResult> {
     const event = await requireEvent(input.eventId, actor);
     if (event.status === 'cancelled') {
-      throw new InvalidOperationError(
-        'Offline admission is closed because this event was cancelled',
-      );
+      throw new InvalidOperationError("This event was cancelled, so guests can't be let in.");
     }
     const session = await authenticateSession(input.sessionToken, input.eventId);
     requireOrgAccess(actor, session.organizationId);
     if (!canSessionScan(session)) {
-      throw new ForbiddenError('This scanner session may not scan tickets');
+      throw new ForbiddenError(
+        "Your door code doesn't let you scan tickets. Please ask your manager.",
+      );
     }
 
     const conflicts: { payload: string; reason: string }[] = [];
@@ -1874,7 +1896,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
           entitlement: null,
           admitted: false,
           denyReason: 'offline_expired',
-          denyMessage: 'Offline scan time is outside the window this event accepts',
+          denyMessage: 'This ticket was scanned outside the entry time for this event',
           scansUsed: null,
           scansAllowed: null,
           isOffline: true,
@@ -1898,7 +1920,7 @@ function createScannerServiceImpl(deps: ScannerServiceDeps): ScannerService {
           entitlement: null,
           admitted: false,
           denyReason: 'invalid_signature',
-          denyMessage: 'Offline QR code could not be verified',
+          denyMessage: "This QR code isn't valid",
           scansUsed: null,
           scansAllowed: null,
           isOffline: true,

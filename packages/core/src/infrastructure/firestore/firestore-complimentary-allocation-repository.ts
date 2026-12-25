@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError } from '../../domain/errors.js';
+import { ConflictError, NotFoundError, InternalConflictError } from '../../domain/errors.js';
 import {
   claimComplimentaryAllocation,
   revokeComplimentaryClaim,
@@ -27,7 +27,7 @@ export class FirestoreComplimentaryAllocationRepository implements Complimentary
     const ref = this.db.collection(ALLOCATIONS).doc(allocation.id);
     await this.db.runTransaction(async (tx) => {
       const existing = await tx.get(ref);
-      if (existing.exists) throw new ConflictError('Allocation already exists');
+      if (existing.exists) throw new ConflictError('These free tickets have already been set up.');
       tx.create(ref, allocation);
     });
   }
@@ -82,7 +82,10 @@ export class FirestoreComplimentaryAllocationRepository implements Complimentary
           existing.orderId !== input.orderId ||
           existing.holderName !== input.holderName.trim()
         ) {
-          throw new ConflictError('Comp claim idempotency key was used for another recipient');
+          throw new InternalConflictError(
+            'Comp claim idempotency key was used for another recipient',
+            'This was already sent for a different person. Please refresh the page and try again.',
+          );
         }
         return { allocation, claim: existing, replayed: true };
       }
@@ -95,7 +98,7 @@ export class FirestoreComplimentaryAllocationRepository implements Complimentary
         .limit(1);
       const duplicateSnap = await tx.get(duplicateQuery);
       if (!duplicateSnap.empty) {
-        throw new ConflictError('Recipient already has a claim in this allocation');
+        throw new ConflictError('This person already has a free ticket from this set.');
       }
 
       const transition = claimComplimentaryAllocation({

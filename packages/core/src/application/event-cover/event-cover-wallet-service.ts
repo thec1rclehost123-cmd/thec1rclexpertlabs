@@ -22,7 +22,7 @@ export class EventCoverWalletService {
   constructor(private readonly deps: ServiceDeps) {}
 
   async listForGuest(actor: ActorContext): Promise<EventCoverWalletItem[]> {
-    if (!actor.userId) throw new UnauthorizedError('A session is required to read event cover');
+    if (!actor.userId) throw new UnauthorizedError('Please sign in to see your cover.');
     const entitlements = await this.deps.repositories.entitlements.listByHolder(actor.userId, {
       limit: 100,
       cursor: null,

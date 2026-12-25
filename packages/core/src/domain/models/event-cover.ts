@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { InvalidOperationError } from '../errors.js';
+import { InvalidOperationError, InternalCheckError } from '../errors.js';
 import { bumpVersion, newVersionedEntity } from '../identity.js';
 
 import type { EntityId, VersionedEntity } from '../identity.js';
@@ -49,7 +49,9 @@ export function confirmEventCoverRedemptionChallenge(
     challenge.guestUserId !== guestUserId ||
     Date.parse(challenge.expiresAt) <= now.getTime()
   ) {
-    throw new InvalidOperationError('Cover redemption confirmation is invalid or expired');
+    throw new InvalidOperationError(
+      'This cover confirmation has expired. Please ask the guest to confirm again.',
+    );
   }
   return bumpVersion({ ...challenge, status: 'confirmed', confirmedAt: now.toISOString() }, now);
 }
@@ -59,7 +61,7 @@ export function consumeEventCoverRedemptionChallenge(
   now: Date,
 ): EventCoverRedemptionChallenge {
   if (challenge.status !== 'confirmed' || Date.parse(challenge.expiresAt) <= now.getTime()) {
-    throw new InvalidOperationError('Only a live Guest-confirmed cover challenge can be consumed');
+    throw new InvalidOperationError('The guest needs to confirm this cover request first.');
   }
   return bumpVersion({ ...challenge, status: 'consumed', consumedAt: now.toISOString() }, now);
 }
@@ -73,7 +75,7 @@ export function expireEventCoverRedemptionChallenge(
     (challenge.status !== 'pending' && challenge.status !== 'confirmed') ||
     Date.parse(challenge.expiresAt) > now.getTime()
   ) {
-    throw new InvalidOperationError('Only an elapsed pending cover request can expire');
+    throw new InternalCheckError('Only an elapsed pending cover request can expire');
   }
   return bumpVersion({ ...challenge, status: 'expired' }, now);
 }
@@ -163,7 +165,9 @@ export function proposeEventCoverPolicy(input: {
     !input.hostOrganizationId ||
     !input.proposedByUserId
   ) {
-    throw new InvalidOperationError('Cover policy proposal is incomplete or inconsistent');
+    throw new InvalidOperationError(
+      "Some cover details are missing or don't match. Please check them.",
+    );
   }
   const now = input.now ?? new Date();
   return {
@@ -191,7 +195,7 @@ export function acceptEventCoverPolicy(input: {
     input.acceptingVenueOrganizationId !== input.proposal.terms.venueOrganizationId ||
     !input.acceptedByUserId
   ) {
-    throw new InvalidOperationError('Only the participating Venue can accept this cover policy');
+    throw new InvalidOperationError('Only the Venue for this event can accept this cover policy.');
   }
   const now = input.now ?? new Date();
   return {
@@ -259,7 +263,7 @@ export function transferEventCoverHolder(
     account.redeemedPaise > 0
   ) {
     throw new InvalidOperationError(
-      'Unused cover cannot transfer while ownership or redemption is locked',
+      "Cover can't be transferred while it is being used or is on hold.",
     );
   }
   return {
@@ -485,7 +489,7 @@ export function eventCoverEntryId(
 
 function assertPositivePaise(amountPaise: number): void {
   if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
-    throw new InvalidOperationError('Cover amounts must be positive whole paise');
+    throw new InvalidOperationError('The cover amount must be more than ₹0.');
   }
 }
 
@@ -519,7 +523,7 @@ export function assertEventCoverAccountForIssuance(account: EventCoverAccount): 
     !Number.isFinite(Date.parse(account.createdAt)) ||
     !Number.isFinite(Date.parse(account.updatedAt))
   ) {
-    throw new InvalidOperationError('Event cover account is not a valid initial issuance');
+    throw new InternalCheckError('Event cover account is not a valid initial issuance');
   }
 }
 
@@ -527,16 +531,19 @@ export function assertEventCoverAccountForIssuance(account: EventCoverAccount): 
 export function createEventCoverAccount(input: CreateEventCoverAccountInput): EventCoverAccount {
   assertPositivePaise(input.amountPaise);
   if (!input.entitlementId || !input.orderId || !input.eventId) {
-    throw new InvalidOperationError('Cover must be linked to an admission entitlement and order');
+    throw new InternalCheckError('Cover must be linked to an admission entitlement and order');
   }
   if (!input.providerCaptureConfirmed) {
-    throw new InvalidOperationError('Cover can only be issued after confirmed payment capture');
+    throw new InternalCheckError('Cover can only be issued after confirmed payment capture');
   }
   if (!input.merchantApproved) {
-    throw new InvalidOperationError('Cover requires an approved participating merchant');
+    throw new InvalidOperationError("This Venue isn't set up to accept cover yet.");
   }
   if (!input.policyVersion.trim()) {
-    throw new InvalidOperationError('Cover requires a versioned accepted policy');
+    throw new InternalCheckError(
+      'Cover requires a versioned accepted policy',
+      'The Venue must accept the cover policy first.',
+    );
   }
   const now = input.now ?? new Date();
   return {
@@ -572,10 +579,12 @@ export function refundUnusedEventCover(
   },
 ): { account: EventCoverAccount; entry: EventCoverEntry } {
   if (!input.operationId || !input.actorUserId || input.operationId !== input.refundRequestId) {
-    throw new InvalidOperationError('Cover refund requires an authorized actor and operation id');
+    throw new InternalCheckError('Cover refund requires an authorized actor and operation id');
   }
   if (account.refundPolicy !== 'unused_full_before_redemption') {
-    throw new InvalidOperationError('This cover policy requires a manual refund review');
+    throw new InvalidOperationError(
+      'This cover needs to be checked by our team before it can be refunded.',
+    );
   }
   if (
     account.status !== 'frozen' ||
@@ -585,7 +594,7 @@ export function refundUnusedEventCover(
     account.refundedPaise !== 0 ||
     account.remainingPaise !== account.issuedPaise
   ) {
-    throw new InvalidOperationError('Only fully unused cover can be refunded under this policy');
+    throw new InvalidOperationError("Some of this cover has been used, so it can't be refunded.");
   }
   const now = input.now ?? new Date();
   const entry: EventCoverEntry = {
@@ -623,10 +632,12 @@ export function freezeUnusedEventCoverForRefund(
   refundRequestId: EntityId,
   now: Date = new Date(),
 ): EventCoverAccount {
-  if (!refundRequestId) throw new InvalidOperationError('A cover refund request id is required');
+  if (!refundRequestId) throw new InternalCheckError('A cover refund request id is required');
   if (account.status === 'frozen' && account.refundRequestId === refundRequestId) return account;
   if (account.refundPolicy !== 'unused_full_before_redemption') {
-    throw new InvalidOperationError('This cover policy requires a manual refund review');
+    throw new InvalidOperationError(
+      'This cover needs to be checked by our team before it can be refunded.',
+    );
   }
   if (
     account.status !== 'active' ||
@@ -635,7 +646,7 @@ export function freezeUnusedEventCoverForRefund(
     account.refundedPaise !== 0 ||
     account.remainingPaise !== account.issuedPaise
   ) {
-    throw new InvalidOperationError('Only fully unused cover can be frozen for refund');
+    throw new InvalidOperationError("Some of this cover has been used, so it can't be refunded.");
   }
   return {
     ...bumpVersion(account, now),
@@ -650,7 +661,10 @@ export function releaseUnusedEventCoverRefundFreeze(
   now: Date = new Date(),
 ): EventCoverAccount {
   if (account.status !== 'frozen' || account.refundRequestId !== refundRequestId) {
-    throw new InvalidOperationError('Cover refund lock does not match this refund request');
+    throw new InternalCheckError(
+      'Cover refund lock does not match this refund request',
+      'Another refund is already in progress for this cover.',
+    );
   }
   return {
     ...bumpVersion(account, now),
@@ -676,11 +690,12 @@ export function reserveEventCover(
 ): { account: EventCoverAccount; entry: EventCoverEntry } {
   assertPositivePaise(input.amountPaise);
   if (account.status !== 'active') {
-    throw new InvalidOperationError('Cover is not active for redemption');
+    throw new InvalidOperationError("This cover can't be used right now.");
   }
-  if (!input.online) throw new InvalidOperationError('Cover redemption requires connectivity');
+  if (!input.online)
+    throw new InvalidOperationError('You need an internet connection to use cover.');
   if (!input.guestConfirmed && !input.authorizationOnly) {
-    throw new InvalidOperationError('Guest confirmation is required before cover redemption');
+    throw new InvalidOperationError('The guest needs to confirm before cover can be used.');
   }
   if (
     !input.operationId ||
@@ -688,13 +703,14 @@ export function reserveEventCover(
     !input.terminalId ||
     !input.receiptReference.trim()
   ) {
-    throw new InvalidOperationError(
+    throw new InternalCheckError(
       'Cover redemption requires actor, terminal and receipt evidence',
+      'Some details are missing for this cover payment. Please start it again.',
     );
   }
   const available = account.remainingPaise - account.reservedPaise;
   if (input.amountPaise > available) {
-    throw new InvalidOperationError('Cover amount exceeds the available event balance');
+    throw new InvalidOperationError("There isn't enough cover balance left for this amount.");
   }
   const now = input.now ?? new Date();
   const entryId = eventCoverEntryId(account.id, input.operationId, 'reserve');
@@ -737,7 +753,7 @@ export function captureEventCoverReservation(
     reservation.eventId !== account.eventId ||
     reservation.entitlementId !== account.entitlementId
   ) {
-    throw new InvalidOperationError('Cover reservation does not match this account');
+    throw new InternalCheckError('Cover reservation does not match this account');
   }
   const operationEntries = priorEntries.filter(
     (entry) => entry.accountId === account.id && entry.operationId === reservation.operationId,
@@ -746,10 +762,10 @@ export function captureEventCoverReservation(
     !operationEntries.some((entry) => entry.id === reservation.id && entry.type === 'reserve') ||
     operationEntries.some((entry) => entry.type === 'capture' || entry.type === 'void')
   ) {
-    throw new InvalidOperationError('Cover reservation is not pending or was already resolved');
+    throw new InvalidOperationError('This cover request is already finished.');
   }
   if (account.status !== 'active' || reservation.amountPaise > account.reservedPaise) {
-    throw new InvalidOperationError('Cover reservation is no longer available to capture');
+    throw new InvalidOperationError('This cover request is no longer active. Please start again.');
   }
   const id = eventCoverEntryId(account.id, reservation.operationId, 'capture');
   const entry: EventCoverEntry = {
@@ -806,7 +822,7 @@ export function reverseEventCoverCapture(
     normalizedReason.length < 8 ||
     normalizedReason.length > 500
   ) {
-    throw new InvalidOperationError('Cover capture cannot be reversed from the current account');
+    throw new InvalidOperationError("This cover payment can't be reversed.");
   }
   const nowDate = now;
   const entry: EventCoverEntry = {
@@ -844,7 +860,7 @@ export function voidEventCoverReservation(
   now: Date = new Date(),
 ): { account: EventCoverAccount; entry: EventCoverEntry } {
   if (reservation.type !== 'reserve' || reservation.accountId !== account.id) {
-    throw new InvalidOperationError('Cover reservation cannot be voided from this account');
+    throw new InvalidOperationError("This cover request can't be cancelled.");
   }
   const operationEntries = priorEntries.filter(
     (entry) => entry.accountId === account.id && entry.operationId === reservation.operationId,
@@ -853,10 +869,10 @@ export function voidEventCoverReservation(
     !operationEntries.some((entry) => entry.id === reservation.id && entry.type === 'reserve') ||
     operationEntries.some((entry) => entry.type === 'capture' || entry.type === 'void')
   ) {
-    throw new InvalidOperationError('Cover reservation is not pending or was already resolved');
+    throw new InvalidOperationError('This cover request is already finished.');
   }
   if (reservation.amountPaise > account.reservedPaise) {
-    throw new InvalidOperationError('Cover reservation cannot be voided from this account');
+    throw new InvalidOperationError("This cover request can't be cancelled.");
   }
   const entry: EventCoverEntry = {
     ...newVersionedEntity(now),

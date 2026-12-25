@@ -232,7 +232,9 @@ describe('guest registration with email, phone number and a phone proof', () => 
       const h = harness();
       const response = await post(h, SIGNUP, { ...signup, proofToken });
       expect(response.statusCode).toBe(400);
-      expect(response.json().message).toBe('Phone verification failed.');
+      expect(response.json().message).toBe(
+        "We couldn't verify your phone number. Please request a new code and try again.",
+      );
       expect(h.createUser).not.toHaveBeenCalled();
       expect(h.verifyPhoneNumber).not.toHaveBeenCalled();
     },

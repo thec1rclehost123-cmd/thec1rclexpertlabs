@@ -76,7 +76,8 @@ export function completeReconciliationRun(
   discrepancyCount: number,
   now: Date,
 ): ReconciliationRun {
-  if (run.status !== 'running') throw new InvalidOperationError('Reconciliation run is not active');
+  if (run.status !== 'running')
+    throw new InvalidOperationError("This finance check isn't running.");
   return {
     ...bumpVersion(run, now),
     status: 'completed',
@@ -91,7 +92,8 @@ export function failReconciliationRun(
   failureReason: string,
   now: Date,
 ): ReconciliationRun {
-  if (run.status !== 'running') throw new InvalidOperationError('Reconciliation run is not active');
+  if (run.status !== 'running')
+    throw new InvalidOperationError("This finance check isn't running.");
   return {
     ...bumpVersion(run, now),
     status: 'failed',
@@ -106,7 +108,7 @@ export function resolveReconciliationDiscrepancy(
   reason: string,
   now: Date,
 ): ReconciliationDiscrepancy {
-  if (!reason.trim()) throw new InvalidOperationError('Resolution requires a reason');
+  if (!reason.trim()) throw new InvalidOperationError('Please enter a reason for resolving this.');
   if (discrepancy.state === 'resolved') return discrepancy;
   return {
     ...bumpVersion(discrepancy, now),

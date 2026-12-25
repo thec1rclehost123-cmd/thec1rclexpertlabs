@@ -166,7 +166,9 @@ export function updateOnboardingProfile(
   now?: Date,
 ): OnboardingRequest {
   if (request.status !== 'draft' && request.status !== 'changes_requested') {
-    throw new InvalidOperationError(`An onboarding request in ${request.status} cannot be edited`);
+    throw new InvalidOperationError(
+      `Your application is ${request.status.replaceAll('_', ' ')}, so it can't be edited.`,
+    );
   }
   return {
     ...bumpVersion(request, now ?? new Date()),
@@ -184,7 +186,7 @@ export function addOnboardingDocument(
   now?: Date,
 ): OnboardingRequest {
   if (request.status !== 'draft' && request.status !== 'changes_requested') {
-    throw new InvalidOperationError('Only an editable onboarding request can take new documents');
+    throw new InvalidOperationError("You can't add documents to this application right now.");
   }
   const at = now ?? new Date();
   // Re-uploading a label replaces it: the newest copy of an ID is the one an
@@ -231,7 +233,7 @@ export function rejectOnboardingDocument(
   now?: Date,
 ): OnboardingRequest {
   if (reason.trim().length === 0) {
-    throw new InvalidOperationError('Rejecting a document requires a reason');
+    throw new InvalidOperationError('Please enter a reason for rejecting this document.');
   }
   return reviewDocument(request, label, adminId, 'rejected', reason.trim(), now);
 }
@@ -246,7 +248,9 @@ function reviewDocument(
 ): OnboardingRequest {
   const existing = request.documents.find((document) => document.label === label);
   if (existing === undefined) {
-    throw new InvalidOperationError(`No document with label "${label}" has been uploaded`);
+    throw new InvalidOperationError(
+      `This document hasn't been uploaded yet: ${label.replaceAll('_', ' ')}.`,
+    );
   }
   const at = now ?? new Date();
   const documents = request.documents.map((document) =>
@@ -329,7 +333,9 @@ export function submitOnboardingRequest(request: OnboardingRequest, now?: Date):
   const missing = missingDocuments(request);
   if (missing.length > 0) {
     // Fail here rather than let an admin discover it mid-review.
-    throw new InvalidOperationError(`Missing required documents: ${missing.join(', ')}`);
+    throw new InvalidOperationError(
+      `Please upload these documents: ${missing.join(', ').replaceAll('_', ' ')}.`,
+    );
   }
   assertRequiredKycDetails(request);
   const at = now ?? new Date();
@@ -349,7 +355,7 @@ export function requestOnboardingChanges(
 ): OnboardingRequest {
   if (!input.note || input.note.trim().length === 0) {
     // "Changes requested" with no note leaves the applicant guessing.
-    throw new InvalidOperationError('Requesting changes requires a note saying what to change');
+    throw new InvalidOperationError('Please write a note that says what needs to change.');
   }
   return review(request, 'changes_requested', input);
 }
@@ -382,7 +388,7 @@ export function approveOnboardingRequest(
   transitionStatus(request.status, 'approved', ONBOARDING_TRANSITIONS);
   if (!allRequiredDocumentsVerified(request)) {
     throw new InvalidOperationError(
-      'All required documents must be verified on the KYC desk before this application can be approved',
+      'All required documents must be checked before this application can be approved.',
     );
   }
   assertRequiredKycDetails(request);

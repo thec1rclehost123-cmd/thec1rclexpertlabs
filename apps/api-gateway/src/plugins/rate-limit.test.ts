@@ -74,7 +74,7 @@ describe('rate-limit identity through the authentication boundary', () => {
         expect(response.json()).toMatchObject({
           status: 429,
           code: 'rate_limited',
-          message: 'Too many requests',
+          message: "You're doing that too often. Please wait a minute and try again.",
           requestId: expect.any(String),
         });
       }

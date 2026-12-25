@@ -133,7 +133,7 @@ function createDoorServiceImpl(deps: DoorServiceDeps): DoorService {
     // Get walk-in price from catalog
     const walkInTier = await catalog.findWalkInTier(event.id);
     if (!walkInTier) {
-      throw new InvalidOperationError('Walk-in tier not configured for this event');
+      throw new InvalidOperationError("Walk-in tickets aren't set up for this event.");
     }
 
     const amountPaise = walkInTier.priceInPaise;
@@ -203,7 +203,7 @@ function createDoorServiceImpl(deps: DoorServiceDeps): DoorService {
     // Get dine-in price from catalog
     const dineInTier = await catalog.findDineInTier(event.id);
     if (!dineInTier) {
-      throw new InvalidOperationError('Dine-in tier not configured for this event');
+      throw new InvalidOperationError("Dine-in tickets aren't set up for this event.");
     }
 
     const amountPaise = dineInTier.priceInPaise;
@@ -289,7 +289,7 @@ function createDoorServiceImpl(deps: DoorServiceDeps): DoorService {
     requireOrgAccess(actor, sale.organizationId);
 
     if (sale.status !== 'active') {
-      throw new InvalidOperationError('Can only void active sales');
+      throw new InvalidOperationError('Only an active sale can be cancelled.');
     }
 
     const voided = await doorSales.voidSale(saleId, actor.userId, reason);
@@ -327,11 +327,11 @@ function createDoorServiceImpl(deps: DoorServiceDeps): DoorService {
     requireOrgAccess(actor, sale.organizationId);
 
     if (sale.status !== 'active') {
-      throw new InvalidOperationError('Can only refund active sales');
+      throw new InvalidOperationError('Only an active sale can be refunded.');
     }
 
     if (amountPaise > sale.amountPaise) {
-      throw new InvalidOperationError('Refund amount exceeds sale amount');
+      throw new InvalidOperationError("The refund can't be more than the sale amount.");
     }
 
     const refunded = await doorSales.refundSale(saleId, actor.userId, amountPaise);
@@ -438,7 +438,7 @@ function createDoorServiceImpl(deps: DoorServiceDeps): DoorService {
 
 function requireOrgAccess(actor: ActorContext, organizationId: EntityId): void {
   if (actor.organizationId !== organizationId) {
-    throw new ForbiddenError('Cross-tenant access denied');
+    throw new ForbiddenError("You don't have access to this organization.");
   }
 }
 

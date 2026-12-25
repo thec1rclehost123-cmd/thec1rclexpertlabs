@@ -69,7 +69,7 @@ describe.runIf(EMULATOR)('Implicit Venue booking transactions (emulator)', () =>
       first.slot.id,
     );
     await expect(repository.createForOpenSlot(second.request, second.slot)).rejects.toThrow(
-      'no longer open',
+      'This time slot is no longer open. Please choose another one.',
     );
     expect(
       (await db.collection('v2_venue_slots').doc(first.slot.id).get()).data()?.slotRequestId,
@@ -117,7 +117,7 @@ describe.runIf(EMULATOR)('Implicit Venue booking transactions (emulator)', () =>
     const repository = new FirestoreSlotRequestRepository(db);
     const clash = booking(venueId, '2099-11-16T21:00:00Z', '2099-11-16T23:00:00Z');
     await expect(repository.createForOpenSlot(clash.request, clash.slot)).rejects.toThrow(
-      'The selected time overlaps a Venue event',
+      'The Venue already has an event at this time. Please choose another time.',
     );
     const after = booking(venueId, '2099-11-16T21:30:00Z', '2099-11-16T23:00:00Z');
     await expect(repository.createForOpenSlot(after.request, after.slot)).resolves.toBeUndefined();

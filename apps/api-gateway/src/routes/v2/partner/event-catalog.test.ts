@@ -111,8 +111,9 @@ describe('unique ticket tier names within an event', () => {
       expect(response.statusCode, name).toBe(409);
       expect(response.json()).toMatchObject({
         code: 'conflict',
-        message: "A ticket tier named 'General Entry' already exists for this event.",
-        fieldErrors: { name: ['Ticket tier name must be unique.'] },
+        message:
+          "This event already has a ticket type named 'General Entry'. Please use a different name.",
+        fieldErrors: { name: ['Each ticket type needs a different name.'] },
       });
     }
     expect(await tierNames(event.eventId)).toEqual(['General Entry']);
@@ -1327,7 +1328,7 @@ describe('promoter assignments', () => {
     expect(quote.statusCode).toBe(400);
     expect(quote.json()).toMatchObject({
       code: 'validation',
-      message: expect.stringContaining('assigned promoter commission exceeds'),
+      message: expect.stringContaining('price setup problem'),
     });
     await server.close();
   });

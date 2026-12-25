@@ -35,7 +35,9 @@ export default async function partnerProfileRoutes(fastify: FastifyInstance) {
         .catch((error: unknown) => mapDomainError(reply, request, organizationId, error));
       if (!viewer) return reply;
       if (partnerId === organizationId)
-        return reply.status(404).send({ code: 'not_found', message: 'Partner profile not found.' });
+        return reply
+          .status(404)
+          .send({ code: 'not_found', message: "We couldn't find this partner's profile." });
 
       const repos = services.repos();
       let resolvedPartnerId = partnerId;
@@ -64,7 +66,9 @@ export default async function partnerProfileRoutes(fastify: FastifyInstance) {
         if (connection) resolvedPartnerId = connection.promoterId;
       }
       if (resolvedPartnerId === organizationId)
-        return reply.status(404).send({ code: 'not_found', message: 'Partner profile not found.' });
+        return reply
+          .status(404)
+          .send({ code: 'not_found', message: "We couldn't find this partner's profile." });
       let profile: {
         id: string;
         name: string;
@@ -154,7 +158,9 @@ export default async function partnerProfileRoutes(fastify: FastifyInstance) {
       }
 
       if (!profile)
-        return reply.status(404).send({ code: 'not_found', message: 'Partner profile not found.' });
+        return reply
+          .status(404)
+          .send({ code: 'not_found', message: "We couldn't find this partner's profile." });
       const upcoming = profile.events
         .filter(
           (event) =>

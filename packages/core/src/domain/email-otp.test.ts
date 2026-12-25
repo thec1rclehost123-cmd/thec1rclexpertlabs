@@ -83,14 +83,14 @@ describe('verifyEmailOtpCode', () => {
   it('rejects the wrong code', () => {
     const otp = createEmailOtp('foo@example.com', '123456', SECRET, sentAt);
     expect(() => verifyEmailOtpCode(otp, '000000', SECRET, sentAt)).toThrow(
-      /Invalid authorization code/,
+      "This code isn't right. Please check it and try again.",
     );
   });
 
   it('rejects the right code hashed under the wrong secret (e.g. a rotated secret)', () => {
     const otp = createEmailOtp('foo@example.com', '123456', SECRET, sentAt);
     expect(() => verifyEmailOtpCode(otp, '123456', 'wrong-secret', sentAt)).toThrow(
-      /Invalid authorization code/,
+      "This code isn't right. Please check it and try again.",
     );
   });
 
@@ -106,7 +106,9 @@ describe('verifyEmailOtpCode', () => {
       otp = recordFailedEmailOtpAttempt(otp);
     }
     expect(isEmailOtpLocked(otp)).toBe(true);
-    expect(() => verifyEmailOtpCode(otp, '123456', SECRET, sentAt)).toThrow(/Too many attempts/);
+    expect(() => verifyEmailOtpCode(otp, '123456', SECRET, sentAt)).toThrow(
+      "You've tried too many times. Please request a new code.",
+    );
   });
 });
 

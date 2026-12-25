@@ -2,6 +2,7 @@ import {
   InvalidOperationError,
   SlotRequestNotFoundError,
   VersionConflictError,
+  InternalCheckError,
 } from '../../domain/errors.js';
 import { eventEffectiveEndAt } from '../../domain/models/event-policy.js';
 import { setVenueSlotRequestState } from '../../domain/models/venue.js';
@@ -54,7 +55,7 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
 
   async createForOpenSlot(request: SlotRequest, implicitSlot?: VenueSlot): Promise<void> {
     const slotId = request.slotId;
-    if (!slotId) throw new InvalidOperationError('A Venue slot is required for this request');
+    if (!slotId) throw new InvalidOperationError('Please choose a Venue time slot.');
     const slotRef = this.db.collection('v2_venue_slots').doc(slotId);
     const requestRef = this.collection.doc(request.id);
     await this.db.runTransaction(async (tx) => {
@@ -63,13 +64,16 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
       if (!slotData || slotData.venueId !== request.venueId) {
         throw new SlotRequestNotFoundError(request.id);
       }
-      if (requestSnap.exists) throw new InvalidOperationError('Slot request already exists');
+      if (requestSnap.exists)
+        throw new InvalidOperationError("You've already sent this slot request.");
       if (slotData.status !== 'open') {
-        throw new InvalidOperationError('This Venue slot is no longer open for requests');
+        throw new InvalidOperationError(
+          'This time slot is no longer open. Please choose another one.',
+        );
       }
       const visibleTo = slotData.visibleToHostIds as string[] | null | undefined;
       if (visibleTo && !visibleTo.includes(request.hostId)) {
-        throw new InvalidOperationError('This Venue slot is not available to this Host');
+        throw new InvalidOperationError("This Venue time slot isn't available to you.");
       }
       const slot = toVenueSlot(slotData);
       {
@@ -77,7 +81,10 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
           this.db.collection('v2_venue_slots').where('venueId', '==', request.venueId).limit(2001),
         );
         if (existing.size > 2000)
-          throw new InvalidOperationError('Venue calendar requires review before booking');
+          throw new InternalCheckError(
+            'Venue calendar requires review before booking',
+            "The Venue's calendar needs to be checked before this can be booked. Please contact the Venue.",
+          );
         const events = await tx.get(
           this.db.collection('v2_events').where('venueId', '==', request.venueId).limit(1001),
         );
@@ -94,7 +101,9 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
             );
           })
         )
-          throw new InvalidOperationError('The selected time overlaps a Venue event');
+          throw new InvalidOperationError(
+            'The Venue already has an event at this time. Please choose another time.',
+          );
         if (
           existing.docs.some((doc) => {
             const existingSlot = toVenueSlot(doc.data());
@@ -107,7 +116,9 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
             );
           })
         )
-          throw new InvalidOperationError('The selected time is no longer available');
+          throw new InvalidOperationError(
+            'This time is no longer available. Please choose another one.',
+          );
       }
 
       const pending = setVenueSlotRequestState(
@@ -124,7 +135,7 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
 
   async transitionForSlot(previous: SlotRequest, updated: SlotRequest): Promise<void> {
     const slotId = previous.slotId;
-    if (!slotId) throw new InvalidOperationError('This request is not linked to a Venue slot');
+    if (!slotId) throw new InvalidOperationError('This request has no Venue time slot.');
     const requestRef = this.collection.doc(previous.id);
     const slotRef = this.db.collection('v2_venue_slots').doc(slotId);
     await this.db.runTransaction(async (tx) => {
@@ -140,7 +151,7 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
       }
       const slot = toVenueSlot(slotData);
       if (slot.slotRequestId !== previous.id || slot.requestingHostId !== previous.hostId) {
-        throw new InvalidOperationError('The Venue slot is no longer held by this request');
+        throw new InvalidOperationError('This time slot is no longer reserved for this request.');
       }
       const nextSlotStatus =
         updated.status === 'accepted'
@@ -173,11 +184,11 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
       const request = toSlotRequest(data);
       if (request.hostId !== hostId || request.status !== 'accepted' || !request.slotId) {
         throw new InvalidOperationError(
-          'An accepted Host slot request is required to create this event',
+          'The Venue must accept your slot request before you can create this event.',
         );
       }
       if (request.eventId && request.eventId !== eventId) {
-        throw new InvalidOperationError('This accepted slot already has an event');
+        throw new InvalidOperationError('This time slot already has an event.');
       }
       const slotRef = this.db.collection('v2_venue_slots').doc(request.slotId);
       const slotSnap = await tx.get(slotRef);
@@ -189,9 +200,7 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
         slotData.slotRequestId !== request.id ||
         slotData.requestingHostId !== hostId
       ) {
-        throw new InvalidOperationError(
-          'The accepted Venue slot is no longer reserved for this Host',
-        );
+        throw new InvalidOperationError('This time slot is no longer reserved for you.');
       }
       if (request.eventId === eventId) return request;
       const updated = {
@@ -236,7 +245,10 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
         ),
       ]);
       if (venueEvents.size > 1000 || venueSlots.size > 2000) {
-        throw new InvalidOperationError('Venue calendar requires review before event acceptance');
+        throw new InternalCheckError(
+          'Venue calendar requires review before event acceptance',
+          "The Venue's calendar needs to be checked before this event can be accepted.",
+        );
       }
       const start = Date.parse(event.startAt);
       const end = Date.parse(event.endAt ?? '');
@@ -248,7 +260,7 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
         end > Date.parse(currentSlot.endTime)
       )
         throw new InvalidOperationError(
-          'Event date and time must fit within the accepted Venue slot',
+          "The event's date and time must be inside the time slot the Venue accepted.",
         );
       if (
         venueEvents.docs.some((doc) => {
@@ -262,7 +274,7 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
           );
         })
       )
-        throw new InvalidOperationError('The accepted Venue slot conflicts with another event');
+        throw new InvalidOperationError('Another event is already using this Venue time slot.');
       if (
         venueSlots.docs.some((doc) => {
           const existing = toVenueSlot(doc.data());
@@ -275,7 +287,7 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
           );
         })
       )
-        throw new InvalidOperationError('The accepted event conflicts with a Venue calendar slot');
+        throw new InvalidOperationError('The Venue is already booked at this time.');
       const replay = current.status === 'accepted' && current.eventId === event.id;
       if (
         !replay &&
@@ -292,17 +304,17 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
         currentSlot.requestingHostId !== current.hostId ||
         (currentSlot.status !== 'pending' && !(replay && currentSlot.status === 'booked'))
       ) {
-        throw new InvalidOperationError('The Venue slot is no longer held by this request');
+        throw new InvalidOperationError('This time slot is no longer reserved for this request.');
       }
       if (eventSnap?.exists && !replay) {
-        throw new InvalidOperationError('The proposed event identifier is already in use');
+        throw new InternalCheckError('The proposed event identifier is already in use');
       }
       const storedEvent = eventSnap?.data();
       if (
         storedEvent &&
         (storedEvent.organizationId !== current.hostId || storedEvent.venueId !== current.venueId)
       ) {
-        throw new InvalidOperationError('The accepted event identifier belongs to another record');
+        throw new InternalCheckError('The accepted event identifier belongs to another record');
       }
       const expectedCatalogCount = tierRefs.length + promoRefs.length + assignmentRefs.length;
       const storedCatalog = catalogSnaps.slice(0, expectedCatalogCount);
@@ -310,12 +322,12 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
         replay &&
         storedCatalog.some((snap) => snap.exists && snap.data()?.eventId !== event.id)
       ) {
-        throw new InvalidOperationError(
+        throw new InternalCheckError(
           'An accepted event catalog identifier belongs to another event',
         );
       }
       if (!replay && storedCatalog.some((snap) => snap.exists)) {
-        throw new InvalidOperationError('A proposed event catalog identifier is already in use');
+        throw new InternalCheckError('A proposed event catalog identifier is already in use');
       }
       if (
         replay &&
@@ -339,7 +351,7 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
         const tierRef = tierRefs[index];
         const snap = storedCatalog[cursor++];
         if (!tier || !tierRef || !snap) {
-          throw new InvalidOperationError('The accepted event tier bundle is incomplete');
+          throw new InternalCheckError('The accepted event tier bundle is incomplete');
         }
         if (!snap?.exists) {
           const data = { ...tier } as Record<string, unknown>;
@@ -357,7 +369,7 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
         const promoRef = promoRefs[index];
         const snap = storedCatalog[cursor++];
         if (!promo || !promoRef || !snap) {
-          throw new InvalidOperationError('The accepted event promotion bundle is incomplete');
+          throw new InternalCheckError('The accepted event promotion bundle is incomplete');
         }
         if (!snap.exists) tx.create(promoRef, { ...promo });
       }
@@ -366,7 +378,7 @@ export class FirestoreSlotRequestRepository implements SlotRequestRepository {
         const assignmentRef = assignmentRefs[index];
         const snap = storedCatalog[cursor++];
         if (!assignment || !assignmentRef || !snap) {
-          throw new InvalidOperationError('The accepted event promoter bundle is incomplete');
+          throw new InternalCheckError('The accepted event promoter bundle is incomplete');
         }
         if (!snap.exists) tx.create(assignmentRef, { ...assignment });
       }

@@ -22,6 +22,9 @@ import { InvalidOperationError } from '../errors.js';
  * check and replacement, failed attempts, and successful consumption.
  */
 
+/** `EmailOtpService` counts a failed attempt only for this exact text (the lockout). */
+export const WRONG_EMAIL_CODE_MESSAGE = "This code isn't right. Please check it and try again.";
+
 export const EMAIL_OTP_EXPIRY_MINUTES = 10;
 export const EMAIL_OTP_COOLDOWN_SECONDS = 60;
 export const MAX_EMAIL_OTP_ATTEMPTS = 5;
@@ -79,7 +82,9 @@ export function assertCanResend(existing: EmailOtp | null, now: Date): void {
   const elapsedSeconds = (now.getTime() - Date.parse(existing.lastSentAt)) / 1000;
   if (elapsedSeconds < EMAIL_OTP_COOLDOWN_SECONDS) {
     const waitSeconds = Math.ceil(EMAIL_OTP_COOLDOWN_SECONDS - elapsedSeconds);
-    throw new InvalidOperationError(`Please wait ${waitSeconds}s before requesting another code.`);
+    throw new InvalidOperationError(
+      `Please wait ${waitSeconds} seconds before you ask for another code.`,
+    );
   }
 }
 
@@ -103,12 +108,12 @@ export function recordFailedEmailOtpAttempt(otp: EmailOtp): EmailOtp {
  */
 export function verifyEmailOtpCode(otp: EmailOtp, code: string, secret: string, now: Date): void {
   if (isEmailOtpExpired(otp, now)) {
-    throw new InvalidOperationError('Authorization code expired.');
+    throw new InvalidOperationError('This code has expired. Please request a new one.');
   }
   if (isEmailOtpLocked(otp)) {
-    throw new InvalidOperationError('Too many attempts. Request a new code.');
+    throw new InvalidOperationError("You've tried too many times. Please request a new code.");
   }
   if (!hashesMatch(hashEmailOtpCode(code, secret), otp.codeHash)) {
-    throw new InvalidOperationError('Invalid authorization code.');
+    throw new InvalidOperationError(WRONG_EMAIL_CODE_MESSAGE);
   }
 }

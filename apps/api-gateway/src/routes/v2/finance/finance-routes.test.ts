@@ -137,8 +137,7 @@ describe('GET /organizations/:organizationId/finance/balance', () => {
       },
       readModel: 'legacy_ledger_v1',
       payoutsEnabled: false,
-      settlementUnavailableReason:
-        'Settlement eligibility requires the controlled journal transition.',
+      settlementUnavailableReason: "Payout amounts aren't ready to show yet.",
     });
   });
 
@@ -1026,7 +1025,7 @@ describe('GET /organizations/:organizationId/finance/orders', () => {
 
     const response = await listOrders(server, org.id);
     expect(response.statusCode).toBe(403);
-    expect(response.json().message).toContain('Promoter workspaces');
+    expect(response.json().message).toContain("Promoters can't see the buyer's order details.");
     await server.close();
   });
 

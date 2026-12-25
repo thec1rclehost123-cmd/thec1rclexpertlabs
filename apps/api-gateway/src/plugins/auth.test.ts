@@ -165,7 +165,7 @@ describe('auth plugin — first-login rotation enforcement', () => {
     const app = await probeApp(['u1']);
     const res = await app.inject({ method: 'GET', url: '/probe' });
     expect(res.statusCode).toBe(403);
-    expect(res.json().message).toBe('Change your temporary password before continuing.');
+    expect(res.json().message).toBe('Please change your temporary password to continue.');
     expect(res.json().details).toMatchObject({ passwordChangeRequired: true });
     await app.close();
   });
