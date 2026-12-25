@@ -34,6 +34,7 @@ import type {
   VenueSlotRepository,
   EventRepository,
   EventDraftRepository,
+  DoorDraftRepository,
   EventCatalogRepository,
   AnalyticsReadModelRepository,
   CartReservationRepository,
@@ -152,6 +153,7 @@ export interface ServiceDeps {
     venueSlots: VenueSlotRepository;
     events: EventRepository;
     eventDrafts: EventDraftRepository;
+    doorDrafts: DoorDraftRepository;
     catalog: EventCatalogRepository;
     analytics: AnalyticsReadModelRepository;
     onboarding: OnboardingRepository;

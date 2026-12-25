@@ -162,6 +162,8 @@ export type {
   AttendanceReportTierBreakdown,
 } from './door/door-ops-service.js';
 export { createDoorOpsService, resolveDoorDate } from './door/door-ops-service.js';
+export type { DoorDraftService, DoorDraftView } from './door/door-draft-service.js';
+export { createDoorDraftService } from './door/door-draft-service.js';
 export type {
   DoorTicketSaleService,
   DoorTicketSaleServiceDeps,

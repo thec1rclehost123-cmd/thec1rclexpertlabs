@@ -39,6 +39,7 @@ import {
   createCoverWalletService,
   createDoorStatsService,
   createDoorOpsService,
+  createDoorDraftService,
   createDoorTicketSaleService,
   createFinanceService,
   createPayoutService,
@@ -66,6 +67,7 @@ import {
   type CoverWalletService,
   type DoorStatsService,
   type DoorOpsService,
+  type DoorDraftService,
   type DoorTicketSaleService,
   type FinanceService,
   type PayoutService,
@@ -225,6 +227,8 @@ export interface PartnerV2Services {
   doorStats: DoorStatsService;
   /** Phase 5: event picker, shift start, guest roster, manual check-in. */
   doorOps: DoorOpsService;
+  /** Autosaved ticket check for Door Mode, one per operator and device. */
+  doorDraft: DoorDraftService;
   /** Phase 5: paid walk-up ticket sale (real order + tickets + settlement). */
   doorTicketSale: DoorTicketSaleService;
   /** Phase 6: ledger + balances. */
@@ -707,6 +711,14 @@ function buildV2Services(logger?: Logger): PartnerV2Services {
     logger: deps.logger,
   });
 
+  const doorDraft = createDoorDraftService({
+    scanner,
+    doorDrafts: repositories.doorDrafts,
+    scannerSessions: repositories.scannerSessions,
+    eventCodes: repositories.eventCodes,
+    config: coreConfig,
+  });
+
   const providerPayments = new ProviderPaymentService(deps);
   const checkout = new CheckoutService(deps, providerPayments);
   const waitlist = new WaitlistService(deps, checkout, adminAuthority);
@@ -851,6 +863,7 @@ function buildV2Services(logger?: Logger): PartnerV2Services {
     coverWallet,
     doorStats,
     doorOps,
+    doorDraft,
     doorTicketSale,
     // Phase 6
     finance,

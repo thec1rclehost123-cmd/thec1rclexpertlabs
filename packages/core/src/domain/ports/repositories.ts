@@ -31,6 +31,7 @@ import type {
   CoverWalletTxnStatus,
 } from '../models/cover-wallet.js';
 import type { Dispute, DisputeStatus } from '../models/dispute.js';
+import type { DoorDraft, DoorDraftKey } from '../models/door-draft.js';
 import type {
   DoorSale,
   DoorSaleCreateInput,
@@ -403,6 +404,12 @@ export interface EventDraftRepository {
   getForUserOrganization(userId: EntityId, organizationId: EntityId): Promise<EventDraft | null>;
   save(draft: EventDraft): Promise<void>;
   deleteForUserOrganization(userId: EntityId, organizationId: EntityId): Promise<void>;
+}
+
+export interface DoorDraftRepository {
+  get(key: DoorDraftKey): Promise<DoorDraft | null>;
+  save(draft: DoorDraft): Promise<void>;
+  delete(key: DoorDraftKey): Promise<void>;
 }
 
 // ─── Event catalog (tiers / promos / tables / assignments) ───────────────────
