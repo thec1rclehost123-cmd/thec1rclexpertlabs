@@ -162,9 +162,7 @@ export default function LoginScreen(): React.JSX.Element {
       return;
     }
     if (choice.kind === 'none') {
-      setError(
-        'This account is not a member of any venue yet. Ask a venue owner to invite you, or type a venue ID below.',
-      );
+      setError('This account is not a member of any venue yet. Ask a venue owner to invite you.');
       return;
     }
     await completeSignIn(response, choice.organizationId, true);
@@ -172,7 +170,7 @@ export default function LoginScreen(): React.JSX.Element {
 
   const handleLogin = (): void => {
     if (email.length === 0 || password.length === 0) {
-      setError('Enter your staff ID and password.');
+      setError('Enter your email and password.');
       return;
     }
     setError(null);
@@ -287,12 +285,12 @@ export default function LoginScreen(): React.JSX.Element {
           </Text>
 
           <GalaTextInput
-            label="STAFF ID OR PHONE"
+            label="EMAIL"
             value={email}
             onChangeText={setEmail}
             autoCapitalize="none"
             keyboardType="email-address"
-            placeholder="e.g. 98200 11223"
+            placeholder="you@example.com"
             surface
           />
 
@@ -336,11 +334,11 @@ export default function LoginScreen(): React.JSX.Element {
 
           {needsVenueSetup ? (
             <GalaTextInput
-              label="VENUE ID · ONE-TIME SETUP"
+              label="ORGANIZATION ID · OPTIONAL"
               value={organizationIdDraft}
               onChangeText={setOrganizationIdDraft}
               autoCapitalize="none"
-              placeholder="Ask your manager"
+              placeholder="Leave empty if unsure"
               surface
             />
           ) : null}
