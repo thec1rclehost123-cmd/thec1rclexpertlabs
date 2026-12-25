@@ -2,9 +2,9 @@ import Link from 'next/link';
 
 import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
 
-import type { loadPromoterOverview } from '@/lib/events/load-promoter-overview';
-
 import styles from '../partner-v3.module.css';
+
+import type { loadPromoterOverview } from '@/lib/events/load-promoter-overview';
 
 const inr = (paise: number) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
@@ -31,7 +31,7 @@ export function PromoterOverviewConnected({ data }: { data: Overview }) {
         </div>
         <Link
           href="/partner/promoter/events"
-          className={`${styles['button']} ${styles['buttonPrimary']} group min-h-10 gap-2 px-4 text-[13px] no-underline active:translate-y-px`}
+          className={`${styles['button'] ?? ''} ${styles['buttonPrimary'] ?? ''} group min-h-10 gap-2 px-4 text-[13px] no-underline active:translate-y-px`}
         >
           View campaigns
           <svg

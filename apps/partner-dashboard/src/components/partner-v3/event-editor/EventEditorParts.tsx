@@ -318,7 +318,7 @@ export function EventBasicDetails({
   readonly onArtistRemove: (name: string) => void;
   readonly genrePickerOpen: boolean;
   readonly onToggleGenres: () => void;
-  readonly fieldErrors?: EventBasicsFieldErrors;
+  readonly fieldErrors?: EventBasicsFieldErrors | undefined;
 }) {
   const [artistInput, setArtistInput] = useState('');
   const [customGenre, setCustomGenre] = useState('');

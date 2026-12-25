@@ -70,7 +70,13 @@ describe('PartnerProfilePanel', () => {
 
   it('shows "Profile not available" when the profile API returns 404', async () => {
     vi.mocked(getPartnerPublicProfile).mockRejectedValueOnce(
-      new ApiClientError({ code: 'not_found', message: 'Not found', status: 404 }),
+      new ApiClientError({
+        code: 'not_found',
+        message: 'Not found',
+        status: 404,
+        requestId: undefined,
+        fieldErrors: undefined,
+      }),
     );
     render(
       <PartnerProfilePanel

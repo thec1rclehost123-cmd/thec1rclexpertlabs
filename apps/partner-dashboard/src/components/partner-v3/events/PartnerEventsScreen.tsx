@@ -157,7 +157,7 @@ export function PartnerEventsScreen({
               href={config.slotRequestsHref}
               aria-label={
                 data.pendingRequestCount
-                  ? `Slot Requests, ${data.pendingRequestCount} pending`
+                  ? `Slot Requests, ${String(data.pendingRequestCount)} pending`
                   : 'Slot Requests'
               }
             >

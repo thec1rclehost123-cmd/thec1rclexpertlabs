@@ -198,7 +198,7 @@ const BUSINESS_TYPE_VALUES: readonly string[] = BUSINESS_TYPES.map((type) => typ
 export function OnboardingPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-
+  /* eslint-disable @typescript-eslint/no-unsafe-assignment */
   const {
     user: rawAuthUser,
     signIn: authSignIn,
@@ -207,7 +207,7 @@ export function OnboardingPage() {
     loading: authLoading,
     isApproved,
   } = useDashboardAuth();
-
+  /* eslint-enable @typescript-eslint/no-unsafe-assignment */
   // `DashboardAuthProvider` types `user` as `any`; it is the @c1rcle/auth session user.
   const authUser = rawAuthUser as SessionUser | null;
 

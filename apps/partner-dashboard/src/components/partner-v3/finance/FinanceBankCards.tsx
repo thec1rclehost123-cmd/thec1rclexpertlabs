@@ -87,6 +87,16 @@ export function validateBankField(field: BankFormField, form: BankForm): string 
   }
 }
 
+/** Returns `errors` with `field` set to `message`, or without `field` when `message` is null. */
+function withFieldError(
+  errors: BankFormErrors,
+  field: BankFormField,
+  message: string | null,
+): BankFormErrors {
+  if (message) return { ...errors, [field]: message };
+  return Object.fromEntries(Object.entries(errors).filter(([key]) => key !== field));
+}
+
 export function validateBankForm(form: BankForm): BankFormErrors {
   const errors: BankFormErrors = {};
   for (const field of BANK_FORM_FIELDS) {
@@ -120,16 +130,14 @@ export function FinanceBankCards({ data }: { readonly data: PartnerFinanceData }
     setForm(next);
     // Re-validate live once the user has left the field (or after a submit attempt).
     setFieldErrors((current) => {
-      const updated = { ...current };
+      let updated = current;
       const fieldsToCheck: BankFormField[] = [field];
       if (field === 'accountNumber' && touched.confirmAccountNumber) {
         fieldsToCheck.push('confirmAccountNumber');
       }
       for (const key of fieldsToCheck) {
         if (!touched[key] && !current[key]) continue;
-        const message = validateBankField(key, next);
-        if (message) updated[key] = message;
-        else delete updated[key];
+        updated = withFieldError(updated, key, validateBankField(key, next));
       }
       return updated;
     });
@@ -138,12 +146,7 @@ export function FinanceBankCards({ data }: { readonly data: PartnerFinanceData }
   function blurField(field: BankFormField) {
     setTouched((current) => ({ ...current, [field]: true }));
     const message = validateBankField(field, form);
-    setFieldErrors((current) => {
-      const updated = { ...current };
-      if (message) updated[field] = message;
-      else delete updated[field];
-      return updated;
-    });
+    setFieldErrors((current) => withFieldError(current, field, message));
   }
 
   function fieldProps(field: BankFormField) {
