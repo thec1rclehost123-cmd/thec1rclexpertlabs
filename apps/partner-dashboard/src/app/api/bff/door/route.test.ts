@@ -130,6 +130,26 @@ describe('/api/bff/door', () => {
     expect(mockForward.mock.calls[0]?.[1].body).not.toHaveProperty('eventId');
   });
 
+  it('revokes a scanner code through the gateway door-code route', async () => {
+    mockForward.mockResolvedValue(new Response('{}', { status: 404 }));
+
+    await POST(
+      request({
+        operation: 'codeRevoke',
+        organizationId: 'org_1',
+        codeId: 'code_1',
+        reason: 'Lost device',
+      }),
+    );
+
+    expect(mockForward.mock.calls[0]?.[0]).toBe('/api/v2/door-codes/code_1/revoke');
+    expect(mockForward.mock.calls[0]?.[1]).toMatchObject({
+      method: 'POST',
+      headers: { 'x-organization-id': 'org_1' },
+      body: { reason: 'Lost device' },
+    });
+  });
+
   it('keeps organization and scanner credentials in authorized headers when opening a shift', async () => {
     mockForward.mockResolvedValue(
       new Response(

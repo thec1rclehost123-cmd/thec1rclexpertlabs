@@ -39,7 +39,7 @@ describe('PromoterAnalyticsConnected', () => {
     expect(screen.getByText('₹1,135')).toBeInTheDocument();
     expect(screen.getByText(/first 1,000 links and attributed orders/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/Free RSVPs from your links: 2 in total,\s+1 still active/),
+      screen.getByText('Free bookings from your links: 2 total, 1 still active'),
     ).toBeInTheDocument();
     expect(screen.getByRole('img', { name: '4 conversions from 27 clicks' })).toBeInTheDocument();
     expect(screen.queryByText('No referral links yet')).not.toBeInTheDocument();
@@ -75,5 +75,6 @@ describe('PromoterAnalyticsConnected', () => {
     expect(screen.getAllByText('0', { selector: 'strong' })).toHaveLength(5);
     expect(screen.getByRole('img', { name: '0 conversions from 0 clicks' })).toBeInTheDocument();
     expect(screen.queryByText(/first 1,000 links and attributed orders/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/free bookings from your links/i)).not.toBeInTheDocument();
   });
 });

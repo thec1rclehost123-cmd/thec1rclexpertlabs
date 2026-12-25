@@ -142,10 +142,11 @@ export function PromoterAnalyticsConnected({
               : `${inr(summary.reversedCommissionPaise)} reversed in the finance journal`}
           </span>
         </section>
-        <p className={styles['limitNotice']}>
-          Free RSVPs from your links: {number.format(summary.historicalRsvpConversions)} in total,{' '}
-          {number.format(summary.activeRsvpCount)} still active.
-        </p>
+        {summary.historicalRsvpConversions > 0 ? (
+          <p className={styles['limitNotice']}>
+            {`Free bookings from your links: ${number.format(summary.historicalRsvpConversions)} total, ${number.format(summary.activeRsvpCount)} still active`}
+          </p>
+        ) : null}
         {!summary.complete || !summary.refundValueComplete ? (
           <p className={styles['limitNotice']} role="status">
             {!summary.refundValueComplete

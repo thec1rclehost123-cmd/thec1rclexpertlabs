@@ -281,6 +281,14 @@
 .promoterHeaderActions a:hover {
   border-color: var(--partner-v3-accent);
 }
+.rangePill {
+  color: var(--partner-v3-ink-muted);
+}
+/* `.header > div > span` styles the subtitle and would also catch this label. */
+.header .rangePill {
+  display: inline-flex;
+  margin-top: 0;
+}
 .promoterChart,
 .promoterValue {
   padding: 18px 20px;
