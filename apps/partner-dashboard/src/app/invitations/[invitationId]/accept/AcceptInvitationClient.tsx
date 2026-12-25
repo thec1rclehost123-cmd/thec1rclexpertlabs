@@ -5,8 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { isApiClientError } from '@c1rcle/api-client';
-import { refresh as refreshAuthSession, useSessionStore } from '@c1rcle/auth';
+import { logout, refresh as refreshAuthSession, useSessionStore } from '@c1rcle/auth';
 
+import { Button } from '@/components/partner-v3/Button';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { EmptyState, ErrorState } from '@/components/partner-v3/States';
 import { describeApiError } from '@/lib/api/describe-error';
@@ -198,7 +199,17 @@ export function AcceptInvitationClient({
         <EmptyState
           title="Use the invited email"
           description={`This invite was sent to a different email${emailHint ? ` (${emailHint})` : ''}. Sign in with that email to accept it.`}
-          action={<Link href="/partner/select-organization">Open dashboard</Link>}
+          action={
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => {
+                void logout().then(retryAccept);
+              }}
+            >
+              Sign in with another email
+            </Button>
+          }
         />
       </PageContainer>
     );
@@ -250,6 +261,9 @@ export function AcceptInvitationClient({
   );
 }
 
+/** The gateway quietly ignores a second request inside a minute. */
+const RESEND_SECONDS = 60;
+
 /**
  * Invitees must verify their account email before the backend lets them
  * join. Sends a 6-digit code, confirms it, refreshes the session so the
@@ -266,6 +280,17 @@ function VerifyEmailStep({
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [wait, setWait] = useState(0);
+
+  useEffect(() => {
+    if (wait === 0) return;
+    const timer = setTimeout(() => {
+      setWait(wait - 1);
+    }, 1000);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [wait]);
 
   const send = async () => {
     setError('');
@@ -273,6 +298,7 @@ function VerifyEmailStep({
     try {
       await sendOtp(email);
       setSent(true);
+      setWait(RESEND_SECONDS);
     } catch (err) {
       setError(describeApiError(err, 'Could not send the code. Please try again.'));
     } finally {
@@ -337,9 +363,9 @@ function VerifyEmailStep({
               onClick={() => {
                 void send();
               }}
-              disabled={busy}
+              disabled={busy || wait > 0}
             >
-              Resend code
+              {wait > 0 ? `Resend in ${String(wait)}s` : 'Resend code'}
             </button>
           ) : null}
           {error ? <p role="alert">{error}</p> : null}

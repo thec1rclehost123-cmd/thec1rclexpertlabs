@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from 'react';
 import { isApiClientError } from '@c1rcle/api-client';
 import { resetPassword } from '@c1rcle/auth';
 
+import { authErrorMessage, invalidField } from '@/lib/auth/auth-error-message';
+
 export function ResetPasswordPageClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -49,7 +51,9 @@ export function ResetPasswordPageClient() {
       tokenRef.current = null;
       setDone(true);
     } catch (caught) {
-      if (isApiClientError(caught) && caught.status === 429) {
+      if (invalidField(caught) !== null) {
+        setError(authErrorMessage(caught, 'Choose a different password.'));
+      } else if (isApiClientError(caught) && caught.status === 429) {
         setError('Too many attempts. Please wait a minute and try again.');
       } else if (!isApiClientError(caught) || caught.status === undefined || caught.status >= 500) {
         setError('We could not reset your password right now. Please try again shortly.');

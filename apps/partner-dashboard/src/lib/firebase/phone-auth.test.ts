@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { sendPhoneOtp } from './phone-auth';
+import { confirmPhoneOtp, sendPhoneOtp } from './phone-auth';
 
 const firebase = vi.hoisted(() => {
   const renderedElements = new Set<HTMLElement>();
@@ -85,10 +85,18 @@ describe('sendPhoneOtp', () => {
     expect(firebase.verifiers).toHaveLength(2);
   });
 
+  it('can start over with a different number once a code was confirmed', async () => {
+    firebase.signInWithPhoneNumber.mockResolvedValue({
+      confirm: () => Promise.resolve({ user: { getIdToken: () => Promise.resolve('token') } }),
+    });
+
+    const confirmation = await sendPhoneOtp('+919876543210', CONTAINER_ID);
+    await expect(confirmPhoneOtp(confirmation, '123456')).resolves.toBe('token');
+    await expect(sendPhoneOtp('+919876543211', CONTAINER_ID)).resolves.toBeDefined();
+  });
+
   it('fails with a readable message when the anchor element is missing', async () => {
     document.body.innerHTML = '';
-    await expect(sendPhoneOtp('+919876543210', CONTAINER_ID)).rejects.toThrow(
-      /refresh the page/,
-    );
+    await expect(sendPhoneOtp('+919876543210', CONTAINER_ID)).rejects.toThrow(/refresh the page/);
   });
 });

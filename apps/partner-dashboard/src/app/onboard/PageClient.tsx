@@ -49,6 +49,7 @@ import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { PromoterAgreementPanel } from '@/components/promoter/PromoterAgreementPanel';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
 import { describeApiError } from '@/lib/api/describe-error';
+import { authErrorMessage, phoneCheckMessage } from '@/lib/auth/auth-error-message';
 import { confirmPhoneOtp, getTestingBypassEnabled, sendPhoneOtp } from '@/lib/firebase/phone-auth';
 import { describePhoneAuthError } from '@/lib/firebase/phone-auth-rules';
 import { resolveKnownCity, searchCities, type CityEntry } from '@/lib/onboarding/cities';
@@ -107,6 +108,14 @@ type OnboardingPlan = 'basic' | 'silver' | 'diamond';
 
 const PHONE_RECAPTCHA_CONTAINER_ID = 'phone-verify-recaptcha';
 
+/**
+ * The gateway sends at most one email code a minute and answers an earlier
+ * request as if it had sent another, so offering "Resend" sooner promises a
+ * code that never arrives.
+ */
+const EMAIL_RESEND_SECONDS = 60;
+const PHONE_RESEND_SECONDS = 15;
+
 /** v1's rule, ported: a bare 10-digit number is assumed Indian (+91-prefixed). */
 function toE164(phone: string): string {
   const digitsOnly = phone.replace(/[^\d+]/g, '');
@@ -124,11 +133,7 @@ function errorMessage(err: unknown, fallback: string): string {
 
 /** The onboarding API intentionally gates reads until phone verification is complete. */
 function isPhoneVerificationRequired(err: unknown): boolean {
-  return (
-    isApiClientError(err) &&
-    err.status === 403 &&
-    err.message === 'Verify your phone before using Partner onboarding.'
-  );
+  return isApiClientError(err) && err.status === 403 && /verify your phone/i.test(err.message);
 }
 
 // ── Step type ─────────────────────────────────────────────────────────────────
@@ -577,8 +582,11 @@ export function OnboardingPage() {
   function startCooldown(
     setter: React.Dispatch<React.SetStateAction<number>>,
     ref: React.RefObject<ReturnType<typeof setInterval> | null>,
+    seconds: number,
   ) {
-    setter(15);
+    // Two timers on one counter would run it down at double speed.
+    clearInterval(ref.current ?? undefined);
+    setter(seconds);
     ref.current = setInterval(() => {
       setter((prev) => {
         if (prev <= 1) {
@@ -624,7 +632,7 @@ export function OnboardingPage() {
       try {
         await sendOtp(otpEmail);
         setOtpEmailSent(true);
-        startCooldown(setEmailCooldown, emailCooldownRef);
+        startCooldown(setEmailCooldown, emailCooldownRef, EMAIL_RESEND_SECONDS);
       } catch {
         setError(
           'Your account was created, but we could not send the email code. Try Send Code again.',
@@ -635,7 +643,7 @@ export function OnboardingPage() {
         setEmailExists(true);
         setError(err.message || 'This email is already registered.');
       } else {
-        setError(errorMessage(err, 'An error occurred. Please try again.'));
+        setError(authErrorMessage(err, 'An error occurred. Please try again.'));
       }
     } finally {
       setLoading(false);
@@ -669,7 +677,7 @@ export function OnboardingPage() {
         // The onboarding route intentionally blocks an account whose phone
         // proof is incomplete. Email is already verified above, so recover at
         // the phone step instead of showing a generic route error.
-        if (isApiClientError(err) && err.status === 403 && /verify your phone/i.test(err.message)) {
+        if (isPhoneVerificationRequired(err)) {
           setOtpEmail(signedInUser.email);
           setFormData((prev) => ({ ...prev, email: signedInUser.email }));
           initialised.current = true;
@@ -734,11 +742,10 @@ export function OnboardingPage() {
       initialised.current = true;
       setStep('phone_verify');
     } catch (err) {
-      const message = err instanceof Error ? err.message : '';
       setError(
-        message === 'Authentication failed'
+        err instanceof Error && err.message === 'Authentication failed'
           ? 'Email or password is incorrect. If you joined without a password, use Forgot password to set one.'
-          : message || 'Verification failed. Please try again.',
+          : authErrorMessage(err, 'Verification failed. Please try again.'),
       );
     } finally {
       setLoading(false);
@@ -756,12 +763,27 @@ export function OnboardingPage() {
       await sendOtp(otpEmail);
       setOtpEmailSent(true);
       setFormData((prev) => ({ ...prev, email: otpEmail }));
-      startCooldown(setEmailCooldown, emailCooldownRef);
+      startCooldown(setEmailCooldown, emailCooldownRef, EMAIL_RESEND_SECONDS);
     } catch (err) {
-      setError(errorMessage(err, 'Could not send the code. Please try again.'));
+      setError(authErrorMessage(err, 'Could not send the code. Please try again.'));
     } finally {
       setLoading(false);
     }
+  };
+
+  // The code only ever goes to the signed-in account's own address, so another
+  // email means another account: leave this one and register that instead.
+  const handleChangeEmail = async () => {
+    setError('');
+    setLoading(true);
+    await signOut();
+    clearInterval(emailCooldownRef.current ?? undefined);
+    setEmailCooldown(0);
+    setOtpEmailSent(false);
+    setOtpEmailCode('');
+    setEmailExists(false);
+    setStep('signup');
+    setLoading(false);
   };
 
   const handleVerifyEmailOtp = async () => {
@@ -779,7 +801,7 @@ export function OnboardingPage() {
       }
       setStep('phone_verify');
     } catch (err) {
-      setError(errorMessage(err, 'Invalid or expired code.'));
+      setError(authErrorMessage(err, 'Invalid or expired code.'));
     } finally {
       setLoading(false);
     }
@@ -838,11 +860,11 @@ export function OnboardingPage() {
       setPhoneConfirmation(confirmation);
       setOtpPhoneSent(true);
       setFormData((prev) => ({ ...prev, phone: formatIndianPhoneNumber(dialablePhone) }));
-      startCooldown(setPhoneCooldown, phoneCooldownRef);
+      startCooldown(setPhoneCooldown, phoneCooldownRef, PHONE_RESEND_SECONDS);
     } catch (err) {
       setError(
         describePhoneAuthError(err) ??
-          errorMessage(err, 'Could not send the SMS code. Please try again.'),
+          authErrorMessage(err, 'Could not send the SMS code. Please try again.'),
       );
     } finally {
       setLoading(false);
@@ -870,11 +892,11 @@ export function OnboardingPage() {
       const idToken = await confirmPhoneOtp(phoneConfirmation, otpPhoneCode);
       const result = await verifyPhone({ phoneNumber: dialablePhone, idToken });
       if (!result.passed) {
-        throw new Error(result.reason ?? 'Phone verification failed.');
+        throw new Error(phoneCheckMessage(result.reason));
       }
       setStep(roleChosen ? 'entity_type' : 'role');
     } catch (err) {
-      setError(describePhoneAuthError(err) ?? errorMessage(err, 'Invalid or expired code.'));
+      setError(describePhoneAuthError(err) ?? authErrorMessage(err, 'Invalid or expired code.'));
     } finally {
       setLoading(false);
     }
@@ -1296,7 +1318,7 @@ export function OnboardingPage() {
                     setOtpEmail(e.target.value);
                   }}
                   placeholder="you@company.com"
-                  disabled={otpEmailSent}
+                  disabled
                 />
                 {!otpEmailSent ? (
                   <ActionButton type="submit" loading={loading}>
@@ -1319,19 +1341,18 @@ export function OnboardingPage() {
                       }}
                       loading={loading}
                     />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOtpEmailSent(false);
-                        setError('');
-                        setOtpEmailCode('');
-                      }}
-                      className="w-full flex items-center justify-center gap-1.5 text-[12px] font-semibold text-[var(--text-tertiary)] hover:text-[var(--accent-primary)] transition-colors"
-                    >
-                      Use a different email
-                    </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    void handleChangeEmail();
+                  }}
+                  className="w-full flex items-center justify-center gap-1.5 text-[12px] font-semibold text-[var(--text-tertiary)] hover:text-[var(--accent-primary)] transition-colors"
+                >
+                  Use a different email
+                </button>
               </form>
             </motion.div>
           )}

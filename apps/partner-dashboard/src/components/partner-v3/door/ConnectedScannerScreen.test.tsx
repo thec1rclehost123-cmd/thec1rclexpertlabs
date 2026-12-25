@@ -4,8 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientError } from '@c1rcle/api-client';
 import { clearSession, markHydrated, setSession } from '@c1rcle/auth';
 
-import { ApiClientError } from '@c1rcle/api-client';
-
 import { ConnectedScannerScreen } from './ConnectedScannerScreen';
 
 const mockBffPost = vi.fn<(...args: readonly unknown[]) => Promise<unknown>>();
@@ -74,7 +72,7 @@ describe('ConnectedScannerScreen', () => {
           fieldErrors: undefined,
         }),
       )
-      .mockResolvedValueOnce(startShift);
+      .mockResolvedValueOnce(startedShift);
     render(
       <ConnectedScannerScreen
         eventId="evt_1"
