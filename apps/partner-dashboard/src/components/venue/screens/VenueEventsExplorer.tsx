@@ -388,7 +388,7 @@ function EventList({ events }: { readonly events: readonly VenueEvent[] }) {
                     width={160}
                     height={86}
                     sizes="160px"
-                    priority={index < 2}
+                    preload={index < 2}
                   />
                   <div>
                     <Link href={`/venue/events/${event.id}`}>{event.name}</Link>
@@ -443,7 +443,7 @@ function EventGrid({ events }: { readonly events: readonly VenueEvent[] }) {
             width={480}
             height={270}
             sizes="(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 33vw"
-            priority={index < 2}
+            preload={index < 2}
           />
           <div className={styles['gridBody']}>
             <div>

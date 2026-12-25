@@ -552,7 +552,7 @@ function DiscoveryGrid({
                 width={480}
                 height={180}
                 sizes="(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 33vw"
-                priority={index < 3}
+                preload={index < 3}
                 className="object-cover w-full h-[180px]"
               />
             ) : (
@@ -620,7 +620,7 @@ function EventPosterFallback({
     }
   }
   if (src) {
-    return <Image src={src} alt="" width={160} height={86} sizes="160px" priority={index < 2} />;
+    return <Image src={src} alt="" width={160} height={86} sizes="160px" preload={index < 2} />;
   }
   return (
     <div className="w-[160px] h-[86px] bg-[var(--dashboard-surface-elevated)] rounded-[var(--dashboard-radius-control)] flex items-center justify-center text-[var(--dashboard-text-secondary)] text-[22px] font-bold flex-shrink-0">

@@ -229,7 +229,7 @@ function EventsTable({ rows }: { readonly rows: typeof hostEvents }) {
                     width={160}
                     height={86}
                     sizes="160px"
-                    priority={index < 2}
+                    preload={index < 2}
                   />
                   <div>
                     <Link href={`/host/events/${event.id}`}>{event.name}</Link>
@@ -349,7 +349,7 @@ function InvitationsTable({ rows }: { readonly rows: typeof hostEvents }) {
                     width={160}
                     height={86}
                     sizes="160px"
-                    priority={index < 2}
+                    preload={index < 2}
                   />
                   <div>
                     <Link href={`/host/events/invitations/invite-${event.id}`}>{event.name}</Link>

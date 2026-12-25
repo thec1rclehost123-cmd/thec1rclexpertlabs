@@ -8,7 +8,16 @@ import { eventDtoSchema, promoterAttributedOrderListResponseSchema } from '@c1rc
 import { createServerApiClient } from '@/lib/api/server-client';
 import { getActiveOrgIdFromCookieHeader } from '@/lib/org/active-org-cookie';
 
-export async function loadPromoterActivity() {
+import type { PromoterAttributedOrderDto } from '@c1rcle/contracts/client';
+
+export type PromoterActivityRow = PromoterAttributedOrderDto & { readonly eventName: string };
+
+export interface PromoterActivity {
+  readonly rows: readonly PromoterActivityRow[];
+  readonly hasMore: boolean;
+}
+
+export async function loadPromoterActivity(): Promise<PromoterActivity> {
   const cookieHeader = (await cookies()).toString();
   const organizationId = getActiveOrgIdFromCookieHeader(cookieHeader);
   if (!organizationId) throw new Error('Select a Promoter organization to view activity.');

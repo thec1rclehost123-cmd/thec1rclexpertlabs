@@ -127,7 +127,7 @@ export function HostEventIdentity({ compact = false }: { readonly compact?: bool
         width={compact ? 72 : 112}
         height={compact ? 72 : 112}
         alt="Neon Nights: Afrobeats poster"
-        priority={!compact}
+        preload={!compact}
       />
       <div>
         <HostStatus tone="success">Live</HostStatus>

@@ -1,7 +1,6 @@
 {
   "extends": "@c1rcle/tsconfig/nextjs.json",
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
     }

@@ -56,7 +56,7 @@ export function EventDetailLayout({
   return (
     <div className={styles['eventDetail']}>
       <div className={styles['eventBackdrop']} aria-hidden="true">
-        <Image src={event.posterSrc} alt="" fill sizes="100vw" priority />
+        <Image src={event.posterSrc} alt="" fill sizes="100vw" preload />
       </div>
       <div className={styles['eventHero']}>
         <header className={styles['eventHeader']}>
@@ -66,7 +66,7 @@ export function EventDetailLayout({
             width={158}
             height={148}
             sizes="158px"
-            priority
+            preload
           />
           <div className={styles['eventIdentity']}>
             {event.statusLabel || event.roleLabel ? (

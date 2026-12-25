@@ -81,7 +81,7 @@ export function DoorModeScreen({
           width={148}
           height={148}
           sizes="148px"
-          priority
+          preload
         />
         <div>
           <span className={styles['live']}>Live</span>

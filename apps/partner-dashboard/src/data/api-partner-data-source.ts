@@ -8,6 +8,7 @@ import { staffApi } from '@/lib/api/staff-api';
 
 import type { StaffAccess, StaffInvite, StaffMember } from './partner-data-source';
 import type { InvitationDto, OrganizationMemberDto } from '@/lib/api/staff-api';
+import type { OrganizationRoleDto } from '@c1rcle/contracts/client';
 
 function generateInitials(name: string): string {
   return name
@@ -22,7 +23,7 @@ const emptyStaff: readonly StaffMember[] = [];
 const emptyStaffInvites: readonly StaffInvite[] = [];
 const staffAccessDenied: StaffAccess = { canManage: false };
 
-function roleLabel(role: OrganizationMemberDto['role']): string {
+function roleLabel(role: OrganizationRoleDto): string {
   switch (role) {
     case 'owner':
       return 'Owner';
@@ -35,6 +36,7 @@ function roleLabel(role: OrganizationMemberDto['role']): string {
     case 'gate_staff':
       return 'Gate staff';
     case 'member':
+    default:
       return 'Staff';
   }
 }

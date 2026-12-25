@@ -14,7 +14,10 @@ vi.mock('next/image', () => ({
     alt: string;
     src: string;
     unoptimized?: boolean;
-  }) => <img src={src} alt={alt} onError={onError} data-unoptimized={unoptimized} />,
+  }) => (
+    // eslint-disable-next-line @next/next/no-img-element -- vitest mock replacing next/image with a plain <img> element; no image optimization is needed in tests
+    <img src={src} alt={alt} onError={onError} data-unoptimized={unoptimized} />
+  ),
 }));
 
 describe('OverviewEventPoster', () => {
