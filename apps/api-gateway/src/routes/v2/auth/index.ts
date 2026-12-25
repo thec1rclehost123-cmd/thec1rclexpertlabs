@@ -391,6 +391,7 @@ export default async function authRoutes(
         .catch(() => null);
       if (!session?.user) return sendUnauthorized(reply, request);
       const body = request.body as z.infer<typeof changePasswordSchema>;
+      const owedFirstRotation = await readRotationFlag(session.user.id);
       try {
         await auth.api.changePassword({
           body: {
@@ -415,10 +416,22 @@ export default async function authRoutes(
         );
         return reply;
       }
-      // The rotation is complete even if the flag clear fails to persist —
-      // fail open (the next flag read retries the clear path via re-change).
-      // In practice the clear succeeds and the next session read is clean.
-      await rotationStore.setRequired(session.user.id, false).catch(() => undefined);
+      // The rotation is complete even if this bookkeeping fails to persist —
+      // fail open (the next flag read retries it via re-change). In practice it
+      // succeeds and the next session read is clean.
+      try {
+        // A temporary password only ever leaves here in the invitation email, so
+        // replacing one proves the person reads that inbox. Without this a new
+        // teammate stays unverified and can never accept the invitation. It runs
+        // before the flag clears so that a failure here is retried, not lost.
+        if (owedFirstRotation && !session.user.emailVerified) {
+          const context = await auth.$context;
+          await context.internalAdapter.updateUser(session.user.id, { emailVerified: true });
+        }
+        await rotationStore.setRequired(session.user.id, false);
+      } catch (error) {
+        request.log.error({ err: error }, 'first_login_rotation_incomplete');
+      }
       // `revokeOtherSessions` deliberately killed every session including this
       // one (a leaked temporary password must not leave live sessions behind),
       // so the old cookie is dead — sign straight back in with the new

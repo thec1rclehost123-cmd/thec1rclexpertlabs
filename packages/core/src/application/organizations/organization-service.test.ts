@@ -443,9 +443,14 @@ describe('invitation recipient binding and atomic acceptance', () => {
     }
     return { deps, service, orgId, owner, account, invite };
   }
-  it.each(['wrong-email', 'unverified', 'missing', 'forged-user-id'])(
+  it.each([
+    ['wrong-email', 'intended verified recipient'],
+    ['unverified', 'verify your email'],
+    ['missing', 'intended verified recipient'],
+    ['forged-user-id', 'must be the authenticated user'],
+  ])(
     'refuses %s without consuming the invitation or adding membership',
-    async (scenario) => {
+    async (scenario, message) => {
       const f = await fixture();
       const actor = f.account(
         'recipient',
@@ -460,7 +465,7 @@ describe('invitation recipient binding and atomic acceptance', () => {
           invitationId: invitation.id,
           userId: scenario === 'forged-user-id' ? f.owner.userId : actor.userId,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(message);
       expect((await f.deps.repositories.invitations.getById(invitation.id))?.status).toBe(
         'pending',
       );

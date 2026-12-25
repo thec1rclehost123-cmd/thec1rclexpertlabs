@@ -539,11 +539,13 @@ export function acceptInvitationForRecipient(
   if (
     !account ||
     account.id !== userId ||
-    account.emailVerified !== true ||
     typeof account.email !== 'string' ||
     normalizeEmail(account.email) !== normalizeEmail(invitation.email)
   ) {
     throw new ForbiddenError('Invitation requires the intended verified recipient');
+  }
+  if (account.emailVerified !== true) {
+    throw new ForbiddenError('Please verify your email before accepting this invitation.');
   }
   return acceptInvitation(org, invitation, userId, now);
 }

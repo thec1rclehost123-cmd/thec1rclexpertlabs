@@ -47,8 +47,12 @@ function fakeAuth(overrides: {
     body: { email: string; redirectTo?: string };
   }) => Promise<{ status: true; message: string }>;
   resetPassword?: () => Promise<{ status: true }>;
+  updateUser?: (userId: string, data: object) => Promise<unknown>;
 }): BetterAuthInstance {
   return {
+    $context: Promise.resolve({
+      internalAdapter: { updateUser: overrides.updateUser ?? (() => Promise.resolve(null)) },
+    }),
     api: {
       signInEmail: overrides.signInEmail ?? (() => Promise.resolve(jsonResponse(401, {}))),
       signUpEmail: overrides.signUpEmail ?? (() => Promise.resolve(jsonResponse(400, {}))),
@@ -428,12 +432,57 @@ describe('auth routes — first-login password rotation', () => {
     await app.close();
   });
 
+  async function changePasswordWith(options: {
+    owed: boolean;
+    updateUser: (userId: string, data: object) => Promise<unknown>;
+  }) {
+    const rotationStore = new MemoryStaffRotationStore();
+    if (options.owed) await rotationStore.setRequired('user_staff', true);
+    const app = await buildRotationApp(
+      rotationStore,
+      fakeAuth({
+        getSession: () => Promise.resolve(sessionFor('user_staff')),
+        signInEmail: () => Promise.resolve(jsonResponse(200, { ok: true })),
+        updateUser: options.updateUser,
+      }),
+    );
+    await app.inject({
+      method: 'POST',
+      url: '/api/v2/auth/change-password',
+      payload: { currentPassword: 'TempPass12345678', newPassword: 'brand-new-password-1' },
+    });
+    await app.close();
+    return rotationStore;
+  }
+
+  it('verifies the email when an invited teammate replaces the temporary password', async () => {
+    const updateUser = vi.fn(async () => null);
+    await changePasswordWith({ owed: true, updateUser });
+    expect(updateUser).toHaveBeenCalledExactlyOnceWith('user_staff', { emailVerified: true });
+  });
+
+  it('never verifies the email on an ordinary password change', async () => {
+    const updateUser = vi.fn(async () => null);
+    await changePasswordWith({ owed: false, updateUser });
+    expect(updateUser).not.toHaveBeenCalled();
+  });
+
+  it('keeps the rotation owed when the email could not be verified, so it is retried', async () => {
+    const rotationStore = await changePasswordWith({
+      owed: true,
+      updateUser: () => Promise.reject(new Error('store unavailable')),
+    });
+    expect(await rotationStore.isRequired('user_staff')).toBe(true);
+  });
+
   it('rejects a wrong current password without clearing the flag', async () => {
+    const updateUser = vi.fn(async () => null);
     const rotationStore = new MemoryStaffRotationStore();
     await rotationStore.setRequired('user_staff', true);
     const app = await buildRotationApp(
       rotationStore,
       fakeAuth({
+        updateUser,
         getSession: () => Promise.resolve(sessionFor('user_staff')),
         changePassword: () =>
           Promise.reject(Object.assign(new Error('Invalid password'), { status: 400 })),
@@ -448,6 +497,7 @@ describe('auth routes — first-login password rotation', () => {
 
     expect(res.statusCode).toBe(400);
     expect(await rotationStore.isRequired('user_staff')).toBe(true);
+    expect(updateUser).not.toHaveBeenCalled();
     await app.close();
   });
 
