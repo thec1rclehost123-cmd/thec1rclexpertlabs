@@ -50,6 +50,7 @@ import { PromoterAgreementPanel } from '@/components/promoter/PromoterAgreementP
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
 import { describeApiError } from '@/lib/api/describe-error';
 import { confirmPhoneOtp, getTestingBypassEnabled, sendPhoneOtp } from '@/lib/firebase/phone-auth';
+import { describePhoneAuthError } from '@/lib/firebase/phone-auth-rules';
 import { resolveKnownCity, searchCities, type CityEntry } from '@/lib/onboarding/cities';
 import {
   getMine,
@@ -839,7 +840,10 @@ export function OnboardingPage() {
       setFormData((prev) => ({ ...prev, phone: formatIndianPhoneNumber(dialablePhone) }));
       startCooldown(setPhoneCooldown, phoneCooldownRef);
     } catch (err) {
-      setError(errorMessage(err, 'Could not send the SMS code. Please try again.'));
+      setError(
+        describePhoneAuthError(err) ??
+          errorMessage(err, 'Could not send the SMS code. Please try again.'),
+      );
     } finally {
       setLoading(false);
     }
@@ -870,7 +874,7 @@ export function OnboardingPage() {
       }
       setStep(roleChosen ? 'entity_type' : 'role');
     } catch (err) {
-      setError(errorMessage(err, 'Invalid or expired code.'));
+      setError(describePhoneAuthError(err) ?? errorMessage(err, 'Invalid or expired code.'));
     } finally {
       setLoading(false);
     }
@@ -1355,10 +1359,11 @@ export function OnboardingPage() {
                 <div className="mb-6 p-4 rounded-2xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] flex items-start gap-3">
                   <Sparkles className="h-5 w-5 text-[var(--accent-primary)] flex-shrink-0" />
                   <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                    Testing mode: SMS and reCAPTCHA are skipped. Enter the test number configured in
-                    the Firebase Console (Authentication → Phone → Test phone numbers)
+                    Testing mode: the test number configured in the Firebase Console
+                    (Authentication → Phone → Test phone numbers) skips SMS and reCAPTCHA
                     {testPhone ? ' — pre-filled below.' : ', e.g. +1 555 555 0100.'} Use the exact
-                    code configured for that number in the console (not an arbitrary one).
+                    code configured for that number in the console. Any other number gets a real
+                    SMS.
                   </p>
                 </div>
               )}
