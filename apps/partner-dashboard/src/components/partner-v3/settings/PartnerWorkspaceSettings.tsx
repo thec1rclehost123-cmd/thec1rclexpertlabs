@@ -145,7 +145,7 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
       setState('ready');
     } catch (cause) {
       setState('error');
-      setError(cause instanceof Error ? cause.message : 'Settings could not be loaded.');
+      setError(describeApiError(cause, 'Settings could not be loaded.'));
     }
   }, [organizationId, studio]);
 
@@ -212,7 +212,7 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
       setCoverFile(null);
       setSaved(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Your profile could not be saved.');
+      setError(describeApiError(cause, 'Your profile could not be saved.'));
     } finally {
       setSaving(false);
     }
@@ -225,7 +225,7 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
     try {
       setData(await updatePartnerSettings(organizationId, update));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'That setting could not be saved.');
+      setError(describeApiError(cause, 'That setting could not be saved.'));
     } finally {
       setPreferencesSaving(false);
     }
@@ -724,7 +724,7 @@ function PrivacyPanel({
       await onSaved();
       return true;
     } catch (cause) {
-      onError(cause instanceof Error ? cause.message : 'Privacy settings could not be saved.');
+      onError(describeApiError(cause, 'Privacy settings could not be saved.'));
       return false;
     } finally {
       setSavingVenue(false);
@@ -823,7 +823,7 @@ function VenueMenuPanel({
     try {
       onSaved(await updateVenueMenu(venue.id, organizationId, venue.version, { sections }));
     } catch (cause) {
-      onError(cause instanceof Error ? cause.message : 'Menu could not be saved.');
+      onError(describeApiError(cause, 'Menu could not be saved.'));
     } finally {
       setSaving(false);
     }
@@ -1049,7 +1049,7 @@ function AgreementPanel({
       await onSaved();
       setSaved(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Handle could not be saved.');
+      setError(describeApiError(cause, 'Handle could not be saved.'));
     } finally {
       setSaving(false);
     }

@@ -479,9 +479,7 @@
   inset: 0;
 }
 .cardPoster .eventPoster > img {
-  transform: scale(1.2);
-  filter: blur(9px);
-  opacity: 0.72;
+  object-fit: cover;
 }
 .cardPoster .eventPosterGradient {
   transform: scale(1.2);

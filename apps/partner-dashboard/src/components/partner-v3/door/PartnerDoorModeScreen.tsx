@@ -13,7 +13,6 @@ import { useDebouncedCallback, useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from './door.module.css';
 
-
 import type { DoorEventData, DoorGuestFilter, DoorModeData } from '@/data/partner-data-source';
 
 const guestFilters: readonly { readonly value: DoorGuestFilter; readonly label: string }[] = [

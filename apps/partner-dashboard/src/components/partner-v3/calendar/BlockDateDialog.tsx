@@ -6,6 +6,7 @@ import { CloseIcon } from '@c1rcle/icons';
 
 import { Button } from '@/components/partner-v3/Button';
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { describeApiError } from '@/lib/api/describe-error';
 
 import styles from './calendar.module.css';
 
@@ -105,9 +106,7 @@ export function BlockDateDialog({
       });
       onClose();
     } catch (err: unknown) {
-      setSubmitError(
-        err instanceof Error ? err.message : 'Something went wrong. Please try again.',
-      );
+      setSubmitError(describeApiError(err, 'Something went wrong. Please try again.'));
     } finally {
       setSubmitting(false);
     }

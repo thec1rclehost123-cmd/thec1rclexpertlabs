@@ -160,7 +160,7 @@ export function PartnerRequestCard({
           <div className={styles['requestNameRow']}>
             <h3>{request.name}</h3>
             <PartnerStatusBadge
-              status={request.direction === 'incoming' ? 'Waiting on them' : 'Invite sent'}
+              status={request.direction === 'incoming' ? 'Waiting on you' : 'Invite sent'}
               hostAccent={hostAccent}
             />
           </div>

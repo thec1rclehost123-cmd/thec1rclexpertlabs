@@ -1,10 +1,10 @@
-import { createApiClient } from '@c1rcle/api-client';
 import {
   otpAckResponseSchema,
   otpSendRequestSchema,
   otpVerifyRequestSchema,
 } from '@c1rcle/contracts/client';
 
+import { createPartnerApiClient } from '@/lib/api/gateway-failure';
 import { csrfHeaders } from '@/lib/onboarding/csrf';
 
 /**
@@ -20,7 +20,7 @@ import { csrfHeaders } from '@/lib/onboarding/csrf';
  * Auth SDK directly (`lib/firebase/phone-auth.ts`) and confirms the
  * resulting ID token via `onboarding-repository.ts`'s `verifyDocument`.
  */
-const bffClient = createApiClient({
+const bffClient = createPartnerApiClient({
   baseUrl: typeof window === 'undefined' ? '' : window.location.origin,
 });
 

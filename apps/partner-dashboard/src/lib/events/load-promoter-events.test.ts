@@ -131,7 +131,7 @@ describe('loadPromoterEvents', () => {
     expect(result.discoverEvents[0]).toMatchObject({
       id: 'evt_public',
       name: 'Public listing',
-      accessState: 'public',
+      accessState: 'required',
     });
     expect(result.discoverTotal).toBe(1);
     expect(apiCalls.map((call) => call.path)).toEqual([

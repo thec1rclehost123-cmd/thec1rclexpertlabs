@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { useSessionStore } from '@c1rcle/auth';
 
+import { describeApiError } from '@/lib/api/describe-error';
+
 import { loadHostAvailability } from './host-availability-repository';
 import { calendarMonthKeys, currentMonthKey } from './venue-calendar-repository';
 
@@ -69,7 +71,7 @@ export function useHostAvailability({
           setResult({
             requestKey,
             data: null,
-            error: cause instanceof Error ? cause.message : 'Availability could not be loaded.',
+            error: describeApiError(cause, 'Availability could not be loaded.'),
           });
         }
       });

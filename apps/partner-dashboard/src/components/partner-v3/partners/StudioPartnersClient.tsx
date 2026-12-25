@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { isApiClientError } from '@c1rcle/api-client';
+
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { ErrorState, LoadingState } from '@/components/partner-v3/States';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { describeApiError } from '@/lib/api/describe-error';
 import {
   resolvePartnershipRequest,
   resolvePromoterRequest,
@@ -45,8 +48,32 @@ type LoadState =
   | { readonly status: 'ready' };
 
 function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
+  return describeApiError(error, 'Something went wrong. Please try again.');
+}
+
+const CONNECT_FALLBACK = 'Could not connect. Please try again.';
+
+/**
+ * Connect failures are shown on the partner's card, so they must read as a
+ * sentence about that partner — never the gateway's raw "Organization <uuid>
+ * not found" (leaks internal ids) or idempotency-key details.
+ */
+function connectErrorMessage(error: unknown): string {
+  if (!isApiClientError(error)) {
+    // Our own pre-flight checks ("Select a venue or host…") are safe copy.
+    return error instanceof Error && error.message ? error.message : CONNECT_FALLBACK;
+  }
+  if (error.status === 404 || error.code === 'not_found') {
+    return 'This partner is not available right now.';
+  }
+  if (error.status === 409 || error.code === 'conflict') {
+    return "We couldn't confirm your request. Refresh and check Pending.";
+  }
+  if (error.status === 400) {
+    // e.g. "already exists" — the gateway's own sentence is the useful part.
+    return errorMessage(error);
+  }
+  return CONNECT_FALLBACK;
 }
 
 /**
@@ -258,9 +285,16 @@ export function StudioPartnersClient({
           reload();
         })
         .catch((error: unknown) => {
+          // A clear refusal (4xx) ends this intent: the next click is a new
+          // request and needs a new Idempotency-Key, or the gateway rejects
+          // the reused key. Network/server failures keep the key so a retry
+          // can never double-create the request.
+          if (isApiClientError(error) && !error.isRetryable) {
+            intentKeysRef.current.delete(`${studio}:connect:${partner.id}`);
+          }
           setConnectingPartnerId(null);
           setConnectErrorId(partner.id);
-          setConnectError(errorMessage(error));
+          setConnectError(connectErrorMessage(error));
         });
     },
     [reload, studio],

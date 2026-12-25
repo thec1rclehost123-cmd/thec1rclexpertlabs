@@ -1,6 +1,7 @@
-import { createApiClient } from '@c1rcle/api-client';
 import { clearSession, getAccessToken, refresh } from '@c1rcle/auth';
 import { getClientEnv } from '@c1rcle/config';
+
+import { createPartnerApiClient } from '@/lib/api/gateway-failure';
 
 /**
  * Composition root for the browser-side API client.
@@ -14,7 +15,7 @@ import { getClientEnv } from '@c1rcle/config';
  */
 let redirecting = false;
 
-export const apiClient = createApiClient({
+export const apiClient = createPartnerApiClient({
   getToken: getAccessToken,
   reauth: () => refresh(),
   onTiming: (timing) => {

@@ -113,3 +113,44 @@ describe('loadSlotRequestsData outgoing venue enrichment', () => {
     expect(result.requests[0]?.event.time).toBe('7:00 pm – 11:00 pm');
   });
 });
+
+describe('loadSlotRequestsData gateway failures', () => {
+  const load = () =>
+    loadSlotRequestsData('outgoing', organizationId, { cookie: null, headers: {} });
+
+  it.each([
+    ['an empty 404 from a closed tunnel', '', 404, 503],
+    ['an HTML 502 from a proxy', '<html>Bad Gateway</html>', 502, 502],
+    ['an HTML page served with a 200', '<html>Sign in</html>', 200, 503],
+  ])('reports %s as an unreachable server', async (_label, body, status, expected) => {
+    vi.mocked(forwardToGateway).mockImplementation(() =>
+      Promise.resolve(new Response(body, { status })),
+    );
+
+    await expect(load()).rejects.toMatchObject({
+      status: expected,
+      envelope: { code: 'server', status: expected },
+      message: 'Our server is not reachable right now. Please try again in a few minutes.',
+    });
+  });
+
+  it('keeps the auth status when the body is not JSON', async () => {
+    vi.mocked(forwardToGateway).mockImplementation(() =>
+      Promise.resolve(new Response('', { status: 401 })),
+    );
+
+    await expect(load()).rejects.toMatchObject({
+      status: 401,
+      envelope: { code: 'unauthorized' },
+    });
+  });
+
+  it('passes the gateway JSON envelope through unchanged', async () => {
+    const envelope = { code: 'not_found', message: 'Organization not found.', status: 404 };
+    vi.mocked(forwardToGateway).mockImplementation(() =>
+      Promise.resolve(Response.json(envelope, { status: 404 })),
+    );
+
+    await expect(load()).rejects.toMatchObject({ status: 404, envelope });
+  });
+});

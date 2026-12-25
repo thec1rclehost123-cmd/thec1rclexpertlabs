@@ -155,4 +155,29 @@ describe('Ticket entry mode', () => {
       maxPerOrder: 1,
     });
   });
+  it('rejects a repeated tier name and leaves the next tier unnamed', async () => {
+    const user = userEvent.setup();
+    render(<Editor />);
+    await user.click(screen.getByRole('radio', { name: 'Sell tickets' }));
+    await user.type(screen.getByLabelText('General Entry price'), '500');
+    await user.click(screen.getByRole('button', { name: 'Save ticket' }));
+
+    await user.click(screen.getByRole('button', { name: '+ Add ticket tier' }));
+    const name = screen.getByPlaceholderText('Type or select name');
+    expect(name).toHaveValue('');
+    await user.type(name, ' general  entry ');
+    await user.type(screen.getByLabelText(/price$/), '700');
+    await user.click(screen.getByRole('button', { name: 'Save ticket' }));
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('dialog', { name: 'Edit ticket' })).toHaveTextContent('already exists');
+
+    await user.clear(name);
+    await user.type(name, 'Late Entry');
+    await user.click(screen.getByRole('button', { name: 'Save ticket' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // Saving a tier again under its own name is not a duplicate.
+    await user.click(screen.getByRole('button', { name: 'Edit General Entry' }));
+    await user.click(screen.getByRole('button', { name: 'Save ticket' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 });

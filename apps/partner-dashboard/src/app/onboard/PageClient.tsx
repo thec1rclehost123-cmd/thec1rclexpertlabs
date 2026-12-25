@@ -48,6 +48,7 @@ import { onboardingProfileSchema } from '@c1rcle/contracts';
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { PromoterAgreementPanel } from '@/components/promoter/PromoterAgreementPanel';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { describeApiError } from '@/lib/api/describe-error';
 import { confirmPhoneOtp, getTestingBypassEnabled, sendPhoneOtp } from '@/lib/firebase/phone-auth';
 import { resolveKnownCity, searchCities, type CityEntry } from '@/lib/onboarding/cities';
 import {
@@ -115,7 +116,9 @@ function toE164(phone: string): string {
 
 /** A thrown value's message, or `fallback` when it has none. */
 function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
+  // Field errors are shown next to their inputs, so only the message is needed here.
+  if (isApiClientError(err)) return err.message || fallback;
+  return describeApiError(err, fallback);
 }
 
 /** The onboarding API intentionally gates reads until phone verification is complete. */
@@ -194,7 +197,7 @@ const BUSINESS_TYPE_VALUES: readonly string[] = BUSINESS_TYPES.map((type) => typ
 export function OnboardingPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  /* eslint-disable @typescript-eslint/no-unsafe-assignment */
+
   const {
     user: rawAuthUser,
     signIn: authSignIn,
@@ -203,7 +206,7 @@ export function OnboardingPage() {
     loading: authLoading,
     isApproved,
   } = useDashboardAuth();
-  /* eslint-enable @typescript-eslint/no-unsafe-assignment */
+
   // `DashboardAuthProvider` types `user` as `any`; it is the @c1rcle/auth session user.
   const authUser = rawAuthUser as SessionUser | null;
 
@@ -629,9 +632,9 @@ export function OnboardingPage() {
     } catch (err) {
       if (isApiClientError(err) && err.status === 409) {
         setEmailExists(true);
-        setError('This email is already registered.');
+        setError(err.message || 'This email is already registered.');
       } else {
-        setError(err instanceof Error ? err.message : 'An error occurred. Please try again.');
+        setError(errorMessage(err, 'An error occurred. Please try again.'));
       }
     } finally {
       setLoading(false);
@@ -730,7 +733,12 @@ export function OnboardingPage() {
       initialised.current = true;
       setStep('phone_verify');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verification failed. Please try again.');
+      const message = err instanceof Error ? err.message : '';
+      setError(
+        message === 'Authentication failed'
+          ? 'Email or password is incorrect. If you joined without a password, use Forgot password to set one.'
+          : message || 'Verification failed. Please try again.',
+      );
     } finally {
       setLoading(false);
     }
@@ -1214,6 +1222,21 @@ export function OnboardingPage() {
                     {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                   </button>
                 </div>
+                {emailExists && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        router.push(
+                          `/forgot-password${otpEmail ? `?email=${encodeURIComponent(otpEmail)}` : ''}`,
+                        );
+                      }}
+                      className="text-[12px] font-medium text-[var(--accent-primary)] hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                )}
                 {emailExists ? (
                   <ActionButton
                     onClick={() => {
@@ -1254,7 +1277,15 @@ export function OnboardingPage() {
                 description="Enter the 6-digit code we sent to confirm your email address."
               />
               <ErrorBanner error={error} />
-              <div className="space-y-5">
+              <form
+                noValidate
+                className="space-y-5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (loading) return;
+                  void (otpEmailSent ? handleVerifyEmailOtp() : handleSendEmailOtp());
+                }}
+              >
                 <FormInput
                   label="Email Address"
                   icon={Mail}
@@ -1267,12 +1298,7 @@ export function OnboardingPage() {
                   disabled={otpEmailSent}
                 />
                 {!otpEmailSent ? (
-                  <ActionButton
-                    onClick={() => {
-                      void handleSendEmailOtp();
-                    }}
-                    loading={loading}
-                  >
+                  <ActionButton type="submit" loading={loading}>
                     Send Code <ChevronRight className="h-5 w-5" />
                   </ActionButton>
                 ) : (
@@ -1282,12 +1308,7 @@ export function OnboardingPage() {
                       value={otpEmailCode}
                       onChange={setOtpEmailCode}
                     />
-                    <ActionButton
-                      onClick={() => {
-                        void handleVerifyEmailOtp();
-                      }}
-                      loading={loading}
-                    >
+                    <ActionButton type="submit" loading={loading}>
                       Verify Email <ChevronRight className="h-5 w-5" />
                     </ActionButton>
                     <ResendButton
@@ -1310,7 +1331,7 @@ export function OnboardingPage() {
                     </button>
                   </>
                 )}
-              </div>
+              </form>
             </motion.div>
           )}
 
@@ -1343,7 +1364,15 @@ export function OnboardingPage() {
               )}
               {/* Invisible reCAPTCHA anchor for Firebase's signInWithPhoneNumber — renders nothing visible. */}
               <div id={PHONE_RECAPTCHA_CONTAINER_ID} />
-              <div className="space-y-5">
+              <form
+                noValidate
+                className="space-y-5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (loading) return;
+                  void (otpPhoneSent ? handleVerifyPhoneOtp() : handleSendPhoneOtp());
+                }}
+              >
                 <FormField
                   label="Mobile Number (with country code)"
                   icon={Phone}
@@ -1358,12 +1387,7 @@ export function OnboardingPage() {
                   disabled={otpPhoneSent}
                 />
                 {!otpPhoneSent ? (
-                  <ActionButton
-                    onClick={() => {
-                      void handleSendPhoneOtp();
-                    }}
-                    loading={loading}
-                  >
+                  <ActionButton type="submit" loading={loading}>
                     Send SMS Code <ChevronRight className="h-5 w-5" />
                   </ActionButton>
                 ) : (
@@ -1373,12 +1397,7 @@ export function OnboardingPage() {
                       value={otpPhoneCode}
                       onChange={setOtpPhoneCode}
                     />
-                    <ActionButton
-                      onClick={() => {
-                        void handleVerifyPhoneOtp();
-                      }}
-                      loading={loading}
-                    >
+                    <ActionButton type="submit" loading={loading}>
                       Verify Phone <ChevronRight className="h-5 w-5" />
                     </ActionButton>
                     <ResendButton
@@ -1402,7 +1421,7 @@ export function OnboardingPage() {
                     </button>
                   </>
                 )}
-              </div>
+              </form>
             </motion.div>
           )}
 
@@ -2485,12 +2504,14 @@ function FormSelect({
 }
 
 function ActionButton({
+  type = 'button',
   onClick,
   loading = false,
   loadingText = 'Processing...',
   disabled = false,
   children,
 }: {
+  type?: 'button' | 'submit';
   onClick?: () => void;
   loading?: boolean;
   loadingText?: string;
@@ -2499,7 +2520,7 @@ function ActionButton({
 }) {
   return (
     <button
-      type="button"
+      type={type}
       onClick={onClick}
       disabled={disabled || loading}
       className="w-full bg-[var(--accent-primary)] text-white h-14 rounded-2xl font-semibold text-[14px] hover:brightness-110 transition-all flex items-center justify-center gap-3 shadow-lg shadow-[var(--accent-primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"

@@ -93,6 +93,9 @@
 .summaryRejected strong {
   color: #f0857a;
 }
+.summaryCancelled strong {
+  color: #8a8a86;
+}
 .requestTabs {
   display: flex;
   gap: 22px;

@@ -14,6 +14,8 @@ import { useState } from 'react';
 import { isApiClientError } from '@c1rcle/api-client';
 import { signup } from '@c1rcle/auth';
 
+import { toFriendlyApiError } from '@/lib/api/gateway-failure';
+
 export default function SignupPage() {
   const router = useRouter();
   const [displayName, setDisplayName] = useState('');
@@ -55,7 +57,7 @@ export default function SignupPage() {
           }
           setFieldErrors(formatted);
         }
-        setError(err.message || 'Signup failed. Please try again.');
+        setError(toFriendlyApiError(err).message || 'Signup failed. Please try again.');
       } else if (err instanceof Error) {
         setError(err.message);
       } else {
@@ -146,7 +148,7 @@ export default function SignupPage() {
                     setDisplayName(e.target.value);
                   }}
                   required
-                  className="input input-lg pl-12"
+                  className="input input-lg input-icon-left"
                   placeholder="Jane Doe"
                 />
               </div>
@@ -169,7 +171,7 @@ export default function SignupPage() {
                     setEmail(e.target.value);
                   }}
                   required
-                  className="input input-lg pl-12"
+                  className="input input-lg input-icon-left"
                   placeholder="you@company.com"
                 />
               </div>
@@ -193,7 +195,7 @@ export default function SignupPage() {
                   }}
                   required
                   minLength={8}
-                  className="input input-lg pl-12"
+                  className="input input-lg input-icon-left"
                   placeholder="••••••••"
                 />
               </div>
@@ -217,7 +219,7 @@ export default function SignupPage() {
                   }}
                   required
                   minLength={8}
-                  className="input input-lg pl-12"
+                  className="input input-lg input-icon-left"
                   placeholder="••••••••"
                 />
               </div>

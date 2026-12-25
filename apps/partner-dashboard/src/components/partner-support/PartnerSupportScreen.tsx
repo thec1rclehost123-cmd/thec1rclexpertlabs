@@ -8,6 +8,7 @@ import { AddIcon, CloseIcon, SearchIcon, SendIcon, SupportIcon } from '@c1rcle/i
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { describeApiError } from '@/lib/api/describe-error';
 import { SUPPORT_DEPARTMENTS } from '@/lib/support/support-departments';
 import {
   createPartnerTicket,
@@ -17,7 +18,6 @@ import {
 import { useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from './PartnerSupport.module.css';
-
 
 import type { PartnerSupportTicket } from '@/lib/support/support-repository';
 import type { SupportTicketPriority } from '@c1rcle/contracts';
@@ -84,9 +84,7 @@ export function PartnerSupportScreen({ initialTickets }: PartnerSupportScreenPro
         }
       } catch (error) {
         if (mounted) {
-          setLoadError(
-            error instanceof Error ? error.message : 'Support tickets could not be loaded.',
-          );
+          setLoadError(describeApiError(error, 'Support tickets could not be loaded.'));
           setLoading(false);
         }
       }

@@ -4,6 +4,8 @@ import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
 
 import type { loadPromoterOverview } from '@/lib/events/load-promoter-overview';
 
+import styles from '../partner-v3.module.css';
+
 const inr = (paise: number) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
 const dateTime = (value: string) =>
@@ -29,9 +31,23 @@ export function PromoterOverviewConnected({ data }: { data: Overview }) {
         </div>
         <Link
           href="/partner/promoter/events"
-          className="rounded-full border border-white/20 px-4 py-2 text-sm"
+          className={`${styles['button']} ${styles['buttonPrimary']} group min-h-10 gap-2 px-4 text-[13px] no-underline active:translate-y-px`}
         >
           View campaigns
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 16 16"
+            fill="none"
+            className="size-4 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
+          >
+            <path
+              d="M3 8h10M9 4l4 4-4 4"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
         </Link>
       </header>
 

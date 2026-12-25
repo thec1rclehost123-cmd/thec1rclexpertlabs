@@ -9,6 +9,10 @@ const mocks = vi.hoisted(() => ({
   status: 'authenticated',
   hydrated: true,
   mustChangePassword: false,
+  emailVerified: undefined as boolean | undefined,
+  refresh: vi.fn(),
+  sendOtp: vi.fn(),
+  verifyOtp: vi.fn(),
   acceptInvitation: vi.fn(),
   listMyInvitations: vi.fn(),
   setActiveOrg: vi.fn(),
@@ -16,8 +20,8 @@ const mocks = vi.hoisted(() => ({
   resolveLandingPath: vi.fn(),
 }));
 
-vi.mock('@c1rcle/auth', () => ({
-  useSessionStore: () => ({
+vi.mock('@c1rcle/auth', () => {
+  const snapshot = () => ({
     status: mocks.status,
     hydrated: mocks.hydrated,
     session:
@@ -30,10 +34,20 @@ vi.mock('@c1rcle/auth', () => ({
               role: 'partner',
               avatarUrl: null,
               mustChangePassword: mocks.mustChangePassword,
+              emailVerified: mocks.emailVerified,
             },
           }
         : null,
-  }),
+  });
+  return {
+    useSessionStore: Object.assign(snapshot, { getState: snapshot }),
+    refresh: mocks.refresh,
+  };
+});
+
+vi.mock('@/lib/onboarding/otp', () => ({
+  sendOtp: mocks.sendOtp,
+  verifyOtp: mocks.verifyOtp,
 }));
 
 vi.mock('next/navigation', () => ({
@@ -76,6 +90,7 @@ beforeEach(() => {
   mocks.status = 'authenticated';
   mocks.hydrated = true;
   mocks.mustChangePassword = false;
+  mocks.emailVerified = undefined;
   mocks.resolveLandingPath.mockResolvedValue('/partner/venue/overview');
 });
 
@@ -170,6 +185,87 @@ describe('AcceptInvitationClient', () => {
     expect(await screen.findByText('This invite is no longer valid')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open dashboard' })).toBeInTheDocument();
+  });
+
+  it('asks unverified invitees to verify their email, then accepts', async () => {
+    mocks.emailVerified = false;
+    mocks.sendOtp.mockResolvedValue(undefined);
+    mocks.verifyOtp.mockResolvedValue(undefined);
+    mocks.refresh.mockImplementation(() => {
+      mocks.emailVerified = true;
+      return Promise.resolve(true);
+    });
+    mocks.acceptInvitation.mockResolvedValue(organization);
+    renderClient();
+
+    expect(await screen.findByText('Verify your email')).toBeInTheDocument();
+    expect(mocks.acceptInvitation).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    await waitFor(() => {
+      expect(mocks.sendOtp).toHaveBeenCalledWith('staff@example.com');
+    });
+    fireEvent.change(await screen.findByLabelText('Verification code'), {
+      target: { value: '123456' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify and accept' }));
+
+    await waitFor(() => {
+      expect(mocks.verifyOtp).toHaveBeenCalledWith('staff@example.com', '123456');
+    });
+    await waitFor(() => {
+      expect(mocks.acceptInvitation).toHaveBeenCalledWith('inv-1');
+    });
+    await waitFor(() => {
+      expect(mocks.replace).toHaveBeenCalledWith('/partner/venue/overview');
+    });
+  });
+
+  it('routes an email-not-verified rejection to the verify step', async () => {
+    mocks.acceptInvitation.mockRejectedValue(
+      new ApiClientError({
+        code: 'forbidden',
+        message: 'Please verify your email before accepting this invitation',
+        status: 403,
+        requestId: undefined,
+        fieldErrors: undefined,
+      }),
+    );
+    renderClient();
+
+    expect(await screen.findByText('Verify your email')).toBeInTheDocument();
+    expect(screen.queryByText('This invite is no longer valid')).not.toBeInTheDocument();
+  });
+
+  it('tells a mismatched account to use the invited email on 403', async () => {
+    mocks.acceptInvitation.mockRejectedValue(
+      new ApiClientError({
+        code: 'forbidden',
+        message: 'This invitation belongs to another user',
+        status: 403,
+        requestId: undefined,
+        fieldErrors: undefined,
+      }),
+    );
+    renderClient('invited@example.com');
+
+    expect(await screen.findByText('Use the invited email')).toBeInTheDocument();
+  });
+
+  it('shows invitation not found on 404', async () => {
+    mocks.acceptInvitation.mockRejectedValue(
+      new ApiClientError({
+        code: 'not_found',
+        message: 'Invitation not found',
+        status: 404,
+        requestId: undefined,
+        fieldErrors: undefined,
+      }),
+    );
+    renderClient();
+
+    expect(await screen.findByText('Invitation not found')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
   it('retries network failures', async () => {

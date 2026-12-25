@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { isApiClientError } from '@c1rcle/api-client';
+
 import { Button } from '@/components/partner-v3/Button';
 import { getPartnerPublicProfile } from '@/lib/partner/partner-profile-repository';
 
@@ -88,8 +90,13 @@ export function PartnerProfilePanel({
       .then((result) => {
         if (active) setProfile(result);
       })
-      .catch(() => {
-        if (active) setProfileError('Full profile details are unavailable right now.');
+      .catch((error: unknown) => {
+        if (!active) return;
+        setProfileError(
+          isApiClientError(error) && error.status === 404
+            ? 'Profile not available'
+            : 'Full profile details are unavailable right now.',
+        );
       });
     return () => {
       active = false;

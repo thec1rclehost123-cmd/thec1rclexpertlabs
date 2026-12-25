@@ -28,6 +28,7 @@ import {
   SALARY_AMOUNT_FIELD,
   TICKET_TIERS_FIELD,
   ticketField,
+  isTierNameTaken,
   ticketTierIssues,
 } from './event-step-issues';
 import { EventTimeTimeline } from './EventTimeTimeline';
@@ -936,7 +937,11 @@ export function TicketTierEditor({
   // Errors show in the dialog once Save ticket was pressed (or the step was submitted).
   const [saveAttempted, setSaveAttempted] = useState(false);
   const editingTierIssues = editingTier
-    ? ticketTierIssues(editingTier, editingIndex < 0 ? tiers.length : editingIndex)
+    ? ticketTierIssues(
+        editingTier,
+        editingIndex < 0 ? tiers.length : editingIndex,
+        tiers.filter((tier) => tier.id !== editingTier.id),
+      )
     : NO_ISSUES;
   const dialogIssues = saveAttempted || issues.length ? editingTierIssues : NO_ISSUES;
   const closeDialog = () => {
@@ -1682,7 +1687,9 @@ export function TicketTierEditor({
         className={styles['outlineButton']}
         type="button"
         onClick={() => {
-          setEditingTier(newTier(ticketMode));
+          const tier = newTier(ticketMode);
+          // Leave the name blank when the default is already used by another tier.
+          setEditingTier(isTierNameTaken(tier.name, tiers) ? { ...tier, name: '' } : tier);
         }}
       >
         + Add ticket tier

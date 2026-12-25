@@ -44,56 +44,66 @@ export function PartnerDoorSelectionScreen({ data }: { readonly data: PartnerEve
           />
         ) : (
           <ul className={styles['list']} aria-label="Upcoming published events">
-            {events.map((event) => (
-              <li key={event.id}>
-                <Link
-                  href={`/partner/venue/events/${encodeURIComponent(event.id)}/door`}
-                  className={styles['card']}
-                >
-                  <span className={styles['media']}>
-                    <EventPoster
-                      artwork={event.artwork}
-                      className={styles['poster']}
-                      sizes="60px"
-                    />
-                    <span className={styles['dateBlock']} aria-hidden="true">
-                      <span className={styles['dateDay']}>{event.dayLabel}</span>
-                      <span className={styles['dateMonth']}>{event.monthLabel}</span>
-                    </span>
-                  </span>
-                  <span className={styles['body']}>
-                    <span className={styles['titleRow']}>
-                      <span className={styles['title']}>{event.name}</span>
-                      <span
-                        className={[
-                          styles['status'],
-                          event.status === 'Live' ? styles['statusLive'] : '',
-                        ].join(' ')}
-                      >
-                        <span className={styles['statusDot']} aria-hidden="true" />
-                        {event.status}
+            {events.map((event) => {
+              // Door Mode is limited to the event owner; Host events are scanned by the Host.
+              const hostManaged = event.party === 'hosts';
+              const eventPath = `/partner/venue/events/${encodeURIComponent(event.id)}`;
+              return (
+                <li key={event.id}>
+                  <Link
+                    href={hostManaged ? eventPath : `${eventPath}/door`}
+                    className={styles['card']}
+                  >
+                    <span className={styles['media']}>
+                      <EventPoster
+                        artwork={event.artwork}
+                        className={styles['poster']}
+                        sizes="60px"
+                      />
+                      <span className={styles['dateBlock']} aria-hidden="true">
+                        <span className={styles['dateDay']}>{event.dayLabel}</span>
+                        <span className={styles['dateMonth']}>{event.monthLabel}</span>
                       </span>
                     </span>
-                    <span className={styles['meta']}>
-                      <span className={styles['metaItem']}>
-                        <span className={styles['metaText']}>{event.venue}</span>
-                      </span>
-                      <span className={styles['metaItem']}>
-                        <span className={styles['metaText']}>
-                          {event.dateLabel.includes(event.timeLabel)
-                            ? event.dateLabel
-                            : `${event.dateLabel} · ${event.timeLabel}`}
+                    <span className={styles['body']}>
+                      <span className={styles['titleRow']}>
+                        <span className={styles['title']}>{event.name}</span>
+                        <span
+                          className={[
+                            styles['status'],
+                            event.status === 'Live' ? styles['statusLive'] : '',
+                          ].join(' ')}
+                        >
+                          <span className={styles['statusDot']} aria-hidden="true" />
+                          {event.status}
                         </span>
                       </span>
+                      <span className={styles['meta']}>
+                        <span className={styles['metaItem']}>
+                          <span className={styles['metaText']}>{event.venue}</span>
+                        </span>
+                        <span className={styles['metaItem']}>
+                          <span className={styles['metaText']}>
+                            {event.dateLabel.includes(event.timeLabel)
+                              ? event.dateLabel
+                              : `${event.dateLabel} · ${event.timeLabel}`}
+                          </span>
+                        </span>
+                        {hostManaged ? (
+                          <span className={styles['metaItem']}>
+                            <span className={styles['metaText']}>Host manages the door</span>
+                          </span>
+                        ) : null}
+                      </span>
                     </span>
-                  </span>
-                  <span className={styles['cta']}>
-                    Open Door Mode
-                    <span aria-hidden="true">→</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
+                    <span className={styles['cta']}>
+                      {hostManaged ? 'View event' : 'Open Door Mode'}
+                      <span aria-hidden="true">→</span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         )}
       </PageSection>

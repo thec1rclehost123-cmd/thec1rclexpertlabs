@@ -66,13 +66,33 @@ function ticketNumberIssues(
   return issues;
 }
 
-export function ticketTierIssues(tier: EventEditorTicketTier, index: number): FieldIssue[] {
+const tierNameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Tier names are unique per event, ignoring case and extra spaces. */
+export function isTierNameTaken(
+  name: string,
+  otherTiers: readonly Pick<EventEditorTicketTier, 'name'>[],
+): boolean {
+  const key = tierNameKey(name);
+  return key !== '' && otherTiers.some((tier) => tierNameKey(tier.name) === key);
+}
+
+export function ticketTierIssues(
+  tier: EventEditorTicketTier,
+  index: number,
+  otherTiers: readonly EventEditorTicketTier[] = [],
+): FieldIssue[] {
   const issues: FieldIssue[] = [];
   const tierLabel = tier.name || `tier ${String(index + 1)}`;
   if (!tier.name.trim())
     issues.push({
       field: ticketField(tier.id, 'name'),
       message: `Name ticket tier ${String(index + 1)}.`,
+    });
+  else if (isTierNameTaken(tier.name, otherTiers))
+    issues.push({
+      field: ticketField(tier.id, 'name'),
+      message: `A ticket tier named "${tier.name.trim()}" already exists. Use a different name.`,
     });
   issues.push(
     ...ticketNumberIssues(
@@ -132,7 +152,8 @@ export function ticketDraftIssues(
   if (!draft.ticketTiers.length)
     issues.push({ field: TICKET_TIERS_FIELD, message: 'Add at least one ticket tier.' });
   draft.ticketTiers.forEach((tier, index) => {
-    issues.push(...ticketTierIssues(tier, index));
+    // Compare with earlier tiers only, so the repeat is flagged and not the original.
+    issues.push(...ticketTierIssues(tier, index, draft.ticketTiers.slice(0, index)));
   });
   const earlyBird = draft.earlyBirdDiscountPercent ?? 0;
   const lateArrival = draft.lateArrivalChargePercent ?? 0;

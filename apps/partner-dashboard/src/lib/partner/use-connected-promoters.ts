@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { useSessionStore } from '@c1rcle/auth';
 
+import { describeApiError } from '@/lib/api/describe-error';
+
 import {
   loadAssignablePromoterCandidates,
   loadConnectedPromoterConnections,
@@ -87,7 +89,7 @@ function usePromoterOptions(
           setResult({
             requestKey,
             data: [],
-            error: cause instanceof Error ? cause.message : 'Promoters could not be loaded.',
+            error: describeApiError(cause, 'Promoters could not be loaded.'),
           });
         }
       });

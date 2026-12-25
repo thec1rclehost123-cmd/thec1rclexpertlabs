@@ -57,6 +57,16 @@ describe('step field issues', () => {
     ]);
   });
 
+  it('flags only the repeated tier when two tiers share a name', () => {
+    const tiers = [paidTier(), paidTier({ id: 'tier-2', name: ' GENERAL ' })];
+    expect(ticketDraftIssues(draftWith({ ticketTiers: tiers }))).toEqual([
+      {
+        field: ticketField('tier-2', 'name'),
+        message: 'A ticket tier named "GENERAL" already exists. Use a different name.',
+      },
+    ]);
+  });
+
   it('points schedule, promo, compensation and media problems at their fields', () => {
     expect(scheduleIssues(draftWith({ date: '' }))[0]?.field).toBe('event-calendar');
     expect(scheduleIssues(draftWith({ date: '2000-01-01' }), true)).toEqual([

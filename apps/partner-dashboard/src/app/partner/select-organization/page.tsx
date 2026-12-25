@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { useSessionStore } from '@c1rcle/auth';
 
 import { normalizePartnerRole } from '@/components/partner-shell/partner-role-routing';
+import { describeApiError } from '@/lib/api/describe-error';
 import { getActiveOrgId, setActiveOrg } from '@/lib/org/active-org';
 import { getOrganizations } from '@/lib/org/org-repository';
 import { redirectToFirstPendingInvite, resolveLandingPath } from '@/lib/org/route-after-auth';
@@ -51,9 +52,7 @@ export default function SelectOrganizationPage() {
       })
       .catch((err: unknown) => {
         if (!isMounted) return;
-        setError(
-          err instanceof Error ? err.message : 'Failed to load organizations. Please try again.',
-        );
+        setError(describeApiError(err, 'Failed to load organizations. Please try again.'));
         setLoading(false);
       });
 

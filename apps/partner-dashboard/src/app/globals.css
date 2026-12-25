@@ -911,12 +911,14 @@ select option {
  * a same-specificity `pl-*`/`pr-*` utility class in source order, no matter
  * which comes later in the element's className. An input with a leading or
  * trailing icon needs these instead of `pl-*`/`pr-*` to actually clear it.
+ * They are compounded with `.input` so they also outrank the mobile
+ * `.input { padding }` override further down this file.
  */
-.input-icon-left {
+.input.input-icon-left {
   padding-left: 3rem;
 }
 
-.input-icon-right {
+.input.input-icon-right {
   padding-right: 3rem;
 }
 

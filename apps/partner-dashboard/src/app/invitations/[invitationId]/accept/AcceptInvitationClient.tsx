@@ -5,11 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { isApiClientError } from '@c1rcle/api-client';
-import { useSessionStore } from '@c1rcle/auth';
+import { refresh as refreshAuthSession, useSessionStore } from '@c1rcle/auth';
 
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { EmptyState, ErrorState } from '@/components/partner-v3/States';
+import { describeApiError } from '@/lib/api/describe-error';
 import { staffApi } from '@/lib/api/staff-api';
+import { sendOtp, verifyOtp } from '@/lib/onboarding/otp';
 import { setActiveOrg } from '@/lib/org/active-org';
 import { resolveLandingPath } from '@/lib/org/route-after-auth';
 
@@ -17,12 +19,14 @@ type AcceptState =
   | { readonly status: 'idle' }
   | { readonly status: 'resolving' }
   | { readonly status: 'done'; readonly title: string }
+  | { readonly status: 'verify_email' }
+  | { readonly status: 'wrong_email'; readonly message: string }
+  | { readonly status: 'not_found'; readonly message: string }
   | { readonly status: 'expired'; readonly message: string }
   | { readonly status: 'error'; readonly message: string };
 
 function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
+  return describeApiError(error, 'Something went wrong. Please try again.');
 }
 
 /**
@@ -32,6 +36,15 @@ function errorMessage(error: unknown): string {
  */
 function isAlreadyMemberError(error: unknown): boolean {
   return /already a member/i.test(errorMessage(error));
+}
+
+/** The backend refuses invitees whose account email isn't verified yet. */
+function isEmailNotVerifiedError(error: unknown): boolean {
+  return /\b(email|e-mail)\b.*\bverif|\bverif\w*\b.*\bemail\b/i.test(errorMessage(error));
+}
+
+function errorStatus(error: unknown): number | undefined {
+  return isApiClientError(error) ? error.status : undefined;
 }
 
 /** A status-coded failure (expired, revoked, invalid) — retrying is futile. */
@@ -60,12 +73,18 @@ export function AcceptInvitationClient({
   const attemptedRef = useRef(false);
 
   const mustChangePassword = sessionState.session?.user.mustChangePassword === true;
+  // Only an explicit `false` counts — older sessions omit the flag, and those
+  // still try to accept (the backend's rejection routes them here too).
+  const emailUnverified = sessionState.session?.user.emailVerified === false;
+  const sessionEmail = sessionState.session?.user.email ?? '';
 
   useEffect(() => {
     // Flagged accounts are bounced to the rotation screen by
     // PasswordChangeGuard (with ?next= back here) — never accept on a
     // temporary credential.
     if (!hydrated || sessionStatus !== 'authenticated' || mustChangePassword) return;
+    // Unverified invitees get the verify step (rendered below) first.
+    if (emailUnverified) return;
     if (attemptedRef.current || state.status !== 'idle') return;
     attemptedRef.current = true;
     setState({ status: 'resolving' });
@@ -100,13 +119,39 @@ export function AcceptInvitationClient({
           router.replace('/partner/select-organization');
           return;
         }
+        if (isEmailNotVerifiedError(error)) {
+          setState({ status: 'verify_email' });
+          return;
+        }
+        const status = errorStatus(error);
+        if (status === 403) {
+          setState({ status: 'wrong_email', message: errorMessage(error) });
+          return;
+        }
+        if (status === 404) {
+          setState({ status: 'not_found', message: errorMessage(error) });
+          return;
+        }
         if (isTerminalError(error)) {
           setState({ status: 'expired', message: errorMessage(error) });
           return;
         }
         setState({ status: 'error', message: errorMessage(error) });
       });
-  }, [hydrated, sessionStatus, mustChangePassword, state.status, invitationId, router]);
+  }, [
+    hydrated,
+    sessionStatus,
+    mustChangePassword,
+    emailUnverified,
+    state.status,
+    invitationId,
+    router,
+  ]);
+
+  const retryAccept = () => {
+    attemptedRef.current = false;
+    setState({ status: 'idle' });
+  };
 
   if (!hydrated || sessionStatus === 'unknown') {
     return (
@@ -139,6 +184,38 @@ export function AcceptInvitationClient({
     );
   }
 
+  if (state.status === 'verify_email' || (emailUnverified && state.status === 'idle')) {
+    return (
+      <PageContainer>
+        <VerifyEmailStep email={sessionEmail} onVerified={retryAccept} />
+      </PageContainer>
+    );
+  }
+
+  if (state.status === 'wrong_email') {
+    return (
+      <PageContainer>
+        <EmptyState
+          title="Use the invited email"
+          description={`This invite was sent to a different email${emailHint ? ` (${emailHint})` : ''}. Sign in with that email to accept it.`}
+          action={<Link href="/partner/select-organization">Open dashboard</Link>}
+        />
+      </PageContainer>
+    );
+  }
+
+  if (state.status === 'not_found') {
+    return (
+      <PageContainer>
+        <EmptyState
+          title="Invitation not found"
+          description="Check the link in your email, or ask your manager to send a new invite."
+          action={<Link href="/partner/select-organization">Open dashboard</Link>}
+        />
+      </PageContainer>
+    );
+  }
+
   if (state.status === 'expired') {
     return (
       <PageContainer>
@@ -157,10 +234,7 @@ export function AcceptInvitationClient({
         <ErrorState
           title="Couldn't accept this invite"
           description={state.message}
-          onRetry={() => {
-            attemptedRef.current = false;
-            setState({ status: 'idle' });
-          }}
+          onRetry={retryAccept}
         />
       </PageContainer>
     );
@@ -173,5 +247,104 @@ export function AcceptInvitationClient({
         description="One moment — we're adding you to the team."
       />
     </PageContainer>
+  );
+}
+
+/**
+ * Invitees must verify their account email before the backend lets them
+ * join. Sends a 6-digit code, confirms it, refreshes the session so the
+ * verified flag is current, then hands back to the auto-accept.
+ */
+function VerifyEmailStep({
+  email,
+  onVerified,
+}: {
+  readonly email: string;
+  readonly onVerified: () => void;
+}) {
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const send = async () => {
+    setError('');
+    setBusy(true);
+    try {
+      await sendOtp(email);
+      setSent(true);
+    } catch (err) {
+      setError(describeApiError(err, 'Could not send the code. Please try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verify = async () => {
+    setError('');
+    if (!/^\d{6}$/.test(code)) {
+      setError('Enter the 6-digit code.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await verifyOtp(email, code);
+      const refreshed = await refreshAuthSession();
+      if (!refreshed || useSessionStore.getState().session?.user.emailVerified === false) {
+        throw new Error('Email verification could not be confirmed. Please sign in again.');
+      }
+      onVerified();
+    } catch (err) {
+      setError(describeApiError(err, 'Invalid or expired code.'));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <EmptyState
+      title="Verify your email"
+      description={
+        sent
+          ? `Enter the 6-digit code we sent to ${email}.`
+          : `Verify ${email || 'your email'} to accept this invite. We'll send you a 6-digit code.`
+      }
+      action={
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void (sent ? verify() : send());
+          }}
+        >
+          {sent ? (
+            <input
+              aria-label="Verification code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              onChange={(event) => {
+                setCode(event.target.value.replace(/\D/g, ''));
+              }}
+              disabled={busy}
+            />
+          ) : null}
+          <button type="submit" disabled={busy || !email}>
+            {sent ? (busy ? 'Verifying…' : 'Verify and accept') : busy ? 'Sending…' : 'Send code'}
+          </button>
+          {sent ? (
+            <button
+              type="button"
+              onClick={() => {
+                void send();
+              }}
+              disabled={busy}
+            >
+              Resend code
+            </button>
+          ) : null}
+          {error ? <p role="alert">{error}</p> : null}
+        </form>
+      }
+    />
   );
 }

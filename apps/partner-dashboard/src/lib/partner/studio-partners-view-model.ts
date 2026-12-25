@@ -72,6 +72,21 @@ function relationshipBase(
   };
 }
 
+/**
+ * The ids a Connect click must send. A discover row's own `id` is the
+ * candidate's entity id (a venue id for venues), not always its organization,
+ * so falling back to it makes the gateway answer "Organization <id> not found".
+ */
+function discoverTargetIds(item: DiscoverPartnerDto): {
+  readonly organizationId?: string;
+  readonly venueId?: string;
+} {
+  return {
+    ...(item.organizationId ? { organizationId: item.organizationId } : {}),
+    ...(item.venueId ? { venueId: item.venueId } : {}),
+  };
+}
+
 export type LiveRequestTarget =
   | { readonly graph: 'partnership'; readonly id: string }
   | { readonly graph: 'promoter-connection'; readonly id: string };
@@ -182,6 +197,7 @@ export function toVenuePartnersData(input: {
       }),
     discover: input.discoveredHosts.map((item): PartnerRelationship => ({
       ...relationshipBase(item.id, 'host', item.name, item.city, item.verified),
+      ...discoverTargetIds(item),
       ...(item.photoUrl ? { avatarUrl: item.photoUrl } : {}),
       ...(item.coverUrl ? { coverUrl: item.coverUrl } : {}),
       ...(item.bio ? { bio: item.bio } : {}),
@@ -213,6 +229,7 @@ export function toVenuePartnersData(input: {
       }),
     discover: input.discoveredPromoters.map((item): PartnerRelationship => ({
       ...relationshipBase(item.id, 'promoter', item.name, item.city, item.verified),
+      ...discoverTargetIds(item),
       ...(item.photoUrl ? { avatarUrl: item.photoUrl } : {}),
       ...(item.coverUrl ? { coverUrl: item.coverUrl } : {}),
       ...(item.bio ? { bio: item.bio } : {}),
@@ -260,6 +277,7 @@ export function toHostPartnersData(input: {
       }),
     discover: input.discoveredVenues.map((item): PartnerRelationship => ({
       ...relationshipBase(item.id, 'venue', item.name, item.city, item.verified),
+      ...discoverTargetIds(item),
       ...(item.photoUrl ? { avatarUrl: item.photoUrl } : {}),
       ...(item.coverUrl ? { coverUrl: item.coverUrl } : {}),
       ...(item.bio ? { bio: item.bio } : {}),
@@ -295,6 +313,7 @@ export function toHostPartnersData(input: {
       }),
     discover: input.discoveredPromoters.map((item): PartnerRelationship => ({
       ...relationshipBase(item.id, 'promoter', item.name, item.city, item.verified),
+      ...discoverTargetIds(item),
       ...(item.photoUrl ? { avatarUrl: item.photoUrl } : {}),
       ...(item.coverUrl ? { coverUrl: item.coverUrl } : {}),
       ...(item.bio ? { bio: item.bio } : {}),
@@ -356,6 +375,7 @@ export function toPromoterPartnersData(input: {
     .map((item) => recordFor(item, 'active'));
   const discover = discovered.map((item): PromoterPartnerRecord => ({
     id: item.id,
+    ...discoverTargetIds(item),
     name: item.name,
     initials: initialsOf(item.name),
     kind: item.kind === 'host' ? 'host' : 'venue',
@@ -363,6 +383,7 @@ export function toPromoterPartnersData(input: {
     location: item.city ?? '—',
     ...(item.photoUrl ? { avatarUrl: item.photoUrl } : {}),
     ...(item.coverUrl ? { coverUrl: item.coverUrl } : {}),
+    ...(item.bio ? { bio: item.bio } : {}),
     genres: item.genres ?? [],
     stats: item.stats ?? [],
     upcomingEvents: [],

@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
 import { EmptyDateIcon, LocationIcon, LockedIcon, TimeIcon } from '@c1rcle/icons';
 
+import { describeApiError } from '@/lib/api/describe-error';
+
 import styles from './calendar.module.css';
 import { TimeSlotSelector } from './TimeSlotSelector';
 
@@ -314,7 +316,7 @@ function AvailableDetail({
     try {
       await onRequestSlot();
     } catch (error) {
-      setRequestError(error instanceof Error ? error.message : 'Unable to request this slot.');
+      setRequestError(describeApiError(error, 'Unable to request this slot.'));
     } finally {
       setRequestPending(false);
     }

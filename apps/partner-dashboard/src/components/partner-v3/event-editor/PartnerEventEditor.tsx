@@ -490,7 +490,9 @@ export function PartnerEventEditor({
     update({
       date: day.date,
       dateLabel: formatDateLabel(day.date),
-      ...(draft.date !== day.date ? { time: '', endTime: '' } : {}),
+      // Host times come from the chosen date's slots, so they no longer apply on
+      // another date. Venue times are typed freely and should survive a date change.
+      ...(isHost && draft.date !== day.date ? { time: '', endTime: '' } : {}),
     });
     updateQuery({ date: day.date, slot: undefined });
   };

@@ -189,10 +189,7 @@ export function ConnectedEventEditScreen({
           setSlotRequests(result.requests.filter((request) => request.eventId === event.id));
       })
       .catch((caught: unknown) => {
-        if (active)
-          setSlotRequestsError(
-            caught instanceof Error ? caught.message : 'Slot requests unavailable.',
-          );
+        if (active) setSlotRequestsError(describeApiError(caught, 'Slot requests unavailable.'));
       });
     return () => {
       active = false;
