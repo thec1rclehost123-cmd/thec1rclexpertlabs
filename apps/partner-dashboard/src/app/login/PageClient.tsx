@@ -473,7 +473,7 @@ function LoginForm() {
                           params.set('type', type);
                           router.replace(`/login?${params.toString()}`);
                         }}
-                        className={`relative p-5 rounded-2xl border-2 transition-all duration-200 text-center group ${
+                        className={`relative flex flex-col items-center justify-start p-5 rounded-2xl border-2 transition-all duration-200 text-center group ${
                           isActive
                             ? 'border-[var(--accent-primary)] bg-[var(--accent-glow)]'
                             : 'border-[var(--border-subtle)] bg-[var(--surface-secondary)] hover:border-[var(--border-default)]'
@@ -488,7 +488,7 @@ function LoginForm() {
                           {config.label}
                         </p>
                         <p
-                          className={`text-[11px] mt-1 transition-colors ${isActive ? 'text-[var(--accent-primary)]/70' : 'text-[var(--text-tertiary)]'}`}
+                          className={`text-[11px] leading-snug mt-1 transition-colors ${isActive ? 'text-[var(--accent-primary)]/70' : 'text-[var(--text-tertiary)]'}`}
                         >
                           {config.description}
                         </p>
@@ -691,9 +691,11 @@ function LoginForm() {
           </AnimatePresence>
 
           <div className="my-8 flex items-center gap-4">
-            <div className="flex-1 h-px bg-[var(--border-subtle)]" />
-            <span className="text-caption text-[var(--text-tertiary)]">New to C1RCLE?</span>
-            <div className="flex-1 h-px bg-[var(--border-subtle)]" />
+            <div className="flex-1 h-px bg-[var(--border-default)]" />
+            <span className="text-caption text-[var(--text-tertiary)] whitespace-nowrap">
+              New to C1RCLE?
+            </span>
+            <div className="flex-1 h-px bg-[var(--border-default)]" />
           </div>
 
           <div className="card p-6 text-center">

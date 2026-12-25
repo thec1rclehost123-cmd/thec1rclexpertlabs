@@ -1,6 +1,6 @@
 import Link from 'next/link';
 
-import { CalendarIcon, LocationIcon, TimeIcon, TicketIcon } from '@c1rcle/icons';
+import { AlertIcon, CalendarIcon, LocationIcon, TimeIcon, TicketIcon } from '@c1rcle/icons';
 
 import { Button } from '@/components/partner-v3/Button';
 import { EventPoster } from '@/components/partner-v3/events/EventPoster';
@@ -91,7 +91,10 @@ export function SlotRequestCard({
         </div>
       </button>
       {!isIncoming && request.status === 'rejected' && request.rejectionReason ? (
-        <p className={styles['actionError']}>Venue response: {request.rejectionReason}</p>
+        <div className={styles['actionError']}>
+          <AlertIcon size={16} aria-hidden="true" />
+          <p>Venue response: {request.rejectionReason}</p>
+        </div>
       ) : null}
       {!isIncoming && request.status === 'rejected' && request.eventDraft ? (
         <div className={styles['requestCardActions']}>
@@ -141,11 +144,12 @@ export function SlotRequestCard({
               Cancel request
             </Button>
           ) : null}
-          {actionError ? (
-            <p className={styles['actionError']} role="alert">
-              {actionError}
-            </p>
-          ) : null}
+        </div>
+      ) : null}
+      {actionError && (canDecide || canRetryPublish || canCancel) ? (
+        <div className={styles['actionError']} role="alert">
+          <AlertIcon size={16} aria-hidden="true" />
+          <p>{actionError}</p>
         </div>
       ) : null}
       {!isIncoming && request.status === 'approved' && request.eventId ? (

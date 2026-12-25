@@ -79,6 +79,43 @@ const settings: PartnerSettingsDto = {
   stats: { events: 0, ticketsSold: 0, checkIns: 0, connections: 0 },
 };
 
+const venueId = 'ven_01JFXK8V2Q7M4N9P3R5T6W8Y0Z';
+
+function mockVenueWithProfile() {
+  mocks.getVenue.mockResolvedValue({
+    id: venueId,
+    organizationId: 'org_1',
+    name: 'Venue One',
+    slug: 'venue-one',
+    status: 'active',
+    description: '',
+    capacity: 300,
+    city: 'Mumbai',
+    version: 1,
+    createdAt: '2025-01-01T00:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
+  });
+  mocks.getVenueProfile.mockResolvedValue({
+    public: {
+      name: 'Venue One',
+      slug: 'venue-one',
+      description: '',
+      photoUrl: null,
+      address: { city: 'Mumbai' },
+      facilities: [],
+      capacity: 300,
+      settings: { showGuestList: false, activityEnabled: true },
+    },
+    private: {
+      contactEmail: null,
+      contactPhone: null,
+      socials: {},
+      internalNotes: '',
+    },
+  });
+  mocks.getMenu.mockResolvedValue({ sections: [], updatedAt: null });
+}
+
 describe('PartnerWorkspaceSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -180,5 +217,91 @@ describe('PartnerWorkspaceSettings', () => {
     await screen.findByRole('heading', { name: 'Settings' });
     expect(screen.getByRole('textbox', { name: 'Display name' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
+  });
+  it('keeps Save profile disabled until the profile changes', async () => {
+    const user = userEvent.setup();
+    render(<PartnerWorkspaceSettings studio="host" />);
+    await screen.findByRole('heading', { name: 'Settings' });
+    const save = screen.getByRole('button', { name: 'Save profile' });
+    expect(save).toBeDisabled();
+    await user.type(screen.getByRole('textbox', { name: 'City or area' }), '   ');
+    expect(save).toBeDisabled();
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    expect(screen.queryByText('Profile saved.')).not.toBeInTheDocument();
+  });
+
+  it('blocks saving invalid profile fields and shows field errors', async () => {
+    const user = userEvent.setup();
+    render(<PartnerWorkspaceSettings studio="host" />);
+    await screen.findByRole('heading', { name: 'Settings' });
+    await user.clear(screen.getByRole('textbox', { name: 'Display name' }));
+    await user.type(screen.getByRole('textbox', { name: 'Instagram' }), 'not a handle!');
+    await user.type(screen.getByRole('textbox', { name: 'Website' }), 'example');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(screen.getByText('Display name is required.')).toBeInTheDocument();
+    expect(screen.getByText(/Enter an Instagram handle/)).toBeInTheDocument();
+    expect(screen.getByText(/Enter a full website address/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^Display name/ })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    expect(screen.queryByText('Profile saved.')).not.toBeInTheDocument();
+  });
+
+  it('saves a valid change once and disables Save again', async () => {
+    const user = userEvent.setup();
+    render(<PartnerWorkspaceSettings studio="host" />);
+    await screen.findByRole('heading', { name: 'Settings' });
+    await user.type(screen.getByRole('textbox', { name: 'City or area' }), ' Mumbai ');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await screen.findByText('Profile saved.');
+    expect(mocks.updateSettings.mock.calls[0]?.[1].profile?.city).toBe('Mumbai');
+    expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
+  });
+
+  it('shows the full Venue ID in the venue panel, even for a read-only member', async () => {
+    mocks.auth.profile.activeMembership.role = 'member';
+    mockVenueWithProfile();
+    render(<PartnerWorkspaceSettings studio="venue" />);
+    await screen.findByRole('heading', { name: 'Settings' });
+    expect(screen.getByText('Venue ID')).toBeInTheDocument();
+    expect(screen.getByText(venueId).tagName).toBe('CODE');
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled();
+  });
+
+  it('copies the exact Venue ID and confirms it', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+    mockVenueWithProfile();
+    render(<PartnerWorkspaceSettings studio="venue" />);
+    await user.click(await screen.findByRole('button', { name: 'Copy' }));
+    expect(writeText).toHaveBeenCalledWith(venueId);
+    expect(await screen.findByRole('status')).toHaveTextContent('Venue ID copied.');
+  });
+
+  it('asks for a manual copy when the clipboard is unavailable', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+    mockVenueWithProfile();
+    render(<PartnerWorkspaceSettings studio="venue" />);
+    await user.click(await screen.findByRole('button', { name: 'Copy' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Copy is unavailable. Select and copy the ID manually.',
+    );
+  });
+
+  it('hides the Venue ID card when there is no venue', async () => {
+    render(<PartnerWorkspaceSettings studio="venue" />);
+    await screen.findByRole('heading', { name: 'Settings' });
+    expect(screen.queryByText('Venue ID')).not.toBeInTheDocument();
+  });
+
+  it('hides the Venue ID card in the host panel', async () => {
+    mockVenueWithProfile();
+    render(<PartnerWorkspaceSettings studio="host" />);
+    await screen.findByRole('heading', { name: 'Settings' });
+    expect(screen.queryByText('Venue ID')).not.toBeInTheDocument();
+    expect(mocks.getVenue).not.toHaveBeenCalled();
   });
 });

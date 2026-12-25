@@ -2497,6 +2497,9 @@ export function EventReview({
   readonly acceptedSlotMode?: boolean;
 }) {
   const soldOut = draft.ticketTiers.reduce((total, tier) => total + tier.price * tier.quantity, 0);
+  const visibilityLabel =
+    VISIBILITY_OPTIONS.find((option) => option.value === (draft.visibilityMode ?? 'public'))
+      ?.label ?? 'Public · listed in discovery';
   return (
     <section className={styles['card']}>
       <div className={styles['cardTitle']}>
@@ -2518,12 +2521,66 @@ export function EventReview({
           </strong>
         </div>
         <div className={styles['reviewRow']}>
+          <span>End time</span>
+          <strong>{draft.endTime?.trim() ? draft.endTime : 'Not set'}</strong>
+        </div>
+        <div className={styles['reviewRow']}>
+          <span>Visibility</span>
+          <strong>{visibilityLabel}</strong>
+        </div>
+        <div className={styles['reviewRow']}>
           <span>Ticket tiers</span>
           <strong>
             {draft.ticketTiers.length} tiers ·{' '}
             {draft.ticketTiers.reduce((total, tier) => total + tier.quantity, 0)} total
           </strong>
         </div>
+        {draft.ticketTiers.length ? (
+          <div className={styles['reviewTiers']} aria-label="Ticket tier details">
+            {draft.ticketTiers.map((tier) => {
+              const isRsvp = tier.accessType === 'RSVP';
+              const phases = tier.pricingPhases ?? [];
+              return (
+                <div key={tier.id} className={styles['reviewTier']}>
+                  <div className={styles['reviewTierHead']}>
+                    <strong>{tier.name || 'Untitled tier'}</strong>
+                    <span>
+                      {isRsvp ? 'Free RSVP' : formatMoney(tier.price)} · {tier.quantity} qty
+                    </span>
+                  </div>
+                  {!isRsvp ? (
+                    <div className={styles['reviewTierLine']}>
+                      <span>Door price</span>
+                      <span>
+                        {tier.doorPrice != null ? formatMoney(tier.doorPrice) : 'Not set'}
+                      </span>
+                    </div>
+                  ) : null}
+                  {!isRsvp ? (
+                    <div className={styles['reviewTierLine']}>
+                      <span>Price phases</span>
+                      <span>
+                        {phases.length
+                          ? `${String(phases.length)} phase${phases.length > 1 ? 's' : ''}`
+                          : 'None'}
+                      </span>
+                    </div>
+                  ) : null}
+                  {phases.map((phase) => (
+                    <div key={phase.id} className={styles['reviewTierPhase']}>
+                      <span>{phase.name || 'Untitled phase'}</span>
+                      <span>
+                        {formatMoney(phase.priceInPaise / 100)} · {phase.startDate || '--'} →{' '}
+                        {phase.endDate || '--'}
+                        {phase.quantity != null ? ` · ${String(phase.quantity)} qty` : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
         <div className={styles['reviewRow']}>
           <span>Gross ticket value</span>
           <strong>{formatMoney(soldOut)}</strong>

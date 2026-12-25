@@ -52,14 +52,47 @@ function phoneAuth(phoneE164: string): Auth {
   return auth;
 }
 
+function resetVerifier(): void {
+  try {
+    verifier?.clear();
+  } catch {
+    // A verifier whose element is already gone throws on clear; nothing to release.
+  }
+  verifier = null;
+}
+
+/**
+ * An invisible reCAPTCHA renders straight into the element it is given, and
+ * `RecaptchaVerifier.clear()` does not release that element: rendering into it
+ * again fails with "reCAPTCHA has already been rendered in this element". Each
+ * attempt therefore gets a fresh child of the anchor.
+ */
+function freshRecaptchaElement(containerId: string): HTMLElement {
+  const anchor = document.getElementById(containerId);
+  if (!anchor) {
+    throw new Error('Phone verification could not start. Please refresh the page and try again.');
+  }
+  anchor.replaceChildren();
+  const element = document.createElement('div');
+  anchor.appendChild(element);
+  return element;
+}
+
 export async function sendPhoneOtp(
   phoneE164: string,
   recaptchaContainerId: string,
 ): Promise<ConfirmationResult> {
   const auth = phoneAuth(phoneE164);
-  verifier?.clear();
-  verifier = new RecaptchaVerifier(auth, recaptchaContainerId, { size: 'invisible' });
-  return signInWithPhoneNumber(auth, phoneE164, verifier);
+  resetVerifier();
+  verifier = new RecaptchaVerifier(auth, freshRecaptchaElement(recaptchaContainerId), {
+    size: 'invisible',
+  });
+  try {
+    return await signInWithPhoneNumber(auth, phoneE164, verifier);
+  } catch (error) {
+    resetVerifier();
+    throw error;
+  }
 }
 
 export async function confirmPhoneOtp(
@@ -68,8 +101,7 @@ export async function confirmPhoneOtp(
 ): Promise<string> {
   const credential = await confirmation.confirm(code);
   const token = await credential.user.getIdToken();
-  verifier?.clear();
-  verifier = null;
+  resetVerifier();
   await signOut(getAuth(getFirebaseApp()));
   return token;
 }

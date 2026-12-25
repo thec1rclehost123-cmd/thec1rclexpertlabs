@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import {
+  AlertIcon,
   CalendarIcon,
   CloseIcon,
   LocationIcon,
@@ -127,7 +128,10 @@ export function SlotRequestReview({
           )}
         </div>
         {!isIncoming && request.status === 'rejected' && request.rejectionReason ? (
-          <p className={styles['actionError']}>Venue response: {request.rejectionReason}</p>
+          <div className={styles['actionError']}>
+            <AlertIcon size={16} aria-hidden="true" />
+            <p>Venue response: {request.rejectionReason}</p>
+          </div>
         ) : null}
         {isIncoming && request.status === 'approved' ? (
           <VenueBookingCancellation
@@ -216,9 +220,10 @@ export function SlotRequestReview({
           </form>
         ) : null}
         {actionError ? (
-          <p className={styles['actionError']} role="alert">
-            {actionError}
-          </p>
+          <div className={styles['actionError']} role="alert">
+            <AlertIcon size={16} aria-hidden="true" />
+            <p>{actionError}</p>
+          </div>
         ) : null}
       </section>
     </div>

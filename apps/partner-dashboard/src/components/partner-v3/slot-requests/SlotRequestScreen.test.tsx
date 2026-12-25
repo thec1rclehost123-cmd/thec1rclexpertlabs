@@ -17,6 +17,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@c1rcle/icons', () => {
   const Icon = () => <svg aria-hidden="true" />;
   return {
+    AlertIcon: Icon,
     BackIcon: Icon,
     CalendarIcon: Icon,
     CloseIcon: Icon,

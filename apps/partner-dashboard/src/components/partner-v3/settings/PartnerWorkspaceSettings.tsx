@@ -63,6 +63,111 @@ async function loadSettingsStep<T>(label: string, request: Promise<T>): Promise<
   }
 }
 
+interface ProfileForm {
+  readonly name: string;
+  readonly bio: string;
+  readonly city: string;
+  readonly genres: string;
+  readonly instagram: string;
+  readonly website: string;
+  readonly capacity: string;
+  readonly facilities: string;
+}
+
+type ProfileField = keyof ProfileForm | 'photo' | 'cover';
+type ProfileErrors = Partial<Record<ProfileField, string>>;
+
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_CAPACITY = 100_000;
+const INSTAGRAM_HANDLE = /^@?[A-Za-z0-9._]{1,30}$/;
+const INSTAGRAM_URL = /^https?:\/\/(www\.)?instagram\.com\/[A-Za-z0-9._]{1,30}\/?(\?.*)?$/i;
+
+function splitList(value: string): string[] {
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function profileSnapshot(form: ProfileForm): string {
+  return JSON.stringify({
+    ...form,
+    name: form.name.trim(),
+    bio: form.bio.trim(),
+    city: form.city.trim(),
+    genres: splitList(form.genres),
+    instagram: form.instagram.trim(),
+    website: form.website.trim(),
+    capacity: form.capacity.trim(),
+    facilities: splitList(form.facilities),
+  });
+}
+
+function validateImage(file: File | null, label: string): string | undefined {
+  if (!file) return undefined;
+  if (!IMAGE_TYPES.includes(file.type)) return `${label} must be a JPG, PNG or WebP image.`;
+  if (file.size > MAX_IMAGE_BYTES) return `${label} must be 5 MB or smaller.`;
+  return undefined;
+}
+
+function validateProfile(
+  form: ProfileForm,
+  studio: StudioRole,
+  photoFile: File | null,
+  coverFile: File | null,
+): ProfileErrors {
+  const errors: ProfileErrors = {};
+  const name = form.name.trim();
+  if (!name) errors.name = 'Display name is required.';
+  else if (name.length < 2) errors.name = 'Display name must be at least 2 characters.';
+
+  const city = form.city.trim();
+  if (city && city.length < 2) errors.city = 'Enter a valid city or area.';
+
+  if (splitList(form.genres).some((item) => item.length > 50)) {
+    errors.genres = 'Each genre must be 50 characters or fewer.';
+  }
+
+  if (studio === 'venue') {
+    const capacity = form.capacity.trim();
+    if (capacity) {
+      const value = Number(capacity);
+      if (!Number.isInteger(value) || value < 1) {
+        errors.capacity = 'Capacity must be a whole number greater than 0.';
+      } else if (value > MAX_CAPACITY) {
+        errors.capacity = `Capacity cannot be more than ${MAX_CAPACITY.toLocaleString('en-IN')}.`;
+      }
+    }
+    if (splitList(form.facilities).some((item) => item.length > 50)) {
+      errors.facilities = 'Each facility must be 50 characters or fewer.';
+    }
+  }
+
+  const instagram = form.instagram.trim();
+  if (instagram && !INSTAGRAM_HANDLE.test(instagram) && !INSTAGRAM_URL.test(instagram)) {
+    errors.instagram = 'Enter an Instagram handle like @yourvenue or an instagram.com link.';
+  }
+
+  const website = form.website.trim();
+  if (website) {
+    let valid = false;
+    try {
+      const url = new URL(website);
+      valid = (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname.includes('.');
+    } catch {
+      valid = false;
+    }
+    if (!valid) errors.website = 'Enter a full website address starting with https://.';
+  }
+
+  const photoError = validateImage(photoFile, 'Profile photo');
+  if (photoError) errors.photo = photoError;
+  const coverError = validateImage(coverFile, 'Cover photo');
+  if (coverError) errors.cover = coverError;
+  return errors;
+}
+
 export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRole }) {
   const auth = useDashboardAuth();
   const organizationId = auth.profile?.activeMembership?.partnerId ?? null;
@@ -103,6 +208,43 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
   const [facilities, setFacilities] = useState('');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
+  const [baseline, setBaseline] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<ProfileErrors>({});
+
+  const profileForm: ProfileForm = {
+    name,
+    bio,
+    city,
+    genres,
+    instagram,
+    website,
+    capacity,
+    facilities,
+  };
+  const profileDirty =
+    profileSnapshot(profileForm) !== baseline || photoFile !== null || coverFile !== null;
+
+  const touchField = (field: ProfileField) => {
+    setSaved(false);
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      return Object.fromEntries(
+        Object.entries(current).filter(([key]) => key !== field),
+      );
+    });
+  };
+  // Errors render inside each field's <label>, so they are announced with the field name.
+  const fieldProps = (field: ProfileField) => ({
+    'aria-invalid': fieldErrors[field] ? true : undefined,
+  });
+  const hasFieldErrors = Object.keys(fieldErrors).length > 0;
+  const fieldError = (field: ProfileField) =>
+    fieldErrors[field] ? (
+      <small className={styles['fieldError']} role="alert">
+        {fieldErrors[field]}
+      </small>
+    ) : null;
 
   const load = useCallback(async () => {
     if (!organizationId) {
@@ -134,14 +276,27 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
       setVenueProfile(nextVenueProfile);
       setVenueMenu(nextVenueMenu);
       const publicProfile = nextVenueProfile?.public;
-      setName(publicProfile?.name ?? settings.profile.displayName ?? settings.displayName);
-      setBio(publicProfile?.description ?? settings.profile.bio ?? '');
-      setCity(publicProfile?.address.city ?? settings.profile.city ?? '');
-      setGenres((publicProfile?.genres ?? settings.profile.genres ?? []).join(', '));
-      setInstagram(nextVenueProfile?.private.socials.instagram ?? settings.profile.instagram ?? '');
-      setWebsite(nextVenueProfile?.private.socials.website ?? settings.profile.website ?? '');
-      setCapacity(publicProfile?.capacity == null ? '' : String(publicProfile.capacity));
-      setFacilities((publicProfile?.facilities ?? []).join(', '));
+      const loaded: ProfileForm = {
+        name: publicProfile?.name ?? settings.profile.displayName ?? settings.displayName,
+        bio: publicProfile?.description ?? settings.profile.bio ?? '',
+        city: publicProfile?.address.city ?? settings.profile.city ?? '',
+        genres: (publicProfile?.genres ?? settings.profile.genres ?? []).join(', '),
+        instagram:
+          nextVenueProfile?.private.socials.instagram ?? settings.profile.instagram ?? '',
+        website: nextVenueProfile?.private.socials.website ?? settings.profile.website ?? '',
+        capacity: publicProfile?.capacity == null ? '' : String(publicProfile.capacity),
+        facilities: (publicProfile?.facilities ?? []).join(', '),
+      };
+      setName(loaded.name);
+      setBio(loaded.bio);
+      setCity(loaded.city);
+      setGenres(loaded.genres);
+      setInstagram(loaded.instagram);
+      setWebsite(loaded.website);
+      setCapacity(loaded.capacity);
+      setFacilities(loaded.facilities);
+      setBaseline(profileSnapshot(loaded));
+      setFieldErrors({});
       setState('ready');
     } catch (cause) {
       setState('error');
@@ -155,38 +310,48 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
 
   const saveProfile = async () => {
     if (!organizationId || !data) return;
-    setSaving(true);
     setError(null);
     setSaved(false);
+    if (!profileDirty) {
+      setError('No changes to save.');
+      return;
+    }
+    const errors = validateProfile(profileForm, studio, photoFile, coverFile);
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+    const savedForm: ProfileForm = {
+      ...profileForm,
+      name: name.trim(),
+      bio: bio.trim(),
+      city: city.trim(),
+      instagram: instagram.trim(),
+      website: website.trim(),
+      capacity: capacity.trim(),
+    };
+    setSaving(true);
     try {
       let photoUrl = venueProfile?.public.photoUrl ?? data.profile.photoUrl ?? null;
       let coverUrl = venueProfile?.public.coverUrl ?? data.profile.coverUrl ?? null;
       if (photoFile) photoUrl = await uploadPartnerProfileImage(organizationId, photoFile);
       if (coverFile) coverUrl = await uploadPartnerProfileImage(organizationId, coverFile);
-      const genreList = genres
-        .split(',')
-        .map((item) => item.trim())
-        .filter(Boolean);
+      const genreList = splitList(savedForm.genres);
       if (studio === 'venue' && venue && venueProfile) {
         const next = await updateVenueProfile(venue.id, organizationId, venue.version, {
           public: {
-            name: name.trim(),
-            description: bio,
+            name: savedForm.name,
+            description: savedForm.bio,
             photoUrl,
             coverUrl,
             genres: genreList,
-            capacity: capacity.trim() ? Number(capacity) : null,
-            facilities: facilities
-              .split(',')
-              .map((item) => item.trim())
-              .filter(Boolean),
-            address: { ...venueProfile.public.address, city },
+            capacity: savedForm.capacity ? Number(savedForm.capacity) : null,
+            facilities: splitList(savedForm.facilities),
+            address: { ...venueProfile.public.address, city: savedForm.city },
           },
           private: {
             socials: {
               ...venueProfile.private.socials,
-              ...(instagram ? { instagram } : {}),
-              ...(website ? { website } : {}),
+              ...(savedForm.instagram ? { instagram: savedForm.instagram } : {}),
+              ...(savedForm.website ? { website: savedForm.website } : {}),
             },
           },
         });
@@ -195,12 +360,12 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
       } else {
         const update: UpdatePartnerSettingsInput = {
           profile: {
-            displayName: name.trim(),
-            bio,
-            city,
+            displayName: savedForm.name,
+            bio: savedForm.bio,
+            city: savedForm.city,
             genres: genreList,
-            instagram,
-            ...(website ? { website } : {}),
+            instagram: savedForm.instagram,
+            ...(savedForm.website ? { website: savedForm.website } : {}),
             photoUrl,
             coverUrl,
           },
@@ -208,8 +373,16 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
         const next = await updatePartnerSettings(organizationId, update);
         setData(next);
       }
+      setName(savedForm.name);
+      setBio(savedForm.bio);
+      setCity(savedForm.city);
+      setInstagram(savedForm.instagram);
+      setWebsite(savedForm.website);
+      setCapacity(savedForm.capacity);
+      setBaseline(profileSnapshot(savedForm));
       setPhotoFile(null);
       setCoverFile(null);
+      setFileInputKey((key) => key + 1);
       setSaved(true);
     } catch (cause) {
       setError(describeApiError(cause, 'Your profile could not be saved.'));
@@ -254,7 +427,7 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
         <p>Manage your {studio} profile and account.</p>
       </header>
       {error ? (
-        <p className={styles['error']} role="alert">
+        <p className={`${styles['error'] ?? ''} ${styles['banner'] ?? ''}`} role="alert">
           {error}
         </p>
       ) : null}
@@ -288,41 +461,56 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
                 <h2>Public profile</h2>
                 <p>This is what partners see when they view your profile.</p>
               </div>
+              {studio === 'venue' && venue ? <VenueIdCard venueId={venue.id} /> : null}
               <div className={styles['mediaRow']}>
                 <label>
                   Profile photo
                   <input
+                    key={`photo-${String(fileInputKey)}`}
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
                     disabled={!canEdit}
+                    {...fieldProps('photo')}
                     onChange={(event) => {
+                      touchField('photo');
                       setPhotoFile(event.target.files?.[0] ?? null);
                     }}
                   />
+                  {fieldError('photo')}
                 </label>
                 <label>
                   Cover photo
                   <input
+                    key={`cover-${String(fileInputKey)}`}
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
                     disabled={!canEdit}
+                    {...fieldProps('cover')}
                     onChange={(event) => {
+                      touchField('cover');
                       setCoverFile(event.target.files?.[0] ?? null);
                     }}
                   />
+                  {fieldError('cover')}
                 </label>
               </div>
               <div className={styles['formGrid']}>
                 <label>
-                  Display name
+                  <span>
+                    Display name <span aria-hidden="true">*</span>
+                  </span>
                   <input
+                    required
                     value={name}
+                    {...fieldProps('name')}
                     maxLength={200}
                     disabled={!canEdit}
                     onChange={(event) => {
+                      touchField('name');
                       setName(event.target.value);
                     }}
                   />
+                  {fieldError('name')}
                 </label>
                 {studio === 'promoter' ? (
                   <label>
@@ -335,23 +523,29 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
                   City or area
                   <input
                     value={city}
+                    {...fieldProps('city')}
                     maxLength={100}
                     disabled={!canEdit}
                     onChange={(event) => {
+                      touchField('city');
                       setCity(event.target.value);
                     }}
                   />
+                  {fieldError('city')}
                 </label>
                 <label>
                   Genres
                   <input
                     value={genres}
+                    {...fieldProps('genres')}
                     maxLength={500}
                     disabled={!canEdit}
                     onChange={(event) => {
+                      touchField('genres');
                       setGenres(event.target.value);
                     }}
                   />
+                  {fieldError('genres')}
                   <small>Separate genres with commas.</small>
                 </label>
                 {studio === 'venue' ? (
@@ -359,49 +553,66 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
                     Capacity
                     <input
                       type="number"
-                      min="0"
+                      inputMode="numeric"
+                      min="1"
+                      max={MAX_CAPACITY}
+                      step="1"
                       value={capacity}
+                      {...fieldProps('capacity')}
                       disabled={!canEdit}
                       onChange={(event) => {
+                        touchField('capacity');
                         setCapacity(event.target.value);
                       }}
                     />
+                    {fieldError('capacity')}
                   </label>
                 ) : null}
                 <label>
                   Instagram
                   <input
+                    placeholder="@yourhandle"
                     value={instagram}
+                    {...fieldProps('instagram')}
                     maxLength={200}
                     disabled={!canEdit}
                     onChange={(event) => {
+                      touchField('instagram');
                       setInstagram(event.target.value);
                     }}
                   />
+                  {fieldError('instagram')}
                 </label>
                 <label>
                   Website
                   <input
                     type="url"
+                    placeholder="https://"
                     value={website}
+                    {...fieldProps('website')}
                     maxLength={500}
                     disabled={!canEdit}
                     onChange={(event) => {
+                      touchField('website');
                       setWebsite(event.target.value);
                     }}
                   />
+                  {fieldError('website')}
                 </label>
                 {studio === 'venue' ? (
                   <label>
                     Facilities
                     <input
                       value={facilities}
+                      {...fieldProps('facilities')}
                       maxLength={1000}
                       disabled={!canEdit}
                       onChange={(event) => {
+                        touchField('facilities');
                         setFacilities(event.target.value);
                       }}
                     />
+                    {fieldError('facilities')}
                     <small>Separate facilities with commas.</small>
                   </label>
                 ) : null}
@@ -410,23 +621,29 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
                 About
                 <textarea
                   value={bio}
+                  {...fieldProps('bio')}
                   maxLength={2000}
                   rows={5}
                   disabled={!canEdit}
                   onChange={(event) => {
+                    touchField('bio');
                     setBio(event.target.value);
                   }}
                 />
+                {fieldError('bio')}
               </label>
               {saved ? (
                 <p className={styles['success']} role="status">
                   Profile saved.
                 </p>
               ) : null}
+              {hasFieldErrors ? (
+                <p className={styles['formError']}>Fix the highlighted fields before saving.</p>
+              ) : null}
               <button
                 className={styles['primary']}
                 type="button"
-                disabled={!canEdit || saving || (studio === 'venue' && !venue)}
+                disabled={!canEdit || saving || !profileDirty || (studio === 'venue' && !venue)}
                 onClick={() => void saveProfile()}
               >
                 {saving ? 'Saving…' : 'Save profile'}
@@ -508,6 +725,32 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
         </section>
       </div>
     </main>
+  );
+}
+
+function VenueIdCard({ venueId }: { readonly venueId: string }) {
+  const [copyMessage, setCopyMessage] = useState('');
+  const copyVenueId = async () => {
+    try {
+      await navigator.clipboard.writeText(venueId);
+      setCopyMessage('Venue ID copied.');
+    } catch {
+      setCopyMessage('Copy is unavailable. Select and copy the ID manually.');
+    }
+  };
+  return (
+    <div className={styles['venueIdCard']}>
+      <div className={styles['venueIdValue']}>
+        <span>Venue ID</span>
+        <code>{venueId}</code>
+      </div>
+      <button type="button" onClick={() => void copyVenueId()}>
+        Copy
+      </button>
+      <p role="status" className={styles['venueIdStatus']}>
+        {copyMessage}
+      </p>
+    </div>
   );
 }
 
