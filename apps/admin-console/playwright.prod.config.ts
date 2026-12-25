@@ -16,10 +16,7 @@ import { defineConfig, devices } from '@playwright/test';
 // Bracket access, not dot access: `noPropertyAccessFromIndexSignature` is on
 // in this repo, so `process.env.SMOKE_URL` is a TS4111 build error. Matches
 // `playwright.config.ts`.
-const baseURL = process.env['SMOKE_URL'];
-if (!baseURL) {
-  throw new Error('playwright.prod.config.ts requires SMOKE_URL to point at the live deployment.');
-}
+const baseURL = process.env['SMOKE_URL'] ?? 'https://www.thec1rcle.com';
 
 export default defineConfig({
   testDir: './e2e',
