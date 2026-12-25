@@ -1,5 +1,5 @@
 import { suspendOrganization } from '@c1rcle/core/domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createV2Services } from '../../../lib/v2-services.js';
 import { seedApprovedPartnerOrganization } from '../../../test-utils/approved-partner-organization.js';
@@ -199,6 +199,62 @@ describe('answering', () => {
   });
 });
 
+describe('host city on the list', () => {
+  /** A promoter connected to a host org, read back the way the Partners tab does. */
+  async function listedHostCity(
+    server: Server,
+    settings: Parameters<typeof seedApprovedPartnerOrganization>[0]['settings'],
+  ) {
+    const promoter = await createOrganization(server);
+    const host = await seedApprovedPartnerOrganization({
+      name: 'Host Org',
+      slug: `host-org-${++keySeq}`,
+      capabilities: ['host'],
+      settings,
+    });
+    const created = await server.inject({
+      method: 'POST',
+      url: '/promoter-connections',
+      headers: write(promoter),
+      payload: { counterpartyId: host.id, targetType: 'host', initiatedBy: 'promoter' },
+    });
+    expect(created.statusCode).toBe(201);
+
+    const listed = await server.inject({
+      method: 'GET',
+      url: `/organizations/${promoter}/promoter-connections`,
+      headers: read(promoter),
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json().items).toHaveLength(1);
+    return listed.json().items[0].targetCity;
+  }
+
+  it('returns the city the host saved on its profile', async () => {
+    const server = await buildServer();
+    expect(await listedHostCity(server, { partnerProfile: { city: 'Mumbai' } })).toBe('Mumbai');
+    await server.close();
+  });
+
+  it('returns null when the host has no city or cleared it', async () => {
+    const server = await buildServer();
+    expect(await listedHostCity(server, {})).toBeNull();
+    expect(await listedHostCity(server, { partnerProfile: { city: '' } })).toBeNull();
+    await server.close();
+  });
+
+  it('withholds the city when the host hides its profile', async () => {
+    const server = await buildServer();
+    expect(
+      await listedHostCity(server, {
+        partnerProfile: { city: 'Mumbai' },
+        partnerPrivacy: { profileVisible: false },
+      }),
+    ).toBeNull();
+    await server.close();
+  });
+});
+
 describe('counterparty validation', () => {
   it('404s a request addressed to an organization that does not exist', async () => {
     const server = await buildServer();
@@ -236,6 +292,79 @@ describe('counterparty validation', () => {
     // Non-active reads as not-found — same bar the discovery browse applies,
     // and a 404 cannot be used to probe for suspended tenants.
     expect(response.statusCode).toBe(404);
+    await server.close();
+  });
+});
+
+describe('clicking Connect again with the same key', () => {
+  const connect = (server: Server, promoter: string, target: string, key: string) =>
+    server.inject({
+      method: 'POST',
+      url: '/promoter-connections',
+      headers: { ...read(promoter), 'idempotency-key': key },
+      payload: { counterpartyId: target, targetType: 'venue', initiatedBy: 'promoter' },
+    });
+
+  it('repeats the real refusal, then succeeds once the cause is gone', async () => {
+    const server = await buildServer();
+    const promoter = await createOrganization(server);
+    const target = `late-org-${++keySeq}`;
+    const key = `retry-key-${keySeq}`;
+
+    // Nothing was saved, so the second click must not read "failed partway".
+    for (const click of [1, 2]) {
+      const refused = await connect(server, promoter, target, key);
+      expect(refused.statusCode, `click ${click}`).toBe(404);
+      expect(refused.json().message).not.toContain('Idempotency-Key');
+    }
+
+    await seedApprovedPartnerOrganization({ id: target, name: 'Late Org', slug: target });
+    const accepted = await connect(server, promoter, target, key);
+    expect(accepted.statusCode).toBe(201);
+
+    // A success is still stored: one more click replays it, never duplicates it.
+    const replayed = await connect(server, promoter, target, key);
+    expect(replayed.statusCode).toBe(201);
+    expect(replayed.json().id).toBe(accepted.json().id);
+    await server.close();
+  });
+
+  it('repeats the duplicate-request reason instead of locking the key', async () => {
+    const server = await buildServer();
+    const { promoter, target } = await pending(server);
+    const key = `retry-key-${++keySeq}`;
+
+    for (const click of [1, 2]) {
+      const refused = await connect(server, promoter, target, key);
+      expect(refused.statusCode, `click ${click}`).toBe(400);
+      expect(refused.json().message).toBe(
+        'You already have a request or connection with this partner',
+      );
+    }
+    await server.close();
+  });
+
+  it('still locks the key when the connection may already have been saved', async () => {
+    const server = await buildServer();
+    const promoter = await createOrganization(server);
+    const target = await createOrganization(server);
+    const key = `retry-key-${++keySeq}`;
+    const repo = createV2Services().repos().promoterConnections;
+    const realSave = repo.save.bind(repo);
+    const save = vi.spyOn(repo, 'save').mockImplementationOnce(async (connection) => {
+      await realSave(connection);
+      throw new Error('connection lost after the write');
+    });
+
+    try {
+      const first = await connect(server, promoter, target, key);
+      expect(first.statusCode).toBe(500);
+      const second = await connect(server, promoter, target, key);
+      expect(second.statusCode).toBe(409);
+      expect(save).toHaveBeenCalledTimes(1);
+    } finally {
+      save.mockRestore();
+    }
     await server.close();
   });
 });

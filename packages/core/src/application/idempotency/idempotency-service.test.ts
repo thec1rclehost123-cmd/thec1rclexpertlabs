@@ -110,6 +110,45 @@ describe('IdempotencyService (B08)', () => {
     expect(persisted).toHaveLength(1); // the retry never re-ran work → one record only
   });
 
+  it('releases the key when the command says the refusal happened before any write', async () => {
+    const { service } = makeService();
+    let calls = 0;
+    const cmd = command({
+      work: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('refused before write');
+        return { statusCode: 201, body: { id: 'evt_1' } };
+      },
+      nothingWasWritten: (error) =>
+        error instanceof Error && error.message === 'refused before write',
+    });
+
+    // The caller still sees the real refusal, and the same key may try again.
+    await expect(service.executeOnce(cmd)).rejects.toThrow('refused before write');
+    await expect(service.executeOnce(cmd)).resolves.toMatchObject({
+      replayed: false,
+      statusCode: 201,
+    });
+    await expect(service.executeOnce(cmd)).resolves.toMatchObject({ replayed: true });
+    expect(calls).toBe(2);
+  });
+
+  it('keeps the key locked for any error the command does not vouch for', async () => {
+    const { service } = makeService();
+    let calls = 0;
+    const cmd = command({
+      work: async () => {
+        calls += 1;
+        throw new Error('emit failed after write');
+      },
+      nothingWasWritten: () => false,
+    });
+
+    await expect(service.executeOnce(cmd)).rejects.toThrow('emit failed after write');
+    await expect(service.executeOnce(cmd)).rejects.toMatchObject({ code: 'idempotency_failed' });
+    expect(calls).toBe(1);
+  });
+
   it('expired records are not replayed (TTL authority)', async () => {
     let now = 1_000_000;
     const store = new MemoryIdempotencyStore({ ttlMs: 100, now: () => now });

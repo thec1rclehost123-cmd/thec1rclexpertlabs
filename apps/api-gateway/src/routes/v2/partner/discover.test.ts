@@ -6,6 +6,7 @@ import { buildPartnerTestServer } from '../../../test-utils/partner-test-server.
 import partnerDiscoveryRoutes from './discover.js';
 import partnerOrganizationRoutes from './organizations.js';
 import partnerPartnershipRoutes from './partnerships.js';
+import promoterConnectionRoutes from './promoter-connections.js';
 import partnerVenueRoutes from './venues.js';
 
 /**
@@ -24,6 +25,7 @@ const buildServer = () =>
       partnerOrganizationRoutes,
       partnerVenueRoutes,
       partnerPartnershipRoutes,
+      promoterConnectionRoutes,
       partnerDiscoveryRoutes,
     ],
   });
@@ -78,6 +80,39 @@ describe('partner discovery', () => {
     await server.close();
   });
 
+  it('returns the city a host saved on its profile, and null when it has none', async () => {
+    const server = await buildServer();
+    const mine = await createOrganization(server, 'City Base');
+    await seedApprovedPartnerOrganization({
+      name: 'Citycheck Mumbai Host',
+      slug: `citycheck-mumbai-${++keySeq}`,
+      settings: { partnerProfile: { city: 'Mumbai' } },
+    });
+    await seedApprovedPartnerOrganization({
+      name: 'Citycheck Blank Host',
+      slug: `citycheck-blank-${++keySeq}`,
+      settings: { partnerProfile: { city: '' } },
+    });
+
+    const response = await server.inject({
+      method: 'GET',
+      url: `/organizations/${mine}/discover-partners?type=host&q=citycheck&limit=20`,
+      headers: read(mine),
+    });
+
+    expect(response.statusCode).toBe(200);
+    const cityByName = Object.fromEntries(
+      response
+        .json()
+        .items.map((item: { name: string; city: string | null }) => [item.name, item.city]),
+    );
+    expect(cityByName).toEqual({
+      'Citycheck Mumbai Host': 'Mumbai',
+      'Citycheck Blank Host': null,
+    });
+    await server.close();
+  });
+
   it('lists other orgs venues as venue candidates with the partnership key', async () => {
     const server = await buildServer();
     const mine = await createOrganization(server, 'My Host Org');
@@ -128,6 +163,80 @@ describe('partner discovery', () => {
       .json()
       .items.map((item: { organizationId: string }) => item.organizationId);
     expect(ids).not.toContain(hostOrg);
+    await server.close();
+  });
+
+  it('hides a venue while the promoter has a pending or active connection to its owner', async () => {
+    const server = await buildServer();
+    const promoter = await createOrganization(server, 'Connecting Promoter');
+    const venueOrg = await createOrganization(server, 'Connected Venue Owner');
+    const connectedVenue = await createVenue(server, venueOrg, 'Connected Club');
+    const otherOrg = await createOrganization(server, 'Other Venue Owner');
+    const otherVenue = await createVenue(server, otherOrg, 'Other Club');
+    const venueIds = async (): Promise<string[]> => {
+      const response = await server.inject({
+        method: 'GET',
+        url: `/organizations/${promoter}/discover-partners?type=venue&limit=100`,
+        headers: read(promoter),
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json().items.map((item: { id: string }) => item.id);
+    };
+    expect(await venueIds()).toEqual(expect.arrayContaining([connectedVenue, otherVenue]));
+
+    const requested = await server.inject({
+      method: 'POST',
+      url: '/promoter-connections',
+      headers: write(promoter),
+      payload: { counterpartyId: venueOrg, targetType: 'venue', initiatedBy: 'promoter' },
+    });
+    expect(requested.statusCode).toBe(201);
+    const whilePending = await venueIds();
+    expect(whilePending).not.toContain(connectedVenue);
+    expect(whilePending).toContain(otherVenue);
+
+    const connectionUrl = `/promoter-connections/${requested.json().id as string}`;
+    const approved = await server.inject({
+      method: 'POST',
+      url: `${connectionUrl}/approve`,
+      headers: write(venueOrg),
+    });
+    expect(approved.json()).toMatchObject({ status: 'active' });
+    expect(await venueIds()).not.toContain(connectedVenue);
+
+    // Once the connection ends a new request is allowed, so the venue returns.
+    const revoked = await server.inject({
+      method: 'POST',
+      url: `${connectionUrl}/revoke`,
+      headers: write(promoter),
+    });
+    expect(revoked.json()).toMatchObject({ status: 'revoked' });
+    expect(await venueIds()).toContain(connectedVenue);
+    await server.close();
+  });
+
+  it('keeps a venue visible to a host whose only link to its owner is as a promoter target', async () => {
+    // A promoter connection does not stop a host↔venue partnership, so hiding
+    // the venue here would remove a request the host can still send.
+    const server = await buildServer();
+    const host = await createOrganization(server, 'Targeted Host');
+    const promoterWithVenue = await createOrganization(server, 'Promoter With Venue');
+    const venueId = await createVenue(server, promoterWithVenue, 'Promoter Owned Club');
+    const requested = await server.inject({
+      method: 'POST',
+      url: '/promoter-connections',
+      headers: write(promoterWithVenue),
+      payload: { counterpartyId: host, targetType: 'host', initiatedBy: 'promoter' },
+    });
+    expect(requested.statusCode).toBe(201);
+
+    const response = await server.inject({
+      method: 'GET',
+      url: `/organizations/${host}/discover-partners?type=venue&limit=100`,
+      headers: read(host),
+    });
+
+    expect(response.json().items.map((item: { id: string }) => item.id)).toContain(venueId);
     await server.close();
   });
 

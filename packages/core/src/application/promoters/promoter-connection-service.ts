@@ -91,7 +91,7 @@ export class PromoterConnectionService {
     const existing = await this.repo.findByPair(promoterId, targetId);
     if (existing && isConnectionLive(existing)) {
       // v1's "BUG-2" fix: block on pending OR active, not pending alone.
-      throw new InvalidOperationError('A live connection already exists for this pair');
+      throw new InvalidOperationError('You already have a request or connection with this partner');
     }
     if (existing && existing.status === 'blocked') {
       throw new InvalidOperationError('This connection is blocked');
@@ -216,6 +216,8 @@ export class PromoterConnectionService {
       const targetOrg = targetOrgByName.get(connection.targetId);
       const promoterVisible = promoterOrg?.settings.partnerPrivacy?.profileVisible ?? true;
       const targetVisible = targetOrg?.settings.partnerPrivacy?.profileVisible ?? true;
+      // A cleared city is stored as '' and means "no city".
+      const targetCity = targetOrg?.settings.partnerProfile?.city?.trim() ?? '';
       return {
         connection,
         promoterName: promoterOrg
@@ -226,7 +228,9 @@ export class PromoterConnectionService {
           ? (targetOrg.settings.partnerProfile?.displayName ?? targetOrg.name)
           : null,
         targetSlug: targetOrg?.slug ?? null,
-        targetCity: null,
+        // Part of the host's profile, so it follows the same visibility rule as
+        // the bio and photo.
+        targetCity: targetVisible && targetCity !== '' ? targetCity : null,
         promoterPhotoUrl: promoterVisible
           ? (promoterOrg?.settings.partnerProfile?.photoUrl ?? null)
           : null,

@@ -23,6 +23,8 @@ export interface RunIdempotentOptions<T> {
   context: { path: Record<string, unknown>; body: unknown };
   /** The single service call. Returns the already-response-validated body. */
   run: () => Promise<{ statusCode: number; body: T }>;
+  /** Opt-in key release for pre-write refusals — see `IdempotentCommand`. */
+  nothingWasWritten?: (error: unknown) => boolean;
 }
 
 export type IdempotentRouteResult<T> = IdempotentResult<T>;
@@ -51,6 +53,7 @@ export async function runIdempotent<T>(
       const result = await options.run();
       return { statusCode: result.statusCode, body: result.body };
     },
+    nothingWasWritten: options.nothingWasWritten,
   });
 }
 

@@ -28,6 +28,12 @@ export interface IdempotentCommand<T> {
   requestHash: string;
   /** The business work; runs at most once per key. */
   work: () => Promise<{ statusCode: number; body: T }>;
+  /**
+   * Opt-in: return true only for errors `work` can throw exclusively BEFORE
+   * its first durable write. The key is then released, so a retry runs again
+   * and gets the real answer. Omitted → every failure keeps the key locked.
+   */
+  nothingWasWritten?: (error: unknown) => boolean;
 }
 
 export interface IdempotentResult<T> {
@@ -67,7 +73,8 @@ export class IdempotencyService {
    * must inspect the original outcome, not blindly retry. (This is the one
    * deliberate deviation from "release on failure": it trades a clean retry of
    * genuinely-failed commands for a guarantee that a partially-persisted one
-   * can never run twice.)
+   * can never run twice.) A command may opt out per error with
+   * `nothingWasWritten`, for refusals it knows precede any write.
    */
   async executeOnce<T>(command: IdempotentCommand<T>): Promise<IdempotentResult<T>> {
     const key = buildIdempotencyKey(command.idempotencyKey, command.actorId, command.commandName);
@@ -96,6 +103,10 @@ export class IdempotencyService {
       await this.store.complete(key, result.statusCode, result.body);
       return { replayed: false, ...result };
     } catch (error) {
+      if (command.nothingWasWritten?.(error)) {
+        await this.store.release(key).catch(() => {});
+        throw error;
+      }
       await this.store.fail(key).catch(() => {});
       this.logger?.warn(
         `Idempotent command failed; claim marked FAILED (${command.commandName}:${command.idempotencyKey})`,

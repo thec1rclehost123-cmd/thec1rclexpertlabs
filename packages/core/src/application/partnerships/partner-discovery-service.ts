@@ -98,8 +98,13 @@ export class PartnerDiscoveryService {
       if (p.venueOrganizationId !== organizationId) livePartnerOrgIds.add(p.venueOrganizationId);
     }
     const liveConnectionOrgIds = new Set<EntityId>();
+    // Targets the caller reached out to (or was invited by) as the promoter.
+    // Only these hide venues: being someone else's target does not stop the
+    // caller from requesting a host↔venue partnership with that org.
+    const connectedTargetIds = new Set<EntityId>();
     for (const c of connections.items) {
       if (!isConnectionLive(c)) continue;
+      if (c.promoterId === organizationId) connectedTargetIds.add(c.targetId);
       if (c.promoterId !== organizationId) liveConnectionOrgIds.add(c.promoterId);
       if (c.targetId !== organizationId) liveConnectionOrgIds.add(c.targetId);
     }
@@ -128,12 +133,14 @@ export class PartnerDiscoveryService {
         if (kind === null || !matchesQ(org.name)) continue;
         if (org.settings.partnerPrivacy?.profileVisible === false) continue;
         const profile = org.settings.partnerProfile ?? {};
+        // A cleared city is stored as '' and means "no city".
+        const city = profile.city?.trim() ?? '';
         items.push({
           id: org.id,
           kind,
           name: profile.displayName ?? org.name,
           slug: org.slug,
-          city: null,
+          city: city === '' ? null : city,
           verified: false,
           organizationId: org.id,
           venueId: null,
@@ -150,6 +157,10 @@ export class PartnerDiscoveryService {
       for (const venue of venues) {
         if (venue.organizationId === organizationId) continue;
         if (liveVenueIds.has(venue.id)) continue;
+        // A connection is held with the venue's owning org (one live per pair);
+        // some older rows name the venue itself.
+        if (connectedTargetIds.has(venue.organizationId) || connectedTargetIds.has(venue.id))
+          continue;
         const owner = venueOwnerById.get(venue.organizationId);
         if (
           !owner ||

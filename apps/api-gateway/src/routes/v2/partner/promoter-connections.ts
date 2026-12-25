@@ -7,6 +7,7 @@ import {
   resolvePartnershipSchema,
   paginatedSchema,
 } from '@c1rcle/contracts/client';
+import { InvalidOperationError, OrganizationNotFoundError } from '@c1rcle/core/domain';
 import { z } from 'zod';
 
 import type { PromoterConnectionWithNames } from '@c1rcle/core/application';
@@ -116,6 +117,11 @@ export default async function promoterConnectionRoutes(fastify: FastifyInstance)
           if (validated === undefined) throw new Error('v2 response validation failed');
           return { statusCode: 201, body: validated };
         },
+        // `request` raises these two only while checking the pair, before it
+        // saves. Without this, a second click on Connect reads "failed partway"
+        // instead of the real reason.
+        nothingWasWritten: (error) =>
+          error instanceof OrganizationNotFoundError || error instanceof InvalidOperationError,
       }).catch((error: unknown) =>
         isIdempotencyConflict(error)
           ? mapDomainError(reply, request, body.counterpartyId, error, {
