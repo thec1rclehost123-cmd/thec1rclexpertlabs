@@ -14,6 +14,8 @@ import { useState } from 'react';
 import { isApiClientError } from '@c1rcle/api-client';
 import { signup } from '@c1rcle/auth';
 
+import { authErrorMessage } from '@/lib/auth/auth-error-message';
+
 export default function SignupPage() {
   const router = useRouter();
   const [displayName, setDisplayName] = useState('');
@@ -45,22 +47,16 @@ export default function SignupPage() {
       await signup({ displayName, email, password });
       router.push('/onboard');
     } catch (err: unknown) {
-      if (isApiClientError(err)) {
-        if (err.fieldErrors) {
-          const formatted: Record<string, string> = {};
-          for (const [key, msgs] of Object.entries(err.fieldErrors)) {
-            if (msgs[0]) {
-              formatted[key] = msgs[0];
-            }
+      if (isApiClientError(err) && err.fieldErrors) {
+        const formatted: Record<string, string> = {};
+        for (const [key, msgs] of Object.entries(err.fieldErrors)) {
+          if (msgs[0]) {
+            formatted[key] = msgs[0];
           }
-          setFieldErrors(formatted);
         }
-        setError(err.message || 'Signup failed. Please try again.');
-      } else if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('An unexpected error occurred during signup.');
+        setFieldErrors(formatted);
       }
+      setError(authErrorMessage(err, 'Signup failed. Please try again.'));
     } finally {
       setLoading(false);
     }

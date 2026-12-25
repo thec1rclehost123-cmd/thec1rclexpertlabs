@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   auth: { user: null as any, loading: false, isApproved: false },
   sessionUser: { emailVerified: true } as any,
   refreshSession: vi.fn(),
+  signOut: vi.fn(),
   getMine: vi.fn(),
   getPromoterAgreement: vi.fn(),
   acceptPromoterAgreement: vi.fn(),
@@ -66,7 +67,7 @@ vi.mock('@/components/providers/DashboardAuthProvider', () => ({
     isApproved: mocks.auth.isApproved,
     signIn: vi.fn(),
     signUp: vi.fn(),
-    signOut: vi.fn(),
+    signOut: mocks.signOut,
   }),
 }));
 vi.mock('@/lib/firebase/phone-auth', () => ({
@@ -339,6 +340,32 @@ describe('Partner onboarding wizard', () => {
     });
   });
 
+  describe('email verification', () => {
+    async function openEmailStep() {
+      mocks.auth.user = { email: 'typo@example.invalid', emailVerified: false };
+      mocks.sendOtp.mockResolvedValue(undefined);
+      const user = userEvent.setup();
+      render(<OnboardingPage />);
+      await screen.findByText('Confirm Your Email');
+      return user;
+    }
+
+    it('waits as long as the gateway does before offering another code', async () => {
+      const user = await openEmailStep();
+      await user.click(screen.getByRole('button', { name: /send code/i }));
+      expect(await screen.findByRole('button', { name: /Resend in (60|59)s/ })).toBeDisabled();
+    });
+
+    it('starts a different account for a different email', async () => {
+      const user = await openEmailStep();
+      expect(screen.getByLabelText('Email Address')).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: 'Use a different email' }));
+      expect(await screen.findByText('Create Your Account')).toBeInTheDocument();
+      expect(mocks.signOut).toHaveBeenCalledOnce();
+      expect(screen.getByLabelText('Email Address')).toBeEnabled();
+    });
+  });
+
   describe('phone verification gating', () => {
     async function openPhoneStep() {
       mocks.getMine.mockRejectedValue(
@@ -359,6 +386,21 @@ describe('Partner onboarding wizard', () => {
       await user.click(screen.getByRole('button', { name: /send sms code/i }));
       expect(await screen.findByText(/valid 10-digit Indian mobile number/i)).toBeInTheDocument();
       expect(mocks.sendPhoneOtp).not.toHaveBeenCalled();
+    });
+
+    it('explains a Firebase failure and lets the applicant try again', async () => {
+      mocks.sendPhoneOtp.mockRejectedValueOnce(
+        Object.assign(new Error('Firebase: Error (auth/captcha-check-failed).'), {
+          code: 'auth/captcha-check-failed',
+        }),
+      );
+      const { user } = await openPhoneStep();
+      fireEvent.change(screen.getByPlaceholderText('+91 98765 43210'), {
+        target: { value: '+919876543210' },
+      });
+      await user.click(screen.getByRole('button', { name: /send sms code/i }));
+      expect(await screen.findByText(/security check did not pass/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /send sms code/i })).toBeEnabled();
     });
 
     it('formats phone numbers in Indian style with 5-5 spacing and caps at 10 digits', async () => {

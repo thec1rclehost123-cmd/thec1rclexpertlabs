@@ -9,6 +9,11 @@ const mocks = vi.hoisted(() => ({
   status: 'authenticated',
   hydrated: true,
   mustChangePassword: false,
+  emailVerified: true,
+  logout: vi.fn(),
+  refresh: vi.fn(),
+  sendOtp: vi.fn(),
+  verifyOtp: vi.fn(),
   acceptInvitation: vi.fn(),
   listMyInvitations: vi.fn(),
   setActiveOrg: vi.fn(),
@@ -16,7 +21,10 @@ const mocks = vi.hoisted(() => ({
   resolveLandingPath: vi.fn(),
 }));
 
+vi.mock('@/lib/onboarding/otp', () => ({ sendOtp: mocks.sendOtp, verifyOtp: mocks.verifyOtp }));
 vi.mock('@c1rcle/auth', () => ({
+  logout: mocks.logout,
+  refresh: mocks.refresh,
   useSessionStore: () => ({
     status: mocks.status,
     hydrated: mocks.hydrated,
@@ -30,6 +38,7 @@ vi.mock('@c1rcle/auth', () => ({
               role: 'partner',
               avatarUrl: null,
               mustChangePassword: mocks.mustChangePassword,
+              emailVerified: mocks.emailVerified,
             },
           }
         : null,
@@ -76,6 +85,7 @@ beforeEach(() => {
   mocks.status = 'authenticated';
   mocks.hydrated = true;
   mocks.mustChangePassword = false;
+  mocks.emailVerified = true;
   mocks.resolveLandingPath.mockResolvedValue('/partner/venue/overview');
 });
 
@@ -170,6 +180,68 @@ describe('AcceptInvitationClient', () => {
     expect(await screen.findByText('This invite is no longer valid')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open dashboard' })).toBeInTheDocument();
+  });
+
+  it('verifies the email first, then accepts without another click', async () => {
+    mocks.emailVerified = false;
+    mocks.sendOtp.mockResolvedValue(undefined);
+    mocks.verifyOtp.mockResolvedValue(undefined);
+    mocks.refresh.mockImplementation(() => {
+      mocks.emailVerified = true;
+      return Promise.resolve(true);
+    });
+    mocks.acceptInvitation.mockResolvedValue(organization);
+    const view = render(<AcceptInvitationClient invitationId="inv-1" emailHint={null} />);
+
+    expect(screen.getByRole('heading', { name: 'Verify your email' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    fireEvent.change(await screen.findByLabelText('6-digit code'), { target: { value: '123456' } });
+    expect(mocks.sendOtp).toHaveBeenCalledWith('staff@example.com');
+    expect(screen.getByRole('button', { name: /Resend in \d+s/ })).toBeDisabled();
+    expect(mocks.acceptInvitation).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Verify and join' }));
+    await waitFor(() => {
+      expect(mocks.refresh).toHaveBeenCalled();
+    });
+    expect(mocks.verifyOtp).toHaveBeenCalledWith('staff@example.com', '123456');
+    view.rerender(<AcceptInvitationClient invitationId="inv-1" emailHint={null} />);
+    await waitFor(() => {
+      expect(mocks.replace).toHaveBeenCalledWith('/partner/venue/overview');
+    });
+  });
+
+  it('offers another account when signed in with the wrong email', async () => {
+    mocks.logout.mockResolvedValue(undefined);
+    mocks.acceptInvitation.mockRejectedValue(
+      new ApiClientError({
+        code: 'forbidden',
+        message: 'This invitation was sent to a different email.',
+        status: 403,
+        requestId: undefined,
+        fieldErrors: undefined,
+      }),
+    );
+    renderClient();
+
+    expect(await screen.findByText('Use the invited email')).toBeInTheDocument();
+    expect(screen.queryByText(/fresh invite/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with another email' }));
+    expect(mocks.logout).toHaveBeenCalledOnce();
+  });
+
+  it('says when the invitation does not exist', async () => {
+    mocks.acceptInvitation.mockRejectedValue(
+      new ApiClientError({
+        code: 'not_found',
+        message: 'We could not find it.',
+        status: 404,
+        requestId: undefined,
+        fieldErrors: undefined,
+      }),
+    );
+    renderClient();
+    expect(await screen.findByText('Invitation not found')).toBeInTheDocument();
   });
 
   it('retries network failures', async () => {

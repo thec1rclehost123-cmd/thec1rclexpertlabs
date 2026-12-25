@@ -26,6 +26,7 @@ import { isApiClientError } from '@c1rcle/api-client';
 import { login, useSessionStore } from '@c1rcle/auth';
 
 import { normalizePartnerRole } from '@/components/partner-shell/partner-role-routing';
+import { authErrorMessage } from '@/lib/auth/auth-error-message';
 import { activateOrganizationWorkspace } from '@/lib/org/active-org';
 import { getOrganizations } from '@/lib/org/org-repository';
 import {
@@ -346,26 +347,18 @@ function LoginForm() {
 
       router.push(`/partner/select-organization?type=${userType}`);
     } catch (err: unknown) {
-      if (isApiClientError(err)) {
-        if (err.fieldErrors) {
-          const formatted: Record<string, string> = {};
-          for (const [key, msgs] of Object.entries(err.fieldErrors)) {
-            if (msgs[0]) {
-              formatted[key] = msgs[0];
-            }
+      if (isApiClientError(err) && err.fieldErrors) {
+        const formatted: Record<string, string> = {};
+        for (const [key, msgs] of Object.entries(err.fieldErrors)) {
+          if (msgs[0]) {
+            formatted[key] = msgs[0];
           }
-          setFieldErrors(formatted);
         }
-        setError(err.message || 'Invalid email or password.');
-      } else if (err instanceof Error && err.message === 'Authentication failed') {
-        setError(
-          'Invalid email or password. Please check your credentials or create a new account.',
-        );
-      } else if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('An unexpected error occurred during login. Please try again.');
+        setFieldErrors(formatted);
       }
+      setError(
+        authErrorMessage(err, 'An unexpected error occurred during login. Please try again.'),
+      );
       setLoading(false);
     }
   };

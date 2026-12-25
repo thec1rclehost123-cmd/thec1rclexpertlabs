@@ -7,7 +7,15 @@ import { useSessionStore } from '@c1rcle/auth';
 
 import type { ReactNode } from 'react';
 
-const EXEMPT_PREFIXES = ['/change-password', '/login', '/signup'];
+// Recovery stays open: someone who lost the temporary password cannot use the
+// change screen, and redirecting `/reset-password` would drop its one-time token.
+const EXEMPT_PREFIXES = [
+  '/change-password',
+  '/forgot-password',
+  '/login',
+  '/reset-password',
+  '/signup',
+];
 
 /**
  * Global first-login rotation guard. An account still on its staff-invitation

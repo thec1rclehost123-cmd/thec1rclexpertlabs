@@ -5,19 +5,23 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { isApiClientError } from '@c1rcle/api-client';
-import { useSessionStore } from '@c1rcle/auth';
+import { logout, useSessionStore } from '@c1rcle/auth';
 
+import { Button } from '@/components/partner-v3/Button';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { EmptyState, ErrorState } from '@/components/partner-v3/States';
 import { staffApi } from '@/lib/api/staff-api';
 import { setActiveOrg } from '@/lib/org/active-org';
 import { resolveLandingPath } from '@/lib/org/route-after-auth';
 
+import { VerifyInvitationEmail } from './VerifyInvitationEmail';
+
 type AcceptState =
   | { readonly status: 'idle' }
   | { readonly status: 'resolving' }
   | { readonly status: 'done'; readonly title: string }
-  | { readonly status: 'expired'; readonly message: string }
+  | { readonly status: 'wrong-account'; readonly message: string }
+  | { readonly status: 'refused'; readonly title: string; readonly message: string }
   | { readonly status: 'error'; readonly message: string };
 
 function errorMessage(error: unknown): string {
@@ -59,13 +63,19 @@ export function AcceptInvitationClient({
   const [state, setState] = useState<AcceptState>({ status: 'idle' });
   const attemptedRef = useRef(false);
 
-  const mustChangePassword = sessionState.session?.user.mustChangePassword === true;
+  const user = sessionState.session?.user;
+  const mustChangePassword = user?.mustChangePassword === true;
+  // The gateway only lets a verified address accept. Someone who registered
+  // themselves before being invited can prove it here instead of hitting a wall.
+  const unverifiedEmail = !mustChangePassword && user?.emailVerified === false ? user.email : null;
+  const needsEmailVerification = unverifiedEmail !== null;
 
   useEffect(() => {
     // Flagged accounts are bounced to the rotation screen by
     // PasswordChangeGuard (with ?next= back here) — never accept on a
     // temporary credential.
     if (!hydrated || sessionStatus !== 'authenticated' || mustChangePassword) return;
+    if (needsEmailVerification) return;
     if (attemptedRef.current || state.status !== 'idle') return;
     attemptedRef.current = true;
     setState({ status: 'resolving' });
@@ -100,13 +110,32 @@ export function AcceptInvitationClient({
           router.replace('/partner/select-organization');
           return;
         }
+        if (isApiClientError(error) && error.status === 403) {
+          setState({ status: 'wrong-account', message: errorMessage(error) });
+          return;
+        }
         if (isTerminalError(error)) {
-          setState({ status: 'expired', message: errorMessage(error) });
+          setState({
+            status: 'refused',
+            title:
+              isApiClientError(error) && error.status === 404
+                ? 'Invitation not found'
+                : 'This invite is no longer valid',
+            message: errorMessage(error),
+          });
           return;
         }
         setState({ status: 'error', message: errorMessage(error) });
       });
-  }, [hydrated, sessionStatus, mustChangePassword, state.status, invitationId, router]);
+  }, [
+    hydrated,
+    sessionStatus,
+    mustChangePassword,
+    needsEmailVerification,
+    state.status,
+    invitationId,
+    router,
+  ]);
 
   if (!hydrated || sessionStatus === 'unknown') {
     return (
@@ -131,6 +160,14 @@ export function AcceptInvitationClient({
     );
   }
 
+  if (unverifiedEmail !== null) {
+    return (
+      <PageContainer>
+        <VerifyInvitationEmail email={unverifiedEmail} />
+      </PageContainer>
+    );
+  }
+
   if (state.status === 'done') {
     return (
       <PageContainer>
@@ -139,11 +176,36 @@ export function AcceptInvitationClient({
     );
   }
 
-  if (state.status === 'expired') {
+  if (state.status === 'wrong-account') {
     return (
       <PageContainer>
         <EmptyState
-          title="This invite is no longer valid"
+          title="Use the invited email"
+          description={state.message}
+          action={
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => {
+                void logout().then(() => {
+                  attemptedRef.current = false;
+                  setState({ status: 'idle' });
+                });
+              }}
+            >
+              Sign in with another email
+            </Button>
+          }
+        />
+      </PageContainer>
+    );
+  }
+
+  if (state.status === 'refused') {
+    return (
+      <PageContainer>
+        <EmptyState
+          title={state.title}
           description={`${state.message} Ask your manager for a fresh invite.`}
           action={<Link href="/partner/select-organization">Open dashboard</Link>}
         />
