@@ -6,10 +6,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useSessionStore } from '@c1rcle/auth';
 
 import { guestDestination } from '@/lib/auth/continue-path';
+import { completeWithoutPhone, signedInWithGoogle } from '@/lib/auth/google-sign-in';
 import { isMobileOnlyAccount } from '@/lib/auth/mobile-account';
 import { captureGuestReturnFragment, restoreGuestReturnFragment } from '@/lib/auth/return-fragment';
 
-import { readOnboardingStatus } from './client';
+import { readOnboarding, readOnboardingStatus } from './client';
 
 export function OnboardingGuard({ children }: { readonly children?: ReactNode }) {
   const session = useSessionStore();
@@ -47,9 +48,15 @@ export function OnboardingGuard({ children }: { readonly children?: ReactNode })
       return;
     }
     void readOnboardingStatus()
-      .then((state) => {
+      .then(
+        async (state) =>
+          state.complete ||
+          // Google guests are not asked for a phone number at sign-up.
+          (signedInWithGoogle(userId) && completeWithoutPhone(await readOnboarding())),
+      )
+      .then((complete) => {
         if (!active) return;
-        if (state.complete) {
+        if (complete) {
           const restored = restoreGuestReturnFragment(intent);
           if (restored !== intent) window.history.replaceState(window.history.state, '', restored);
           setChecked(key);

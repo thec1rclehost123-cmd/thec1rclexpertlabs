@@ -60,6 +60,21 @@ describe('Guest onboarding', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByRole('button', { name: 'House' })).toBeInTheDocument();
   });
+  it('does not ask a Google guest for a phone number', async () => {
+    document.cookie = 'c1rcle_guest_google=pending; path=/';
+    vi.mocked(readOnboarding)
+      .mockResolvedValueOnce(saved)
+      .mockResolvedValueOnce({ ...saved, dateOfBirth: '2000-01-01' });
+    render(<OnboardingClient initialName="Google Name" userId="guest-1" />);
+    fireEvent.change(await screen.findByLabelText('Date of birth'), {
+      target: { value: '2000-01-01' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('button', { name: 'House' })).toBeInTheDocument();
+    expect(screen.getByText('Step 3 of 3')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Phone number')).not.toBeInTheDocument();
+    document.cookie = 'c1rcle_guest_google=; path=/; max-age=0';
+  });
   it('prefills provider name and saves before advancing', async () => {
     vi.mocked(readOnboarding)
       .mockResolvedValueOnce({ ...saved, displayName: '' })

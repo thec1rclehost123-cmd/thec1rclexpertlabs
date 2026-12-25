@@ -665,7 +665,7 @@ function CheckoutFlowClientState({
     try {
       const onboarding = await readOnboardingStatus();
       if (!onboarding.phoneVerified) {
-        router.push(`/onboarding?next=${encodeURIComponent(checkoutReturnPath)}`);
+        router.push(`/onboarding?phone=required&next=${encodeURIComponent(checkoutReturnPath)}`);
         return;
       }
     } catch {

@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readOnboardingStatus } from './client';
+import { readOnboarding, readOnboardingStatus } from './client';
 import { OnboardingGuard } from './OnboardingGuard';
 
 const { replace, session, route } = vi.hoisted(() => ({
@@ -44,6 +44,19 @@ describe('authoritative direct-visit resume', () => {
       expect(readOnboardingStatus).toHaveBeenCalled();
     });
     expect(replace).not.toHaveBeenCalled();
+  });
+  it('lets a Google Guest through without a phone once the rest is saved', async () => {
+    document.cookie = 'c1rcle_guest_google=guest; path=/';
+    vi.mocked(readOnboardingStatus).mockResolvedValue({ complete: false } as never);
+    vi.mocked(readOnboarding).mockResolvedValue({
+      displayName: 'Guest',
+      dateOfBirth: '2000-01-01',
+      tastes: ['House'],
+    } as never);
+    render(<OnboardingGuard>Allowed</OnboardingGuard>);
+    expect(await screen.findByText('Allowed')).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+    document.cookie = 'c1rcle_guest_google=; path=/; max-age=0';
   });
   it('does not bypass email verification', () => {
     session.session.user.emailVerified = false;

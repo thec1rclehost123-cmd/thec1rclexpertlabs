@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react';
 
 import { guestDestination } from '@/lib/auth/continue-path';
+import { completeWithoutPhone, signedInWithGoogle } from '@/lib/auth/google-sign-in';
 import { restoreGuestReturnFragment } from '@/lib/auth/return-fragment';
 
 import { AuthShell, authButtonClass, authInputClass } from '../auth/components/AuthShell';
@@ -20,12 +21,21 @@ import {
 import type { PhoneConfirmation } from './phone';
 import type { GuestOnboardingState } from '@c1rcle/contracts/guest-onboarding';
 
-export function OnboardingClient({ initialName }: { readonly initialName: string }) {
+export function OnboardingClient({
+  initialName,
+  userId = '',
+}: {
+  readonly initialName: string;
+  readonly userId?: string;
+}) {
   const router = useRouter();
   const params = useSearchParams();
   const destination = guestDestination(params.get('next'));
+  // Booking sends guests here to prove a phone, whichever way they signed in.
+  const phoneRequired = params.get('phone') === 'required';
   const [state, setState] = useState<GuestOnboardingState | null>(null);
   const [step, setStep] = useState(0);
+  const [skipPhone, setSkipPhone] = useState(false);
   const [name, setName] = useState(initialName);
   const [dob, setDob] = useState('');
   const [phone, setPhone] = useState('');
@@ -44,13 +54,18 @@ export function OnboardingClient({ initialName }: { readonly initialName: string
       setDob(saved.dateOfBirth);
       setPhone(saved.phoneNumber ?? '');
       setTastes(saved.tastes);
-      if (saved.complete) {
+      // Google guests are not asked for a phone number at sign-up.
+      const google = !phoneRequired && signedInWithGoogle(userId);
+      setSkipPhone(google);
+      if (saved.complete || (google && completeWithoutPhone(saved))) {
         router.replace(restoreGuestReturnFragment(destination));
         return;
       }
-      setStep(!saved.displayName ? 0 : !saved.dateOfBirth ? 1 : !saved.phoneVerified ? 2 : 3);
+      setStep(
+        !saved.displayName ? 0 : !saved.dateOfBirth ? 1 : !saved.phoneVerified && !google ? 2 : 3,
+      );
     },
-    [initialName, router, destination],
+    [initialName, router, destination, phoneRequired, userId],
   );
   async function load() {
     setError(null);
@@ -120,7 +135,8 @@ export function OnboardingClient({ initialName }: { readonly initialName: string
       if (step === 3) {
         await saveOnboarding({ tastes });
         const saved = await readOnboarding();
-        if (!saved.complete) throw new Error('Complete the remaining steps first.');
+        if (!saved.complete && !(skipPhone && completeWithoutPhone(saved)))
+          throw new Error('Complete the remaining steps first.');
         router.replace(restoreGuestReturnFragment(guestDestination(params.get('next'))));
         router.refresh();
         return;
@@ -128,7 +144,7 @@ export function OnboardingClient({ initialName }: { readonly initialName: string
       const saved = await readOnboarding();
       setState(saved);
       // A number proved at sign-up needs no second check.
-      setStep(step === 1 && saved.phoneVerified ? 3 : step + 1);
+      setStep(step === 1 && (saved.phoneVerified || skipPhone) ? 3 : step + 1);
     } catch (error) {
       setError(
         step === 2
@@ -146,7 +162,10 @@ export function OnboardingClient({ initialName }: { readonly initialName: string
     'What are you into?',
   ];
   return (
-    <AuthShell eyebrow={`Step ${String(step + 1)} of 4`} title={titles[step] ?? 'Welcome'}>
+    <AuthShell
+      eyebrow={`Step ${String(skipPhone && step === 3 ? 3 : step + 1)} of ${skipPhone ? '3' : '4'}`}
+      title={titles[step] ?? 'Welcome'}
+    >
       {!state ? (
         <>
           <p className="text-sm text-white/70">{error ?? 'Loading your progress…'}</p>
@@ -295,7 +314,7 @@ export function OnboardingClient({ initialName }: { readonly initialName: string
               type="button"
               disabled={pending}
               onClick={() => {
-                setStep((value) => value - 1);
+                setStep((value) => (skipPhone && value === 3 ? 1 : value - 1));
               }}
               className="text-sm text-white/70 underline"
             >

@@ -7,7 +7,7 @@ export default async function OnboardingPage() {
   const session = await requireGuestSession('/onboarding');
   return (
     <Suspense fallback={null}>
-      <OnboardingClient initialName={session.user.displayName} />
+      <OnboardingClient initialName={session.user.displayName} userId={session.user.id} />
     </Suspense>
   );
 }

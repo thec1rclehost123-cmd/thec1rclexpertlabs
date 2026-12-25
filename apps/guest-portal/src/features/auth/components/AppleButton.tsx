@@ -1,6 +1,11 @@
 import { SocialButton } from './SocialButton';
 
+/** Apple sign-in is hidden for now. Set to true to show the button again. */
+const SHOW_APPLE_SIGN_IN = false as boolean;
+
 export function AppleButton({ next }: { readonly next: string }) {
+  if (!SHOW_APPLE_SIGN_IN) return null;
+
   return (
     <SocialButton
       provider="apple"
