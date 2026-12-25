@@ -42,3 +42,18 @@ it('selects Tonight and its Cover pill on nested operational routes', () => {
   expect(screen.getByRole('navigation', { name: 'Tonight sections' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /^Cover$/ })).toHaveAttribute('aria-current', 'page');
 });
+it("selects Who's coming on /guests even though Sales also links Crowd there", () => {
+  state.path = '/partner/host/events/event-a/guests';
+  render(
+    <EventWorkspaceTabs
+      tabs={eventTabs('host', 'event-a')}
+      baseHref="/partner/host/events/event-a"
+    />,
+  );
+  expect(screen.getByRole('link', { name: "Who's coming" })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(screen.getByRole('link', { name: 'Sales' })).not.toHaveAttribute('aria-current');
+  expect(screen.getByRole('navigation', { name: "Who's coming sections" })).toBeInTheDocument();
+});

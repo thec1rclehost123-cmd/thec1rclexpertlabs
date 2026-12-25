@@ -31,14 +31,14 @@
   gap: 8px;
 }
 
-.header label {
+.header .field {
   display: grid;
   gap: 5px;
   color: rgba(255, 255, 255, 0.68);
   font-size: 11px;
 }
 
-.header select,
+.header :is(select, [data-themed-select]),
 .header button {
   min-height: 36px;
   border: 1px solid rgba(255, 255, 255, 0.16);

@@ -8,6 +8,8 @@ vi.mock('@c1rcle/icons', () => {
   const Icon = () => <svg aria-hidden="true" />;
   return {
     BackIcon: Icon,
+    CheckIcon: Icon,
+    ChevronDownIcon: Icon,
     OrderIcon: Icon,
     RowActionsIcon: Icon,
     SearchIcon: Icon,
@@ -71,10 +73,8 @@ describe('PartnerOrdersScreen', () => {
     expect(screen.queryByText('Bassline Nights')).not.toBeInTheDocument();
 
     await user.clear(screen.getByRole('searchbox', { name: 'Search orders' }));
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Filter by status' }),
-      'Refunded',
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Filter by status' }));
+    await user.click(screen.getByRole('option', { name: 'Refunded' }));
     expect(screen.getByText('Bassline Nights')).toBeInTheDocument();
     expect(screen.queryByText('Neon Nights')).not.toBeInTheDocument();
   });

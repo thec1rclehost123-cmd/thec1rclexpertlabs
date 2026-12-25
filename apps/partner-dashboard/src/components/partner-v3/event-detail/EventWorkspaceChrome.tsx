@@ -66,7 +66,9 @@ export function EventWorkspaceChrome({
             .filter(Boolean)
             .join(' ')}
         >
-          <EventWorkspaceTabs tabs={tabs} baseHref={baseHref} level="primary" />
+          {tabs.length > 1 ? (
+            <EventWorkspaceTabs tabs={tabs} baseHref={baseHref} level="primary" />
+          ) : null}
           <header className={styles['hero']} data-testid="event-workspace-event-info">
             <div className={styles['poster']}>
               <EventPoster artwork={event.artwork} sizes="(max-width: 700px) 100vw, 210px" />

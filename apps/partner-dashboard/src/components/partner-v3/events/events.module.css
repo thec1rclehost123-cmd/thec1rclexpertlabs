@@ -10,6 +10,12 @@
 .hostTheme {
   --events-accent: #ff5a1f;
   --events-accent-ink: #0a0a0a;
+  /* Card action buttons follow the partner card "View profile" button. */
+  --card-action-border: rgb(167 139 250 / 45%);
+  --card-action-tint: rgb(167 139 250 / 10%);
+  --card-action-ink: #c4b5fd;
+  --card-action-solid: #a78bfa;
+  --card-action-solid-ink: #0a0a0a;
 }
 
 .pageHeader {
@@ -32,27 +38,19 @@
   gap: 10px;
   flex-wrap: wrap;
 }
-.requestCount {
+.requestBadge {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 0 14px;
-  border: 1px solid rgb(255 255 255 / 8%);
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
   border-radius: 999px;
-  background: #141414;
-}
-.requestCount strong {
-  color: #ffb020;
-  font-size: 15px;
+  background: #ffb020;
+  color: #111;
+  font-size: 11px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-}
-.requestCount span {
-  color: #8a8a86;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .headerAction {
   display: inline-flex;
@@ -481,9 +479,7 @@
   inset: 0;
 }
 .cardPoster .eventPoster > img {
-  transform: scale(1.2);
-  filter: blur(9px);
-  opacity: 0.72;
+  object-fit: cover;
 }
 .cardPoster .eventPosterGradient {
   transform: scale(1.2);
@@ -627,19 +623,34 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 42px;
-  border-radius: 999px;
-  background: #f5f5f3;
-  color: #0a0a0a;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--card-action-border, rgb(255 104 66 / 45%));
+  border-radius: 10px;
+  background: var(--card-action-tint, rgb(255 104 66 / 10%));
+  color: var(--card-action-ink, #ff9b6b);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   text-decoration: none;
-  text-transform: uppercase;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
 }
-.exploreButton:hover {
-  background: #fff;
+.exploreButton:hover,
+a.promoterAction:hover,
+.promoterLinkedAction:is(a):hover {
+  border-color: var(--card-action-solid, var(--partner-v3-accent));
+  background: var(--card-action-solid, var(--partner-v3-accent));
+  color: var(--card-action-solid-ink, var(--partner-v3-accent-ink));
+}
+.exploreButton:focus-visible,
+a.promoterAction:focus-visible,
+.promoterLinkedAction:is(a):focus-visible {
+  outline: 2px solid var(--card-action-solid, var(--partner-v3-accent));
+  outline-offset: 2px;
 }
 .emptyState {
   display: grid;
@@ -684,17 +695,11 @@
 .hostTheme .namePlate span {
   color: #f5f5f3;
 }
-.hostTheme .exploreButton {
-  background: #a78bfa;
-}
 
 @media (max-width: 1100px) {
   .eventGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-.hostTheme .exploreButton:hover {
-  background: #f3e8ff;
 }
 
 .promoterPage h1 {
@@ -776,8 +781,9 @@
   color: #6a6a66;
 }
 .promoterCity {
+  min-width: 150px;
   min-height: 44px;
-  padding: 0 36px 0 16px;
+  padding: 0 14px 0 16px;
   border: 1px solid rgb(255 255 255 / 8%);
   border-radius: 12px;
   outline: 0;
@@ -930,28 +936,28 @@
 .promoterAction {
   position: relative;
   z-index: 2;
+  width: 100%;
+  margin-top: 10px;
+  cursor: pointer;
+  font: inherit;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 42px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: 11px;
-  background: #f5f5f3;
-  color: #0a0a0a;
-  cursor: pointer;
-  font: inherit;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--card-action-border, rgb(255 104 66 / 45%));
+  border-radius: 10px;
+  background: var(--card-action-tint, rgb(255 104 66 / 10%));
+  color: var(--card-action-ink, #ff9b6b);
   font-size: 13px;
   font-weight: 700;
+  letter-spacing: 0.01em;
   text-decoration: none;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.promoterAction:hover {
-  background: #fff;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
 }
 .promoterLinkedMeta {
   display: flex;
@@ -965,24 +971,25 @@
 .promoterLinkedAction {
   position: relative;
   z-index: 2;
+  margin-top: 10px;
   display: flex;
-  min-height: 40px;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  border-radius: 999px;
-  background: #f5f5f3;
-  color: #0a0a0a;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--card-action-border, rgb(255 104 66 / 45%));
+  border-radius: 10px;
+  background: var(--card-action-tint, rgb(255 104 66 / 10%));
+  color: var(--card-action-ink, #ff9b6b);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   text-decoration: none;
-  text-transform: uppercase;
-}
-.promoterLinkedAction:hover {
-  background: #fff;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
 }
 .promoterLinkedCard {
   display: block;
@@ -1049,10 +1056,6 @@
   .pageHeaderActions {
     width: 100%;
   }
-  .requestCount {
-    flex: 1;
-    justify-content: center;
-  }
   .headerAction {
     flex: 1;
     justify-content: center;
@@ -1093,9 +1096,6 @@
   .pageHeaderActions {
     display: grid;
     grid-template-columns: 1fr 1fr;
-  }
-  .requestCount {
-    grid-column: 1 / -1;
   }
   .toolbarControls {
     gap: 7px;

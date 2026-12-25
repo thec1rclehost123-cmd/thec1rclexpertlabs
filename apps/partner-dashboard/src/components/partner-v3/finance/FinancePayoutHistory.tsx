@@ -5,8 +5,11 @@ import { useMemo, useState } from 'react';
 
 import { BankIcon, NextIcon, SearchIcon } from '@c1rcle/icons';
 
+import { useDebouncedCallback, useDebouncedValue } from '@/lib/use-debounce';
+
 import styles from './finance.module.css';
 import { PayoutStatusBadge } from './PayoutStatusBadge';
+
 
 import type { FinancePayout } from '@/data/partner-data-source';
 
@@ -27,9 +30,10 @@ export function FinancePayoutHistory({
   const router = useRouter();
   const pathname = usePathname();
   const [search, setSearch] = useState(initialSearch);
+  const debouncedSearch = useDebouncedValue(search);
 
   const visibleRows = useMemo(() => {
-    const normalized = search.trim().toLocaleLowerCase('en-IN');
+    const normalized = debouncedSearch.trim().toLocaleLowerCase('en-IN');
     return normalized
       ? rows.filter((row) =>
           `${row.date} ${row.detail} ${row.status} ${row.amount}`
@@ -37,11 +41,15 @@ export function FinancePayoutHistory({
             .includes(normalized),
         )
       : rows;
-  }, [rows, search]);
+  }, [debouncedSearch, rows]);
+
+  const replaceSearchUrl = useDebouncedCallback((value: string) => {
+    router.replace(buildUrl(pathname, value), { scroll: false });
+  });
 
   const updateSearch = (value: string) => {
     setSearch(value);
-    router.replace(buildUrl(pathname, value), { scroll: false });
+    replaceSearchUrl(value);
   };
 
   return (
@@ -65,9 +73,15 @@ export function FinancePayoutHistory({
       </div>
 
       <div className={styles['payoutRows']}>
-        <div className={styles['payoutTimeline']} aria-hidden="true" />
+        {visibleRows.length > 0 ? (
+          <div className={styles['payoutTimeline']} aria-hidden="true" />
+        ) : null}
         {visibleRows.length === 0 ? (
-          <div className={styles['financeEmpty']}>No payouts match this search.</div>
+          <div className={styles['financeEmpty']}>
+            {rows.length === 0
+              ? 'No payouts yet. Your payouts will appear here once they are created.'
+              : 'No payouts match this search.'}
+          </div>
         ) : (
           visibleRows.map((row) => (
             <article className={styles['payoutRow']} key={row.id}>

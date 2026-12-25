@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@c1rcle/icons', () => {
   const Icon = () => <svg aria-hidden="true" />;
   return {
+    ChevronDownIcon: Icon,
     CalendarIcon: Icon,
     CheckIcon: Icon,
     CloseIcon: Icon,

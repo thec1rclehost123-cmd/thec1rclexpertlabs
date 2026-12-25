@@ -2,11 +2,15 @@ import styles from './slot-requests.module.css';
 
 import type { SlotRequestStatus } from '@/data/partner-data-source';
 
-const cards: readonly { readonly status: SlotRequestStatus; readonly label: string }[] = [
-  { status: 'pending', label: 'Pending' },
-  { status: 'approved', label: 'Approved' },
-  { status: 'rejected', label: 'Rejected' },
-  { status: 'cancelled', label: 'Cancelled' },
+const cards: readonly {
+  readonly status: SlotRequestStatus;
+  readonly label: string;
+  readonly note: string;
+}[] = [
+  { status: 'pending', label: 'Pending', note: 'Needs your review' },
+  { status: 'approved', label: 'Approved', note: 'Accepted requests' },
+  { status: 'rejected', label: 'Rejected', note: 'Not accepted' },
+  { status: 'cancelled', label: 'Cancelled', note: 'Withdrawn or called off' },
 ];
 
 export function SlotRequestSummary({
@@ -18,7 +22,7 @@ export function SlotRequestSummary({
     pending: styles['summaryPending'],
     approved: styles['summaryApproved'],
     rejected: styles['summaryRejected'],
-    cancelled: styles['summaryRejected'],
+    cancelled: styles['summaryCancelled'],
   };
   return (
     <section className={styles['summaryGrid']} aria-label="Slot request summary">
@@ -29,13 +33,7 @@ export function SlotRequestSummary({
         >
           <span>{card.label}</span>
           <strong>{counts[card.status]}</strong>
-          <small>
-            {card.status === 'pending'
-              ? 'Needs your review'
-              : card.status === 'approved'
-                ? 'Accepted requests'
-                : 'Not accepted'}
-          </small>
+          <small>{card.note}</small>
         </article>
       ))}
     </section>

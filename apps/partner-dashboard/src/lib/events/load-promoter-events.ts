@@ -16,7 +16,11 @@ import { createServerApiClient } from '@/lib/api/server-client';
 import { formatProductDateTime } from '@/lib/events/event-time';
 import { getActiveOrgIdFromCookieHeader } from '@/lib/org/active-org-cookie';
 
-import type { PartnerEventStatus, PromoterEventsData } from '@/data/partner-data-source';
+import type {
+  PartnerEventStatus,
+  PromoterDiscoverEvent,
+  PromoterEventsData,
+} from '@/data/partner-data-source';
 import type { ServerApiClient } from '@/lib/api/server-client';
 import type { EventDto } from '@c1rcle/contracts';
 
@@ -91,7 +95,11 @@ export async function loadPromoterEvents(
   );
   const venueIds = [
     ...new Set(
-      [...assigned.map(({ event }) => event), ...invitationEvents.map(({ event }) => event)]
+      [
+        ...assigned.map(({ event }) => event),
+        ...invitationEvents.map(({ event }) => event),
+        ...publicEvents.items,
+      ]
         .map((event) => event.venueId)
         .filter((id): id is string => id !== null),
     ),
@@ -177,14 +185,22 @@ export async function loadPromoterEvents(
       commissionLabel: `${String(assignment.terms.ratePercent)}%${assignment.terms.tierRates ? ' base; tier-specific rates also apply' : ' commission'}${assignment.terms.flatPaise ? ` + ₹${(assignment.terms.flatPaise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ''}`,
     };
   });
+  const linkedEventIds = new Set(assigned.map(({ event }) => event.id));
+  const invitedEventIds = new Set(invitationEvents.map(({ event }) => event.id));
+  const discoverAccessState = (eventId: string): PromoterDiscoverEvent['accessState'] =>
+    linkedEventIds.has(eventId)
+      ? 'public'
+      : invitedEventIds.has(eventId)
+        ? 'pending'
+        : 'required';
   const discoverEvents = publicEvents.items.map((event) => {
     const date = new Date(event.startAt);
     return {
       id: event.id,
       venueId: event.venueId,
       name: event.title,
-      venue: event.venueId ? 'Venue details unavailable' : 'Venue not specified',
-      city: '',
+      venue: venueNameFor(event),
+      city: venueCityFor(event),
       dateLabel: new Intl.DateTimeFormat('en-IN', {
         timeZone: PRODUCT_TIME_ZONE,
         dateStyle: 'medium',
@@ -196,7 +212,7 @@ export async function loadPromoterEvents(
       summary: event.summary,
       description: event.description,
       eventStatus: partnerEventStatus(event.status),
-      accessState: 'public' as const,
+      accessState: discoverAccessState(event.id),
       artwork: event.imageUrl
         ? { type: 'image' as const, value: event.imageUrl, alt: event.title }
         : { type: 'gradient' as const, value: 'placeholder' },

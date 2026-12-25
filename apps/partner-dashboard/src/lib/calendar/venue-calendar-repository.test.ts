@@ -31,8 +31,8 @@ function slot(id: string, day: number, status: VenueSlotDto['status']): VenueSlo
     id,
     venueId: venue.id,
     label: `${status} night`,
-    startTime: `${date}T20:00:00.000Z`,
-    endTime: `${date}T23:30:00.000Z`,
+    startTime: `${date}T13:30:00.000Z`,
+    endTime: `${date}T17:30:00.000Z`,
     recurring: false,
     status,
     capacityFor: null,
@@ -124,6 +124,53 @@ describe('venue calendar repository mapping', () => {
     expect(calendar.blocks).toEqual([
       expect.objectContaining({ id: 'slot-blocked', date: '2026-09-05', reason: 'blocked night' }),
     ]);
+  });
+
+  it('maps blocks to IST wall-clock times and IST calendar dates', () => {
+    const calendar = mapVenueCalendar({
+      monthKeys: ['2026-12'],
+      venue,
+      slots: [
+        {
+          ...slot('block-evening', 29, 'blocked'),
+          label: 'Private event',
+          startTime: '2026-12-29T13:30:00.000Z',
+          endTime: '2026-12-29T17:30:00.000Z',
+        },
+        {
+          ...slot('block-midday', 29, 'blocked'),
+          label: 'Other',
+          startTime: '2026-12-29T06:30:00.000Z',
+          endTime: '2026-12-29T14:30:00.000Z',
+        },
+        {
+          // 1:00 AM IST on Dec 30 is still Dec 29 in UTC.
+          ...slot('block-late-night', 29, 'blocked'),
+          startTime: '2026-12-29T19:30:00.000Z',
+          endTime: '2026-12-29T21:30:00.000Z',
+        },
+      ],
+      events: [],
+    });
+
+    expect(calendar.blocks).toEqual([
+      {
+        id: 'block-evening',
+        date: '2026-12-29',
+        reason: 'Private event',
+        from: '19:00',
+        to: '23:00',
+      },
+      { id: 'block-midday', date: '2026-12-29', reason: 'Other', from: '12:00', to: '20:00' },
+      {
+        id: 'block-late-night',
+        date: '2026-12-30',
+        reason: 'blocked night',
+        from: '01:00',
+        to: '03:00',
+      },
+    ]);
+    expect(calendar.months[0]?.days[29]?.state).toBe('blocked');
   });
 
   it('formats published availability in its stored timezone and keeps the venue note', () => {

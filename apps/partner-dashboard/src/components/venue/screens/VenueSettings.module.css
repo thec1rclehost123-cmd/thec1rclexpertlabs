@@ -170,7 +170,7 @@
   font-size: 12px;
 }
 .field input,
-.field select {
+.field :is(select, [data-themed-select]) {
   width: 100%;
   min-height: 44px;
   border: 1px solid var(--partner-border);

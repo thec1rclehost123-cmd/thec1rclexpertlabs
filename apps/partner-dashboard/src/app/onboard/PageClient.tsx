@@ -45,9 +45,12 @@ import { refresh as refreshAuthSession, useSessionStore } from '@c1rcle/auth';
 import { getClientEnv } from '@c1rcle/config';
 import { onboardingProfileSchema } from '@c1rcle/contracts';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { PromoterAgreementPanel } from '@/components/promoter/PromoterAgreementPanel';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { describeApiError } from '@/lib/api/describe-error';
 import { confirmPhoneOtp, getTestingBypassEnabled, sendPhoneOtp } from '@/lib/firebase/phone-auth';
+import { describePhoneAuthError } from '@/lib/firebase/phone-auth-rules';
 import { resolveKnownCity, searchCities, type CityEntry } from '@/lib/onboarding/cities';
 import {
   getMine,
@@ -90,6 +93,7 @@ import {
   type KycIdType,
 } from '@/lib/onboarding/validation';
 import { routeAfterAuth } from '@/lib/org/route-after-auth';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import type {
   OnboardingDocumentLabel,
@@ -113,7 +117,9 @@ function toE164(phone: string): string {
 
 /** A thrown value's message, or `fallback` when it has none. */
 function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
+  // Field errors are shown next to their inputs, so only the message is needed here.
+  if (isApiClientError(err)) return err.message || fallback;
+  return describeApiError(err, fallback);
 }
 
 /** The onboarding API intentionally gates reads until phone verification is complete. */
@@ -627,9 +633,9 @@ export function OnboardingPage() {
     } catch (err) {
       if (isApiClientError(err) && err.status === 409) {
         setEmailExists(true);
-        setError('This email is already registered.');
+        setError(err.message || 'This email is already registered.');
       } else {
-        setError(err instanceof Error ? err.message : 'An error occurred. Please try again.');
+        setError(errorMessage(err, 'An error occurred. Please try again.'));
       }
     } finally {
       setLoading(false);
@@ -728,7 +734,12 @@ export function OnboardingPage() {
       initialised.current = true;
       setStep('phone_verify');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verification failed. Please try again.');
+      const message = err instanceof Error ? err.message : '';
+      setError(
+        message === 'Authentication failed'
+          ? 'Email or password is incorrect. If you joined without a password, use Forgot password to set one.'
+          : message || 'Verification failed. Please try again.',
+      );
     } finally {
       setLoading(false);
     }
@@ -829,7 +840,10 @@ export function OnboardingPage() {
       setFormData((prev) => ({ ...prev, phone: formatIndianPhoneNumber(dialablePhone) }));
       startCooldown(setPhoneCooldown, phoneCooldownRef);
     } catch (err) {
-      setError(errorMessage(err, 'Could not send the SMS code. Please try again.'));
+      setError(
+        describePhoneAuthError(err) ??
+          errorMessage(err, 'Could not send the SMS code. Please try again.'),
+      );
     } finally {
       setLoading(false);
     }
@@ -860,7 +874,7 @@ export function OnboardingPage() {
       }
       setStep(roleChosen ? 'entity_type' : 'role');
     } catch (err) {
-      setError(errorMessage(err, 'Invalid or expired code.'));
+      setError(describePhoneAuthError(err) ?? errorMessage(err, 'Invalid or expired code.'));
     } finally {
       setLoading(false);
     }
@@ -1212,6 +1226,21 @@ export function OnboardingPage() {
                     {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                   </button>
                 </div>
+                {emailExists && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        router.push(
+                          `/forgot-password${otpEmail ? `?email=${encodeURIComponent(otpEmail)}` : ''}`,
+                        );
+                      }}
+                      className="text-[12px] font-medium text-[var(--accent-primary)] hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                )}
                 {emailExists ? (
                   <ActionButton
                     onClick={() => {
@@ -1252,7 +1281,15 @@ export function OnboardingPage() {
                 description="Enter the 6-digit code we sent to confirm your email address."
               />
               <ErrorBanner error={error} />
-              <div className="space-y-5">
+              <form
+                noValidate
+                className="space-y-5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (loading) return;
+                  void (otpEmailSent ? handleVerifyEmailOtp() : handleSendEmailOtp());
+                }}
+              >
                 <FormInput
                   label="Email Address"
                   icon={Mail}
@@ -1265,12 +1302,7 @@ export function OnboardingPage() {
                   disabled={otpEmailSent}
                 />
                 {!otpEmailSent ? (
-                  <ActionButton
-                    onClick={() => {
-                      void handleSendEmailOtp();
-                    }}
-                    loading={loading}
-                  >
+                  <ActionButton type="submit" loading={loading}>
                     Send Code <ChevronRight className="h-5 w-5" />
                   </ActionButton>
                 ) : (
@@ -1280,12 +1312,7 @@ export function OnboardingPage() {
                       value={otpEmailCode}
                       onChange={setOtpEmailCode}
                     />
-                    <ActionButton
-                      onClick={() => {
-                        void handleVerifyEmailOtp();
-                      }}
-                      loading={loading}
-                    >
+                    <ActionButton type="submit" loading={loading}>
                       Verify Email <ChevronRight className="h-5 w-5" />
                     </ActionButton>
                     <ResendButton
@@ -1308,7 +1335,7 @@ export function OnboardingPage() {
                     </button>
                   </>
                 )}
-              </div>
+              </form>
             </motion.div>
           )}
 
@@ -1332,16 +1359,25 @@ export function OnboardingPage() {
                 <div className="mb-6 p-4 rounded-2xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] flex items-start gap-3">
                   <Sparkles className="h-5 w-5 text-[var(--accent-primary)] flex-shrink-0" />
                   <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                    Testing mode: SMS and reCAPTCHA are skipped. Enter the test number configured in
-                    the Firebase Console (Authentication → Phone → Test phone numbers)
+                    Testing mode: the test number configured in the Firebase Console
+                    (Authentication → Phone → Test phone numbers) skips SMS and reCAPTCHA
                     {testPhone ? ' — pre-filled below.' : ', e.g. +1 555 555 0100.'} Use the exact
-                    code configured for that number in the console (not an arbitrary one).
+                    code configured for that number in the console. Any other number gets a real
+                    SMS.
                   </p>
                 </div>
               )}
               {/* Invisible reCAPTCHA anchor for Firebase's signInWithPhoneNumber — renders nothing visible. */}
               <div id={PHONE_RECAPTCHA_CONTAINER_ID} />
-              <div className="space-y-5">
+              <form
+                noValidate
+                className="space-y-5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (loading) return;
+                  void (otpPhoneSent ? handleVerifyPhoneOtp() : handleSendPhoneOtp());
+                }}
+              >
                 <FormField
                   label="Mobile Number (with country code)"
                   icon={Phone}
@@ -1356,12 +1392,7 @@ export function OnboardingPage() {
                   disabled={otpPhoneSent}
                 />
                 {!otpPhoneSent ? (
-                  <ActionButton
-                    onClick={() => {
-                      void handleSendPhoneOtp();
-                    }}
-                    loading={loading}
-                  >
+                  <ActionButton type="submit" loading={loading}>
                     Send SMS Code <ChevronRight className="h-5 w-5" />
                   </ActionButton>
                 ) : (
@@ -1371,12 +1402,7 @@ export function OnboardingPage() {
                       value={otpPhoneCode}
                       onChange={setOtpPhoneCode}
                     />
-                    <ActionButton
-                      onClick={() => {
-                        void handleVerifyPhoneOtp();
-                      }}
-                      loading={loading}
-                    >
+                    <ActionButton type="submit" loading={loading}>
                       Verify Phone <ChevronRight className="h-5 w-5" />
                     </ActionButton>
                     <ResendButton
@@ -1400,7 +1426,7 @@ export function OnboardingPage() {
                     </button>
                   </>
                 )}
-              </div>
+              </form>
             </motion.div>
           )}
 
@@ -2268,12 +2294,13 @@ function CityPicker({
   onChange: (value: string) => void;
 }) {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const listId = 'city-picker-listbox';
 
-  const matches: readonly CityEntry[] = open ? searchCities(query, 8) : [];
+  const matches: readonly CityEntry[] = open ? searchCities(debouncedQuery, 8) : [];
 
   // The listbox is absolutely positioned inside a `relative` wrapper, so any
   // click outside the wrapper dismisses it without a document listener.
@@ -2466,36 +2493,30 @@ function FormSelect({
       <label htmlFor={selectId} className="input-label">
         {label}
       </label>
-      <div className="relative">
-        <select
-          id={selectId}
-          value={value}
-          onChange={(e) => {
-            onChange(e.target.value);
-          }}
-          disabled={disabled}
-          className={`w-full bg-[var(--surface-secondary)] border rounded-xl px-4 py-3.5 text-[14px] text-[var(--text-primary)] appearance-none cursor-pointer transition-all outline-none hover:border-[var(--border-default)] focus:bg-[var(--surface-base)] focus:border-[var(--accent-primary)] focus:ring-3 focus:ring-[var(--accent-glow)] ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)]'}`}
-        >
-          {options.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-        <ChevronRight className="absolute right-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[var(--text-tertiary)] rotate-90 pointer-events-none" />
-      </div>
+      <ThemedSelect
+        id={selectId}
+        value={value}
+        onChange={(next) => {
+          onChange(next);
+        }}
+        disabled={disabled}
+        options={options}
+        className={`w-full bg-[var(--surface-secondary)] border rounded-xl px-4 py-3.5 text-[14px] text-[var(--text-primary)] cursor-pointer transition-all outline-none hover:border-[var(--border-default)] focus:bg-[var(--surface-base)] focus:border-[var(--accent-primary)] focus:ring-3 focus:ring-[var(--accent-glow)] ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)]'}`}
+      />
       {error && <p className="text-xs text-[var(--state-error)]">{error}</p>}
     </div>
   );
 }
 
 function ActionButton({
+  type = 'button',
   onClick,
   loading = false,
   loadingText = 'Processing...',
   disabled = false,
   children,
 }: {
+  type?: 'button' | 'submit';
   onClick?: () => void;
   loading?: boolean;
   loadingText?: string;
@@ -2504,7 +2525,7 @@ function ActionButton({
 }) {
   return (
     <button
-      type="button"
+      type={type}
       onClick={onClick}
       disabled={disabled || loading}
       className="w-full bg-[var(--accent-primary)] text-white h-14 rounded-2xl font-semibold text-[14px] hover:brightness-110 transition-all flex items-center justify-center gap-3 shadow-lg shadow-[var(--accent-primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -2774,25 +2795,16 @@ function KycSelectField({
       >
         {label}
       </label>
-      <div className="relative">
-        <select
-          id={selectId}
-          value={value}
-          onChange={(e) => {
-            onChange(e.target.value);
-          }}
-          aria-invalid={error ? true : undefined}
-          className={`w-full h-12 px-4 pr-11 rounded-xl bg-[var(--surface-secondary)] border text-[var(--text-primary)] text-[14px] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 transition-all appearance-none ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent-primary)]/50'}`}
-        >
-          <option value="">Select…</option>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-tertiary)] pointer-events-none" />
-      </div>
+      <ThemedSelect
+        id={selectId}
+        value={value}
+        onChange={(next) => {
+          onChange(next);
+        }}
+        aria-invalid={error ? true : undefined}
+        options={[{ value: '', label: 'Select…' }, ...options]}
+        className={`w-full h-12 px-4 rounded-xl bg-[var(--surface-secondary)] border text-[var(--text-primary)] text-[14px] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 transition-all ${error ? 'border-[var(--state-error)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent-primary)]/50'}`}
+      />
       {error && <p className="text-[11px] font-medium text-[var(--state-error)]">{error}</p>}
     </div>
   );

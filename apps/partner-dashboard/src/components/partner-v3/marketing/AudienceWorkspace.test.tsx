@@ -49,9 +49,15 @@ it('filters by event and ticket type through API-backed query controls', () => {
   render(<AudienceWorkspace data={data} studio="host" />);
   expect(screen.queryByLabelText('Event')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-  expect(screen.getByLabelText('Event')).toHaveValue('');
-  expect(screen.getByLabelText('Ticket type')).toHaveValue('');
+  const eventSelect = screen.getByRole('combobox', { name: 'Event' });
+  const tierSelect = screen.getByRole('combobox', { name: 'Ticket type' });
+  expect(eventSelect).toHaveTextContent('All events');
+  expect(tierSelect).toHaveTextContent('All ticket types');
+  expect(document.querySelector('input[name="eventId"]')).toHaveValue('');
+  expect(document.querySelector('input[name="tierId"]')).toHaveValue('');
+  fireEvent.click(eventSelect);
   expect(screen.getByRole('option', { name: 'Night' })).toBeInTheDocument();
+  fireEvent.click(tierSelect);
   expect(screen.getByRole('option', { name: 'VIP · Night' })).toBeInTheDocument();
 });
 it('selects all visible recipients with the compact action', () => {

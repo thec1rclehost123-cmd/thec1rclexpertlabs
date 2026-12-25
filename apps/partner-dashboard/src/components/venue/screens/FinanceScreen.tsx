@@ -15,28 +15,32 @@ import {
   TrendUpIcon,
 } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import { venueFinanceModel } from '../venue-finance-model';
 
 import styles from './VenueFinance.module.css';
 
+
 export function FinanceScreen() {
   const auth = useDashboardAuth();
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const canView =
     auth.grantedPermissions.length === 0 ||
     auth.grantedPermissions.includes('*') ||
     auth.hasPermission('VIEW_FINANCIALS');
   const canRequestPayout = auth.canDo('canManageFinance');
   const payouts = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('en-IN');
+    const normalized = debouncedQuery.trim().toLocaleLowerCase('en-IN');
     return normalized
       ? venueFinanceModel.payoutHistory.filter((item) =>
           item.events.toLocaleLowerCase('en-IN').includes(normalized),
         )
       : venueFinanceModel.payoutHistory;
-  }, [query]);
+  }, [debouncedQuery]);
 
   if (!canView) {
     return (
@@ -138,12 +142,15 @@ export function FinanceScreen() {
                 placeholder="Search events"
               />
             </label>
-            <label>
+            <label htmlFor="venue-finance-date-range">
               <span className={styles['srOnly']}>Date range</span>
               <CalendarIcon size={18} aria-hidden="true" />
-              <select defaultValue="1 Jun – 14 Jul 2025">
-                <option>1 Jun – 14 Jul 2025</option>
-              </select>
+              <ThemedSelect
+                id="venue-finance-date-range"
+                className=""
+                defaultValue="1 Jun – 14 Jul 2025"
+                options={[{ value: '1 Jun – 14 Jul 2025', label: '1 Jun – 14 Jul 2025' }]}
+              />
             </label>
           </div>
         </header>

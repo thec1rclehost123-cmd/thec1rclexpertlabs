@@ -7,7 +7,7 @@ import {
   DashboardIcon,
   GuestIcon,
   GuestPortalIcon,
-  ForwardIcon,
+  NavigationSideIcon,
   PendingIcon,
   PartnerIcon,
   SettingsIcon,
@@ -61,29 +61,27 @@ export function PartnerSidebar({
           aria-pressed="false"
           onClick={onLayoutToggle}
         >
-          <ForwardIcon size={20} aria-hidden="true" />
+          <NavigationSideIcon size={18} strokeWidth={1.7} aria-hidden="true" />
         </IconButton>
       </div>
       <nav className={styles['sidebarNav']}>
-        {config.navigation
-          .filter((item) => item.icon !== 'settings')
-          .map((item) => {
-            const Icon = ICONS[item.icon];
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={[styles['navItem'], active ? styles['navItemActive'] : '']
-                  .filter(Boolean)
-                  .join(' ')}
-                aria-current={active ? 'page' : undefined}
-              >
-                <Icon size={20} aria-hidden="true" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+        {config.navigation.map((item) => {
+          const Icon = ICONS[item.icon];
+          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={[styles['navItem'], active ? styles['navItemActive'] : '']
+                .filter(Boolean)
+                .join(' ')}
+              aria-current={active ? 'page' : undefined}
+            >
+              <Icon size={20} aria-hidden="true" />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
       </nav>
     </aside>
   );

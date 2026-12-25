@@ -57,6 +57,7 @@ export default async function StudioOverviewPage({
   try {
     overview = await loadOverviewData({
       accent: 'orange',
+      studio: isHost ? 'host' : 'venue',
       organizationId,
     });
   } catch (cause) {

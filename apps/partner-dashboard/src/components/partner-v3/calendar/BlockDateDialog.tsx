@@ -5,14 +5,19 @@ import { useState } from 'react';
 import { CloseIcon } from '@c1rcle/icons';
 
 import { Button } from '@/components/partner-v3/Button';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { describeApiError } from '@/lib/api/describe-error';
 
 import styles from './calendar.module.css';
 
 import type { CreateVenueBlockInput } from '@/lib/calendar/venue-calendar-repository';
 
 const reasons = ['Private event', 'Maintenance', 'Other'] as const;
-const hours = Array.from({ length: 12 }, (_, index) => String(index + 1));
-const minutes = ['00', '15', '30', '45'];
+const hourOptions = Array.from({ length: 12 }, (_, index) => {
+  const value = String(index + 1);
+  return { value, label: value };
+});
+const minuteOptions = ['00', '15', '30', '45'].map((value) => ({ value, label: value }));
 
 /** Converts 12-hour picker values to a zero-padded 24-hour HH:MM string. */
 function to24Hour(hour: string, minute: string, period: 'AM' | 'PM'): string {
@@ -101,9 +106,7 @@ export function BlockDateDialog({
       });
       onClose();
     } catch (err: unknown) {
-      setSubmitError(
-        err instanceof Error ? err.message : 'Something went wrong. Please try again.',
-      );
+      setSubmitError(describeApiError(err, 'Something went wrong. Please try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -256,30 +259,20 @@ function TimeField({
     <label>
       {label}
       <div className={styles['timeControls']}>
-        <select
+        <ThemedSelect
+          aria-label={`${label} hour`}
+          className=""
           value={hour}
-          onChange={(event) => {
-            onHourChange(event.target.value);
-          }}
-        >
-          {hours.map((value) => (
-            <option value={value} key={value}>
-              {value}
-            </option>
-          ))}
-        </select>
-        <select
+          onChange={onHourChange}
+          options={hourOptions}
+        />
+        <ThemedSelect
+          aria-label={`${label} minute`}
+          className=""
           value={minute}
-          onChange={(event) => {
-            onMinuteChange(event.target.value);
-          }}
-        >
-          {minutes.map((value) => (
-            <option value={value} key={value}>
-              {value}
-            </option>
-          ))}
-        </select>
+          onChange={onMinuteChange}
+          options={minuteOptions}
+        />
         <button
           type="button"
           aria-pressed={period === 'AM'}

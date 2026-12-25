@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { describeApiError } from '@/lib/api/describe-error';
 import {
   isoInstantToProductLocalInput,
@@ -191,37 +192,40 @@ export function EventLifecycleActions({
                   >
                     Request another Venue slot
                   </Link>
-                  <label className="grid gap-2 text-sm">
-                    Accepted replacement Venue slot
-                    <select
+                  <div className="grid gap-2 text-sm">
+                    <label htmlFor="event-lifecycle-replacement-slot">
+                      Accepted replacement Venue slot
+                    </label>
+                    <ThemedSelect
+                      id="event-lifecycle-replacement-slot"
                       value={slotId}
                       disabled={busy}
-                      onChange={(change) => {
-                        setSlotId(change.target.value);
-                        const slot = slots.find((item) => item.id === change.target.value);
+                      onChange={(nextId) => {
+                        setSlotId(nextId);
+                        const slot = slots.find((item) => item.id === nextId);
                         if (slot?.slotStartTime)
                           setStart(isoInstantToProductLocalInput(slot.slotStartTime));
                         if (slot?.slotEndTime)
                           setEnd(isoInstantToProductLocalInput(slot.slotEndTime));
                       }}
+                      options={[
+                        { value: '', label: 'Choose an accepted slot' },
+                        ...slots.map((slot) => ({
+                          value: slot.id,
+                          label: `${slot.partnerName} · ${
+                            slot.slotStartTime
+                              ? new Intl.DateTimeFormat('en-IN', {
+                                  dateStyle: 'medium',
+                                  timeStyle: 'short',
+                                  timeZone: 'Asia/Kolkata',
+                                }).format(new Date(slot.slotStartTime))
+                              : 'Time unavailable'
+                          } IST`,
+                        })),
+                      ]}
                       className="rounded-lg border border-white/25 bg-black p-3"
-                    >
-                      <option value="">Choose an accepted slot</option>
-                      {slots.map((slot) => (
-                        <option key={slot.id} value={slot.id}>
-                          {slot.partnerName} ·{' '}
-                          {slot.slotStartTime
-                            ? new Intl.DateTimeFormat('en-IN', {
-                                dateStyle: 'medium',
-                                timeStyle: 'short',
-                                timeZone: 'Asia/Kolkata',
-                              }).format(new Date(slot.slotStartTime))
-                            : 'Time unavailable'}{' '}
-                          IST
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    />
+                  </div>
                 </>
               ) : null}
               <label className="grid gap-2 text-sm">

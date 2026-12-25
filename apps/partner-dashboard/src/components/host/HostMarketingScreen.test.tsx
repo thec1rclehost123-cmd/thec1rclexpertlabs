@@ -17,7 +17,9 @@ describe('HostMarketingScreen', () => {
     const user = userEvent.setup();
     render(<HostMarketingScreen />);
 
-    expect(screen.getByRole('combobox', { name: 'Event' })).toHaveValue('neon');
+    expect(screen.getByRole('combobox', { name: 'Event' })).toHaveTextContent(
+      'Neon Nights: Afrobeats',
+    );
     expect(screen.getByRole('textbox', { name: 'Audience' })).toHaveValue('340 confirmed guests');
     expect(screen.queryByRole('button', { name: /save draft/i })).not.toBeInTheDocument();
 
@@ -36,7 +38,8 @@ describe('HostMarketingScreen', () => {
     render(<HostMarketingScreen initialTab="history" />);
 
     expect(screen.getByRole('region', { name: 'Campaign history' })).toBeInTheDocument();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Channel' }), 'WhatsApp');
+    await user.click(screen.getByRole('combobox', { name: 'Channel' }));
+    await user.click(screen.getByRole('option', { name: 'WhatsApp' }));
     expect(screen.getByText('Tickets running low')).toBeInTheDocument();
     expect(screen.queryByText('Neon Nights reminder')).not.toBeInTheDocument();
 

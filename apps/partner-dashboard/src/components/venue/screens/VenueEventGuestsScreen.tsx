@@ -5,10 +5,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { CloseIcon, ExportIcon, FilterIcon, SearchIcon, SendIcon } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from '../event-detail/VenueEventDetail.module.css';
 import { useVenueStudio } from '../store';
+
 
 import type { VenueEventGuestsModel } from '../event-detail-model';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -23,6 +26,7 @@ export function VenueEventGuestsScreen({
   const auth = useDashboardAuth();
   const venue = useVenueStudio();
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [ticket, setTicket] = useState<'all' | 'VIP Table' | 'GA'>('all');
   const [selectedGuestId, setSelectedGuestId] = useState<string | null>(null);
   const drawerRef = useRef<HTMLDialogElement>(null);
@@ -31,7 +35,7 @@ export function VenueEventGuestsScreen({
   const guests = useMemo(() => model?.guests ?? [], [model]);
 
   const visibleGuests = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
+    const normalized = debouncedQuery.trim().toLowerCase();
     return guests.filter((guest) => {
       const matchesQuery =
         !normalized ||
@@ -41,7 +45,7 @@ export function VenueEventGuestsScreen({
       const matchesTicket = ticket === 'all' || guest.ticketType === ticket;
       return matchesQuery && matchesTicket;
     });
-  }, [guests, query, ticket]);
+  }, [guests, debouncedQuery, ticket]);
 
   const selectedGuest = guests.find((guest) => guest.id === selectedGuestId) ?? null;
 
@@ -143,19 +147,22 @@ export function VenueEventGuestsScreen({
                 placeholder="Search guests..."
               />
             </label>
-            <label className={styles['ticketFilter']}>
+            <label htmlFor="venue-guests-ticket-filter" className={styles['ticketFilter']}>
               <FilterIcon size={19} aria-hidden="true" />
               <span className={styles['srOnly']}>Ticket type</span>
-              <select
+              <ThemedSelect<'all' | 'VIP Table' | 'GA'>
+                id="venue-guests-ticket-filter"
+                className=""
                 value={ticket}
-                onChange={(event) => {
-                  setTicket(event.target.value as 'all' | 'VIP Table' | 'GA');
+                onChange={(next) => {
+                  setTicket(next);
                 }}
-              >
-                <option value="all">All tickets</option>
-                <option value="VIP Table">VIP Table</option>
-                <option value="GA">GA</option>
-              </select>
+                options={[
+                  { value: 'all', label: 'All tickets' },
+                  { value: 'VIP Table', label: 'VIP Table' },
+                  { value: 'GA', label: 'GA' },
+                ]}
+              />
             </label>
             <button type="button" onClick={exportGuests} disabled={visibleGuests.length === 0}>
               <ExportIcon size={19} aria-hidden="true" />

@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
-  ChevronDownIcon,
   FilterIcon,
   GalleryViewIcon,
   ListViewIcon,
@@ -15,9 +14,13 @@ import {
   SearchIcon,
 } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { useDebouncedValue } from '@/lib/use-debounce';
+
 import { filterVenueEvents } from '../venue-events-filter';
 
 import styles from './VenueEvents.module.css';
+
 
 import type {
   EventStatus,
@@ -49,6 +52,7 @@ const statusTone = (event: VenueEvent): 'success' | 'warning' | 'danger' | 'neut
 export function VenueEventsExplorer({ source }: { readonly source: VenueEventSource }) {
   const [tab, setTab] = useState<VenueEventTab>('upcoming');
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [status, setStatus] = useState('all');
   const [venue, setVenue] = useState('all');
   const [month, setMonth] = useState('all');
@@ -63,11 +67,11 @@ export function VenueEventsExplorer({ source }: { readonly source: VenueEventSou
     [source.events],
   );
   const visibleEvents = useMemo(
-    () => filterVenueEvents(source.events, { tab, query, status, venue, month }),
-    [month, query, source.events, status, tab, venue],
+    () => filterVenueEvents(source.events, { tab, query: debouncedQuery, status, venue, month }),
+    [month, debouncedQuery, source.events, status, tab, venue],
   );
   const hasFilters = status !== 'all' || venue !== 'all' || month !== 'all';
-  const hasSearchOrFilters = Boolean(query.trim()) || hasFilters;
+  const hasSearchOrFilters = Boolean(debouncedQuery.trim()) || hasFilters;
 
   useEffect(() => {
     if (!filtersOpen) return undefined;
@@ -197,54 +201,52 @@ export function VenueEventsExplorer({ source }: { readonly source: VenueEventSou
               className={styles['filterPopover']}
               aria-label="Event filters"
             >
-              <label>
+              <label htmlFor="venue-events-status-filter">
                 <span>Status</span>
-                <select
+                <ThemedSelect
+                  id="venue-events-status-filter"
+                  className=""
                   value={status}
-                  onChange={(event) => {
-                    setStatus(event.target.value);
+                  onChange={(next) => {
+                    setStatus(next);
                   }}
-                >
-                  <option value="all">All statuses</option>
-                  {statuses.map((item) => (
-                    <option value={item} key={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDownIcon size={15} aria-hidden="true" />
+                  options={[
+                    { value: 'all', label: 'All statuses' },
+                    ...statuses.map((item) => ({ value: item, label: item })),
+                  ]}
+                />
               </label>
-              <label>
+              <label htmlFor="venue-events-date-filter">
                 <span>Date</span>
-                <select
+                <ThemedSelect
+                  id="venue-events-date-filter"
+                  className=""
                   value={month}
-                  onChange={(event) => {
-                    setMonth(event.target.value);
+                  onChange={(next) => {
+                    setMonth(next);
                   }}
-                >
-                  <option value="all">Any date</option>
-                  <option value="2025-05">May 2025</option>
-                  <option value="2025-06">June 2025</option>
-                </select>
-                <ChevronDownIcon size={15} aria-hidden="true" />
+                  options={[
+                    { value: 'all', label: 'Any date' },
+                    { value: '2025-05', label: 'May 2025' },
+                    { value: '2025-06', label: 'June 2025' },
+                  ]}
+                />
               </label>
               {venues.length > 1 ? (
-                <label>
+                <label htmlFor="venue-events-venue-filter">
                   <span>Venue</span>
-                  <select
+                  <ThemedSelect
+                    id="venue-events-venue-filter"
+                    className=""
                     value={venue}
-                    onChange={(event) => {
-                      setVenue(event.target.value);
+                    onChange={(next) => {
+                      setVenue(next);
                     }}
-                  >
-                    <option value="all">All venues</option>
-                    {venues.map((item) => (
-                      <option value={item} key={item}>
-                        {item}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDownIcon size={15} aria-hidden="true" />
+                    options={[
+                      { value: 'all', label: 'All venues' },
+                      ...venues.map((item) => ({ value: item, label: item })),
+                    ]}
+                  />
                 </label>
               ) : null}
               <div className={styles['filterActions']}>

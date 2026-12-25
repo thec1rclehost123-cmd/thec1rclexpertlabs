@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
 
@@ -13,21 +14,39 @@ import {
   getHostEventDraft,
   saveHostEventDraft,
 } from '@/lib/events/event-draft-repository';
-import { validateEventMedia } from '@/lib/events/event-media';
-import { validatePromoDraft } from '@/lib/events/event-promo-codes';
+import { eventMediaIssues } from '@/lib/events/event-media';
+import { promoDraftIssues } from '@/lib/events/event-promo-codes';
+import { issueMessages } from '@/lib/events/field-issues';
 import { eventEndAtFromDraft, eventStartAtFromDraft } from '@/lib/events/venue-event-repository';
 import { partnerPreviewFeatures } from '@/lib/partner/preview-features';
 
+import { ThemedSelect } from '../ThemedSelect';
+
+import { todayInIndia } from './event-date-selection';
 import styles from './event-editor.module.css';
+import {
+  compensationIssues,
+  EVENT_CALENDAR_FIELD,
+  externalVenueIssues,
+  HOST_VENUE_FIELD,
+  partneredVenueIssues,
+  scheduleIssues,
+  selectedPromoterIssues,
+  ticketDraftIssues,
+} from './event-step-issues';
 import {
   EventAdvancedSettings,
   EventBasicDetails,
+  getEventBasicsFieldErrors,
   EventDateTimeSection,
   EventEditorShell,
   EventPreview,
   EventPreviewOverlay,
   EventPromoterSelector,
   EventReview,
+  EventEndTimeHint,
+  FieldErrorText,
+  invalidFieldProps,
   TicketTierEditor,
 } from './EventEditorParts';
 import { EventMediaStep } from './EventMediaStep';
@@ -41,7 +60,10 @@ import type {
   PartnerEventDetailData,
   VenueCalendarData,
 } from '@/data/partner-data-source';
+import type { FieldIssue } from '@/lib/events/field-issues';
 import type { ChangeEvent } from 'react';
+
+export { validateTicketNumbers } from './event-step-issues';
 
 type EditorAvailability = VenueCalendarData | HostAvailabilityData;
 
@@ -401,9 +423,9 @@ export function PartnerEventEditor({
     ],
     [data.promoters, draft, isHost, mode, timeErrors],
   );
-  const stepErrors = useMemo(
+  const stepFieldIssues = useMemo(
     () =>
-      validateStep(currentStep, draft, {
+      stepIssues(currentStep, draft, {
         host: isHost && mode === 'create',
         selectedSlot: acceptedSlotMode || Boolean(initialEvent) ? true : Boolean(selectedSlotId),
         steps,
@@ -468,7 +490,9 @@ export function PartnerEventEditor({
     update({
       date: day.date,
       dateLabel: formatDateLabel(day.date),
-      ...(draft.date !== day.date ? { time: '', endTime: '' } : {}),
+      // Host times come from the chosen date's slots, so they no longer apply on
+      // another date. Venue times are typed freely and should survive a date change.
+      ...(isHost && draft.date !== day.date ? { time: '', endTime: '' } : {}),
     });
     updateQuery({ date: day.date, slot: undefined });
   };
@@ -536,6 +560,7 @@ export function PartnerEventEditor({
     setShowErrors(false);
     updateQuery({ venue: external ? undefined : venueId, date: undefined, slot: undefined });
   };
+  const fieldIssues: readonly FieldIssue[] = showErrors ? stepFieldIssues : [];
   const moveStep = (step: EventEditorStep) => {
     if (steps.indexOf(step) > reachableIndex) return;
     setShowErrors(false);
@@ -556,7 +581,11 @@ export function PartnerEventEditor({
       return;
     }
     if (errors.length) {
-      setShowErrors(true);
+      // Render the field errors now so focus can land on the first invalid field.
+      flushSync(() => {
+        setShowErrors(true);
+      });
+      focusFirstInvalidField();
       return;
     }
     setCompletedSteps((current) => new Set([...current, currentStep]));
@@ -723,6 +752,7 @@ export function PartnerEventEditor({
               onSlot={chooseSlot}
               availability={months}
               selectedSlotId={selectedSlotId}
+              issues={fieldIssues}
             />
           ) : null}
           {currentStep === 'basics' ? (
@@ -742,6 +772,9 @@ export function PartnerEventEditor({
                 onToggleGenres={() => {
                   setGenrePickerOpen((open) => !open);
                 }}
+                fieldErrors={
+                  showErrors ? getEventBasicsFieldErrors(draft, mode === 'create') : undefined
+                }
               />
             </>
           ) : null}
@@ -760,22 +793,31 @@ export function PartnerEventEditor({
                 update({ endTime });
               }}
               onSlot={chooseSlot}
+              issues={fieldIssues}
             />
           ) : null}
           {currentStep === 'tickets' ? (
             <TicketTierEditor
               tiers={draft.ticketTiers}
+              issues={fieldIssues}
               onChange={(ticketTiers) => {
                 update({ ticketTiers });
               }}
             />
           ) : null}
-          {currentStep === 'media' ? <EventMediaStep draft={draft} update={update} /> : null}
+          {currentStep === 'media' ? (
+            <EventMediaStep draft={draft} update={update} issues={fieldIssues} />
+          ) : null}
           {currentStep === 'advanced' ? (
-            <EventAdvancedSettings draft={draft} update={update} role={data.role} />
+            <EventAdvancedSettings
+              draft={draft}
+              update={update}
+              role={data.role}
+              issues={fieldIssues}
+            />
           ) : null}
           {currentStep === 'promoters' ? (
-            <EventPromoterSelector data={data} draft={draft} update={update} />
+            <EventPromoterSelector data={data} draft={draft} update={update} issues={fieldIssues} />
           ) : null}
           {currentStep === 'review' ? (
             <EventReview
@@ -786,16 +828,6 @@ export function PartnerEventEditor({
               studio={data.role}
               acceptedSlotMode={acceptedSlotMode}
             />
-          ) : null}
-          {showErrors && currentStep !== 'review' && stepErrors.length ? (
-            <div className={styles['validation']} role="alert">
-              <strong>Finish these items before continuing</strong>
-              <ul>
-                {stepErrors.map((error) => (
-                  <li key={error}>{error}</li>
-                ))}
-              </ul>
-            </div>
           ) : null}
           {submitError ? (
             <div className={styles['validation']} role="alert">
@@ -879,7 +911,9 @@ function VenueStep({
   update,
   onDate,
   onSlot,
+  issues,
 }: {
+  readonly issues: readonly FieldIssue[];
   readonly data: EventEditorData;
   readonly draft: EventEditorDraft;
   readonly availability: readonly CalendarMonth[];
@@ -895,23 +929,26 @@ function VenueStep({
         <div className={styles['cardTitle']}>Choose a venue</div>
         <div className={styles['field']}>
           <label htmlFor="host-event-venue">Venue</label>
-          <select
+          <ThemedSelect
             id="host-event-venue"
+            className={styles['selectTrigger']}
+            {...invalidFieldProps(issues, HOST_VENUE_FIELD)}
             value={draft.externalVenue ? 'external' : draft.venueId}
-            onChange={(event) => {
-              onVenue(event.target.value);
+            onChange={(next) => {
+              onVenue(next);
             }}
-          >
-            <option value="">Select a venue</option>
-            {data.role === 'host' && partnerPreviewFeatures.externalVenueApproval ? (
-              <option value="external">Venue not on C1RCLE</option>
-            ) : null}
-            {data.venues.map((venue) => (
-              <option key={venue.id} value={venue.id}>
-                {venue.name} · {venue.meta}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: 'Select a venue' },
+              ...(data.role === 'host' && partnerPreviewFeatures.externalVenueApproval
+                ? [{ value: 'external', label: 'Venue not on C1RCLE' }]
+                : []),
+              ...data.venues.map((venue) => ({
+                value: venue.id,
+                label: `${venue.name} · ${venue.meta}`,
+              })),
+            ]}
+          />
+          <FieldErrorText issues={issues} field={HOST_VENUE_FIELD} />
         </div>
         {draft.venueId ? (
           <div className={styles['selectedContext']}>
@@ -931,6 +968,7 @@ function VenueStep({
                 </label>
                 <input
                   id={`external-${key}`}
+                  {...invalidFieldProps(issues, `external-${key}`)}
                   value={draft.externalVenue?.[key] ?? ''}
                   onChange={(event) => {
                     if (draft.externalVenue)
@@ -939,6 +977,7 @@ function VenueStep({
                       });
                   }}
                 />
+                <FieldErrorText issues={issues} field={`external-${key}`} />
               </div>
             ))}
             <div className={styles['twoColumns']}>
@@ -951,6 +990,7 @@ function VenueStep({
                   </label>
                   <input
                     id={`external-${key}`}
+                    {...invalidFieldProps(issues, `external-${key}`)}
                     type={key === 'mapUrl' ? 'url' : 'text'}
                     value={draft.externalVenue?.[key] ?? ''}
                     onChange={(event) => {
@@ -960,6 +1000,7 @@ function VenueStep({
                         });
                     }}
                   />
+                  <FieldErrorText issues={issues} field={`external-${key}`} />
                 </div>
               ))}
             </div>
@@ -968,7 +1009,9 @@ function VenueStep({
                 <label htmlFor="external-date">Event date · IST</label>
                 <input
                   id="external-date"
+                  {...invalidFieldProps(issues, 'external-date')}
                   type="date"
+                  min={todayInIndia()}
                   value={draft.date}
                   onChange={(event) => {
                     update({
@@ -977,27 +1020,39 @@ function VenueStep({
                     });
                   }}
                 />
+                <FieldErrorText issues={issues} field="external-date" />
               </div>
               <div className={styles['field']}>
                 <label htmlFor="external-start">Start time · IST</label>
                 <input
                   id="external-start"
+                  {...invalidFieldProps(issues, 'external-start')}
                   type="time"
                   value={draft.time}
                   onChange={(event) => {
                     update({ time: event.target.value });
                   }}
                 />
+                <FieldErrorText issues={issues} field="external-start" />
               </div>
               <div className={styles['field']}>
                 <label htmlFor="external-end">End time · IST</label>
                 <input
                   id="external-end"
+                  {...invalidFieldProps(issues, 'external-end')}
                   type="time"
                   value={draft.endTime ?? ''}
                   onChange={(event) => {
                     update({ endTime: event.target.value });
                   }}
+                />
+                <FieldErrorText issues={issues} field="external-end" />
+                <EventEndTimeHint
+                  date={draft.date}
+                  time={draft.time}
+                  endTime={draft.endTime}
+                  issues={issues}
+                  field="external-end"
                 />
               </div>
             </div>
@@ -1016,6 +1071,7 @@ function VenueStep({
                 </label>
                 <input
                   id={`external-${key}`}
+                  {...invalidFieldProps(issues, `external-${key}`)}
                   type={key === 'managerPhone' ? 'tel' : key === 'managerEmail' ? 'email' : 'text'}
                   value={draft.externalVenue?.[key] ?? ''}
                   onChange={(event) => {
@@ -1025,6 +1081,7 @@ function VenueStep({
                       });
                   }}
                 />
+                <FieldErrorText issues={issues} field={`external-${key}`} />
               </div>
             ))}
           </div>
@@ -1046,11 +1103,13 @@ function VenueStep({
           }}
           onDate={onDate}
           onSlot={onSlot}
+          issues={issues}
         />
       ) : draft.venueId ? (
         <section className={styles['card']} role="status">
           <div className={styles['cardTitle']}>No available dates</div>
           <p className={styles['muted']}>Choose another partnered venue to continue.</p>
+          <FieldErrorText issues={issues} field={EVENT_CALENDAR_FIELD} />
         </section>
       ) : null}
     </>
@@ -1108,105 +1167,76 @@ function draftFromInput(
   };
 }
 
+function basicsIssues(
+  draft: Pick<EventEditorDraft, 'name' | 'description'>,
+  requireCopy: boolean,
+): FieldIssue[] {
+  const fieldErrors = getEventBasicsFieldErrors(draft, requireCopy);
+  return [
+    ...(fieldErrors.name ? [{ field: 'event-name', message: fieldErrors.name }] : []),
+    ...(fieldErrors.description
+      ? [{ field: 'event-description', message: fieldErrors.description }]
+      : []),
+  ];
+}
+
 function validateDraft(draft: EventEditorDraft, host: boolean, requireCopy = false) {
-  const errors: string[] = [...validatePromoDraft(draft), ...validateEventMedia(draft)];
-  if (!draft.name.trim()) errors.push('Add an event name.');
-  if (requireCopy && draft.description.trim().length < 40)
-    errors.push('Add at least 40 characters of guest-facing event details.');
-  if (host && draft.externalVenue) errors.push(...validateExternalVenue(draft));
-  else if (host && !draft.venueId) errors.push('Choose a venue.');
-  if (!draft.date) errors.push('Choose an available date.');
-  else if (!eventStartAtFromDraft(draft)) errors.push('Enter a valid event start time.');
-  if (!draft.ticketTiers.length) errors.push('Add at least one ticket tier.');
-  const earlyBird = draft.earlyBirdDiscountPercent ?? 0;
-  const lateArrival = draft.lateArrivalChargePercent ?? 0;
-  if (earlyBird < 0 || earlyBird > 100)
-    errors.push('Early bird discount must be between 0% and 100%.');
-  if (lateArrival < 0 || lateArrival > 100)
-    errors.push('Late arrival surcharge must be between 0% and 100%.');
-  draft.ticketTiers.forEach((tier, index) => {
-    if (!tier.name.trim()) errors.push(`Name ticket tier ${String(index + 1)}.`);
-    errors.push(
-      ...validateTicketNumbers(
-        tier.price,
-        tier.quantity,
-        tier.name || `tier ${String(index + 1)}`,
-        (tier.accessType ?? 'ENTRY') !== 'RSVP',
-      ),
-    );
-    const maxPerOrder = tier.maxPerOrder ?? (tier.accessType === 'RSVP' ? 1 : 10);
-    if (!Number.isInteger(maxPerOrder) || maxPerOrder < 1 || maxPerOrder > 10)
-      errors.push(
-        `Max tickets for ${tier.name || `tier ${String(index + 1)}`} must be between 1 and 10.`,
-      );
-    if (tier.accessType === 'RSVP' && maxPerOrder !== 1)
-      errors.push(
-        `Free RSVP ${tier.name || `tier ${String(index + 1)}`} must be limited to one per order.`,
-      );
-    if (tier.accessType === 'TABLE' && !tier.tableConfig)
-      errors.push(
-        `Table configuration is required for ${tier.name || `tier ${String(index + 1)}`}.`,
-      );
-    if (
-      tier.accessType === 'RSVP' &&
-      (tier.pricingPhases?.length || tier.commissionEligible || tier.doorPrice != null)
-    )
-      errors.push(
-        `RSVP ${tier.name || `tier ${String(index + 1)}`} cannot have phases, door price, or commission.`,
-      );
-    (tier.accessType === 'RSVP' ? [] : (tier.pricingPhases ?? [])).forEach((phase, phaseIndex) => {
-      if (!phase.name.trim())
-        errors.push(
-          `Name pricing phase ${String(phaseIndex + 1)} in ${tier.name || `tier ${String(index + 1)}`}.`,
-        );
-      if (!/^\d{2}-\d{2}$/.test(phase.startDate) || !/^\d{2}-\d{2}$/.test(phase.endDate))
-        errors.push(
-          `Set valid start and end dates for ${phase.name || `pricing phase ${String(phaseIndex + 1)}`} in ${tier.name || `tier ${String(index + 1)}`}.`,
-        );
-    });
-  });
-  return errors;
+  const issues: FieldIssue[] = [
+    ...promoDraftIssues(draft),
+    ...eventMediaIssues(draft),
+    ...basicsIssues(draft, requireCopy),
+  ];
+  // Only new events must start today or later; an existing event may already be past.
+  const rejectPastDates = requireCopy;
+  if (host && draft.externalVenue) issues.push(...externalVenueIssues(draft, rejectPastDates));
+  else if (host && !draft.venueId)
+    issues.push({ field: HOST_VENUE_FIELD, message: 'Choose a venue.' });
+  issues.push(
+    // External-venue timing is checked by externalVenueIssues; the partnered-venue
+    // Host flow uses the slot timeline. Only the Venue's typed times need it here.
+    ...scheduleIssues(draft, rejectPastDates, !host),
+    ...ticketDraftIssues(draft),
+  );
+  return issueMessages(issues);
+}
+
+interface StepValidationContext {
+  readonly host: boolean;
+  readonly selectedSlot: boolean;
+  readonly steps: readonly EventEditorStep[];
+  readonly requireCopy: boolean;
+  readonly assignablePromoterIds: ReadonlySet<string>;
+}
+
+/** Issues for one editing step, each tied to the field that shows it. Review has none. */
+function stepIssues(
+  step: EventEditorStep,
+  draft: EventEditorDraft,
+  context: StepValidationContext,
+): FieldIssue[] {
+  if (step === 'venue')
+    return draft.externalVenue
+      ? externalVenueIssues(draft, context.requireCopy)
+      : partneredVenueIssues(draft, context.selectedSlot, context.requireCopy);
+  if (step === 'basics') return basicsIssues(draft, context.requireCopy);
+  if (step === 'schedule') return scheduleIssues(draft, context.requireCopy, !context.host);
+  if (step === 'tickets') return ticketDraftIssues(draft);
+  if (step === 'media') return eventMediaIssues(draft);
+  if (step === 'advanced') return promoDraftIssues(draft);
+  if (step === 'promoters')
+    return [
+      ...compensationIssues(draft),
+      ...(context.host ? selectedPromoterIssues(draft, context.assignablePromoterIds) : []),
+    ];
+  return [];
 }
 
 function validateStep(
   step: EventEditorStep,
   draft: EventEditorDraft,
-  context: {
-    readonly host: boolean;
-    readonly selectedSlot: boolean;
-    readonly steps: readonly EventEditorStep[];
-    readonly requireCopy: boolean;
-    readonly assignablePromoterIds: ReadonlySet<string>;
-  },
+  context: StepValidationContext,
 ): string[] {
-  if (step === 'venue') {
-    if (draft.externalVenue) return validateExternalVenue(draft);
-    const errors: string[] = [];
-    if (!draft.venueId) errors.push('Choose a partnered venue.');
-    if (!draft.date) errors.push('Choose an available date.');
-    if (!context.selectedSlot) errors.push('Choose an available venue time.');
-    return errors;
-  }
-  if (step === 'basics') {
-    const errors: string[] = [];
-    if (!draft.name.trim()) errors.push('Add an event name.');
-    if (context.requireCopy && draft.description.trim().length < 40)
-      errors.push('Add at least 40 characters of guest-facing event details.');
-    return errors;
-  }
-  if (step === 'schedule') {
-    if (!draft.date) return ['Choose an available date.'];
-    if (!eventStartAtFromDraft(draft)) return ['Enter a valid event start time.'];
-    return [];
-  }
-  if (step === 'tickets') return validateTicketDraft(draft);
-  if (step === 'media') return validateEventMedia(draft);
-  if (step === 'advanced') return validatePromoDraft(draft);
-  if (step === 'promoters')
-    return [
-      ...validateCompensation(draft),
-      ...(context.host ? validateSelectedPromoters(draft, context.assignablePromoterIds) : []),
-    ];
+  if (step !== 'review') return issueMessages(stepIssues(step, draft, context));
   return [
     ...validateDraft(draft, context.host, context.requireCopy),
     ...validateCompensation(draft),
@@ -1224,109 +1254,25 @@ function validateSelectedPromoters(
   draft: EventEditorDraft,
   assignablePromoterIds: ReadonlySet<string>,
 ): string[] {
-  return draft.selectedPromoterIds.some((id) => !assignablePromoterIds.has(id))
-    ? ['A selected Promoter is no longer eligible for this Host. Update the Promoter selection.']
-    : [];
-}
-
-function validateTicketDraft(draft: EventEditorDraft): string[] {
-  const errors: string[] = [];
-  if (!draft.ticketTiers.length) errors.push('Add at least one ticket tier.');
-  draft.ticketTiers.forEach((tier, index) => {
-    const tierLabel = tier.name || `tier ${String(index + 1)}`;
-    if (!tier.name.trim()) errors.push(`Name ticket tier ${String(index + 1)}.`);
-    errors.push(
-      ...validateTicketNumbers(
-        tier.price,
-        tier.quantity,
-        tierLabel,
-        (tier.accessType ?? 'ENTRY') !== 'RSVP',
-      ),
-    );
-    const maxPerOrder = tier.maxPerOrder ?? (tier.accessType === 'RSVP' ? 1 : 10);
-    if (!Number.isInteger(maxPerOrder) || maxPerOrder < 1 || maxPerOrder > 10)
-      errors.push(`Max tickets for ${tierLabel} must be between 1 and 10.`);
-    if (tier.accessType === 'RSVP' && maxPerOrder !== 1)
-      errors.push(`Free RSVP ${tierLabel} must be limited to one per order.`);
-    if (tier.accessType === 'TABLE' && !tier.tableConfig)
-      errors.push(`Table configuration is required for ${tierLabel}.`);
-    if (
-      tier.accessType === 'RSVP' &&
-      (tier.pricingPhases?.length || tier.commissionEligible || tier.doorPrice != null)
-    )
-      errors.push(`RSVP ${tierLabel} cannot have phases, door price, or commission.`);
-    (tier.accessType === 'RSVP' ? [] : (tier.pricingPhases ?? [])).forEach((phase, phaseIndex) => {
-      if (!phase.name.trim())
-        errors.push(`Name pricing phase ${String(phaseIndex + 1)} in ${tierLabel}.`);
-      if (!/^\d{2}-\d{2}$/.test(phase.startDate) || !/^\d{2}-\d{2}$/.test(phase.endDate))
-        errors.push(
-          `Set valid dates for ${phase.name || `phase ${String(phaseIndex + 1)}`} in ${tierLabel}.`,
-        );
-    });
-  });
-  const earlyBird = draft.earlyBirdDiscountPercent ?? 0;
-  const lateArrival = draft.lateArrivalChargePercent ?? 0;
-  if (earlyBird < 0 || earlyBird > 100)
-    errors.push('Early bird discount must be between 0% and 100%.');
-  if (lateArrival < 0 || lateArrival > 100)
-    errors.push('Late arrival surcharge must be between 0% and 100%.');
-  return errors;
-}
-
-export function validateTicketNumbers(
-  price: number,
-  quantity: number,
-  label: string,
-  requiresPaidPrice = true,
-): string[] {
-  const errors: string[] = [];
-  if (requiresPaidPrice && (!Number.isFinite(price) || price <= 0))
-    errors.push(`Set a valid price for ${label}.`);
-  if (!Number.isInteger(quantity) || quantity <= 0)
-    errors.push(`Set a valid quantity for ${label}.`);
-  return errors;
+  return issueMessages(selectedPromoterIssues(draft, assignablePromoterIds));
 }
 
 function validateCompensation(draft: EventEditorDraft): readonly string[] {
-  if (
-    !draft.selectedPromoterIds.length ||
-    !draft.ticketTiers.some((tier) => tier.accessType !== 'RSVP')
-  )
-    return [];
-  const errors: string[] = [];
-  const eligibleTiers = draft.ticketTiers.filter(
-    (tier) => tier.accessType !== 'RSVP' && tier.price > 0 && tier.commissionEligible !== false,
-  );
-  if (!eligibleTiers.length) {
-    errors.push(
-      'Promoters need at least one paid ticket tier eligible for commission. Add or enable a paid tier, or remove the Promoter assignment.',
-    );
-    return errors;
+  return issueMessages(compensationIssues(draft));
+}
+
+/** Move focus to the first field marked invalid, or bring the first error into view. */
+function focusFirstInvalidField() {
+  const form = document.querySelector('[aria-label="Event editor form"]') ?? document;
+  const invalid = form.querySelector<HTMLElement>('[aria-invalid="true"]');
+  if (invalid) {
+    invalid.focus();
+    return;
   }
-  const tierCommissions = draft.tierCommissions ?? {};
-  if (
-    draft.compensation === 'standard' &&
-    (!Number.isInteger(draft.commissionRate) ||
-      draft.commissionRate < 0 ||
-      draft.commissionRate > 100)
-  )
-    errors.push('Global commission must be a whole number between 0% and 100%.');
-  if (draft.compensation === 'custom')
-    eligibleTiers.forEach((tier) => {
-      const rate = tierCommissions[tier.id];
-      if (rate === undefined) errors.push(`${tier.name} needs a commission.`);
-      else if (!Number.isInteger(rate) || rate < 0 || rate > 100)
-        errors.push(`${tier.name} commission must be between 0% and 100%.`);
-    });
-  if (draft.compensation === 'salary') {
-    if (
-      draft.salaryAmount === undefined ||
-      !Number.isFinite(draft.salaryAmount) ||
-      draft.salaryAmount <= 0
-    )
-      errors.push('Salary amount must be greater than ₹0.');
-  }
-  return [...new Set(errors)];
+  const message = form.querySelector<HTMLElement>('[data-field-error]') as Partial<
+    Pick<HTMLElement, 'scrollIntoView'>
+  > | null;
+  message?.scrollIntoView?.({ block: 'center' });
 }
 function normaliseStep(
   value: string | undefined,
@@ -1365,30 +1311,6 @@ function formatDateLabel(value: string) {
 function eventDateAsIso(value: string) {
   const date = new Date(`${value}, 2026 UTC`);
   return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
-}
-
-function validateExternalVenue(draft: EventEditorDraft): string[] {
-  const venue = draft.externalVenue;
-  if (!venue) return [];
-  const errors: string[] = [];
-  if (!venue.name.trim()) errors.push('Enter the venue name.');
-  if (!venue.address.trim()) errors.push('Enter the full venue address.');
-  if (!draft.date || !eventStartAtFromDraft(draft))
-    errors.push('Choose a valid date and start time.');
-  if (!draft.endTime) errors.push('Choose an end time.');
-  if (!venue.managerName.trim()) errors.push('Enter the manager name.');
-  if (!/^\+?[\d\s()-]{10,18}$/.test(venue.managerPhone.trim()))
-    errors.push('Enter a valid manager phone number.');
-  if (venue.managerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(venue.managerEmail))
-    errors.push('Enter a valid manager email.');
-  if (venue.mapUrl) {
-    try {
-      if (new URL(venue.mapUrl).protocol !== 'https:') errors.push('Map links must use HTTPS.');
-    } catch {
-      errors.push('Enter a valid map link.');
-    }
-  }
-  return errors;
 }
 
 function isRestorableDraft(data: Record<string, unknown>): boolean {

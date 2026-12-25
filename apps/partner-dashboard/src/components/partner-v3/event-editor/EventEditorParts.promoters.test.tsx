@@ -166,14 +166,15 @@ describe('EventPromoterSelector compensation models and promoter overrides', () 
     const salaryNotesTextarea = screen.getByLabelText('Salary notes');
 
     expect(salaryAmountInput).toHaveValue(5000);
-    expect(salaryBasisSelect).toHaveValue('per_event');
+    expect(salaryBasisSelect).toHaveTextContent('Per event');
     expect(salaryNotesTextarea).toHaveValue('Covered by flat promoter fee');
 
     await user.clear(salaryAmountInput);
     await user.type(salaryAmountInput, '7500');
     expect(getDraft().salaryAmount).toBe(7500);
 
-    await user.selectOptions(salaryBasisSelect, 'per_month');
+    await user.click(salaryBasisSelect);
+    await user.click(screen.getByRole('option', { name: 'Per month' }));
     expect(getDraft().salaryPeriod).toBe('per_month');
 
     // Promoter override in salary mode

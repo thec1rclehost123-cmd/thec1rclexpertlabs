@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { createTicketAddonSchema, ticketAddonDtoSchema } from '@c1rcle/contracts';
 
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { apiClient } from '@/lib/api/client';
 import { describeApiError } from '@/lib/api/describe-error';
 
@@ -92,20 +93,22 @@ export function ConnectedEventAddonsScreen({
                 className="rounded-lg border border-white/20 bg-neutral-900 p-3"
               />
             </label>
-            <label className="grid gap-2 text-sm">
-              Type
-              <select
+            <div className="grid gap-2 text-sm">
+              <label htmlFor="event-addon-kind">Type</label>
+              <ThemedSelect<typeof kind>
+                id="event-addon-kind"
                 value={kind}
-                onChange={(event) => {
-                  setKind(event.target.value as typeof kind);
+                onChange={(next) => {
+                  setKind(next);
                 }}
+                options={[
+                  { value: 'parking', label: 'Parking' },
+                  { value: 'cloakroom', label: 'Cloakroom' },
+                  { value: 'merchandise', label: 'Merchandise' },
+                ]}
                 className="rounded-lg border border-white/20 bg-neutral-900 p-3"
-              >
-                <option value="parking">Parking</option>
-                <option value="cloakroom">Cloakroom</option>
-                <option value="merchandise">Merchandise</option>
-              </select>
-            </label>
+              />
+            </div>
             <label className="grid gap-2 text-sm">
               Description
               <input

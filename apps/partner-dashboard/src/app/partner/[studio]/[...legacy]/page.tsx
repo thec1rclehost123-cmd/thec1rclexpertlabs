@@ -1,20 +1,11 @@
-import { renderStudioSkeleton } from '../route-helpers';
+import { notFound } from 'next/navigation';
 
 /**
- * Catch a legacy deep link after the redirect rules have moved it into the
- * connected studio namespace. An explicit unavailable state is safer than
- * reviving the old fixture-backed screen or silently routing the user to a
- * different operational workflow.
+ * Catch any unknown deep link inside a studio namespace (including legacy
+ * URLs left over after the redirect rules run). Respond with a real 404 so
+ * the studio's `not-found.tsx` renders and the HTTP status is correct,
+ * instead of reviving an old fixture-backed screen.
  */
-export default async function LegacyStudioRoutePage({
-  params,
-}: {
-  readonly params: Promise<{ studio: string; legacy: string[] }>;
-}) {
-  const { studio, legacy } = await params;
-  return renderStudioSkeleton(
-    Promise.resolve({ studio }),
-    'Legacy workspace route',
-    `“/${legacy.join('/')}” is not available in the connected workspace. Use the current navigation to continue.`,
-  );
+export default function UnknownStudioRoutePage(): never {
+  notFound();
 }

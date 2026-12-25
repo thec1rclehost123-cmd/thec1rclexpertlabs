@@ -2,7 +2,10 @@
 
 import { useRouter } from 'next/navigation';
 
+import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { ErrorState } from '@/components/partner-v3/States';
+
+import styles from './finance.module.css';
 
 import type { FinanceLoadFailure } from '@/lib/finance/load-finance-data';
 
@@ -26,6 +29,21 @@ import type { FinanceLoadFailure } from '@/lib/finance/load-finance-data';
  * throws, which is exactly the right division of labour.
  */
 export function FinanceLoadFailureState({ reason }: { readonly reason: FinanceLoadFailure }) {
+  // Render inside the same page chrome as the loaded screen, so the failure
+  // keeps the page gutters and "Finance" heading instead of hugging the top bar.
+  return (
+    <PageContainer>
+      <div className={styles['financePage']}>
+        <header className={styles['financeHeader']}>
+          <h1>Finance</h1>
+        </header>
+        <FinanceFailureBody reason={reason} />
+      </div>
+    </PageContainer>
+  );
+}
+
+function FinanceFailureBody({ reason }: { readonly reason: FinanceLoadFailure }) {
   const router = useRouter();
 
   // Terminal states first: for these, "Try again" is a lie, so no button.

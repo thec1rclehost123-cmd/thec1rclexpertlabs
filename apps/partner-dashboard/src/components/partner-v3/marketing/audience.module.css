@@ -28,7 +28,7 @@
   flex: 1;
 }
 .workspace input:not([type='checkbox']),
-.workspace select,
+.workspace :is(select, [data-themed-select]),
 .editor input,
 .editor textarea {
   min-height: 44px;
@@ -39,7 +39,7 @@
   color: #f5f3ef;
   font: inherit;
 }
-.workspace button,
+.workspace button:not(:where([data-themed-select])),
 .dialog button {
   min-height: 40px;
   padding: 8px 14px;
@@ -487,7 +487,7 @@
     min-width: 0;
     flex: 1;
   }
-  .filters select {
+  .filters :is(select, [data-themed-select]) {
     max-width: 100%;
   }
   .composerGrid {
@@ -548,7 +548,7 @@
   border-radius: 12px;
   background: #10100f;
 }
-.filterOptions select {
+.filterOptions :is(select, [data-themed-select]) {
   width: 100%;
   min-width: 0;
 }
@@ -778,7 +778,7 @@
   flex: 0 1 220px;
 }
 .filters input:not([type='checkbox']),
-.filters select {
+.filters :is(select, [data-themed-select]) {
   min-height: 52px;
   border-color: #272727;
   border-radius: 15px;
@@ -790,7 +790,7 @@
   border: 0;
   background: transparent;
 }
-.filters select {
+.filters :is(select, [data-themed-select]) {
   width: 100%;
   min-width: 190px;
   padding-inline: 16px;
@@ -1231,7 +1231,7 @@
   .filters .search {
     grid-column: 1 / -1;
   }
-  .filters select {
+  .filters :is(select, [data-themed-select]) {
     width: 100%;
     min-width: 0;
   }

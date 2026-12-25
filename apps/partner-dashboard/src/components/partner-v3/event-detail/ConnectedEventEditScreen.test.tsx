@@ -22,6 +22,11 @@ const loadSlotRequests = vi.hoisted(() => vi.fn());
 const updateTierLimit = vi.hoisted(() => vi.fn());
 const resubmitExternalVenue = vi.hoisted(() => vi.fn());
 const loadExternalVenueContact = vi.hoisted(() => vi.fn());
+const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => router,
+}));
 
 vi.mock('@/lib/events/venue-event-repository', () => ({
   updatePartnerEventDetails: updateEvent,
@@ -82,6 +87,8 @@ beforeEach(() => {
   resubmitExternalVenue.mockReset();
   loadExternalVenueContact.mockReset();
   loadSlotRequests.mockResolvedValue({ requests: [] });
+  router.push.mockReset();
+  router.refresh.mockReset();
 });
 
 describe('ConnectedEventEditScreen', () => {
@@ -243,9 +250,8 @@ describe('ConnectedEventEditScreen', () => {
       ),
     );
     render(<ConnectedEventEditScreen event={event} organizationId="org_m3" studio="host" />);
-    fireEvent.change(screen.getByLabelText('Refund request policy'), {
-      target: { value: 'until_cutoff' },
-    });
+    fireEvent.click(screen.getByLabelText('Refund request policy'));
+    fireEvent.click(screen.getByRole('option', { name: 'Requests until a deadline' }));
     fireEvent.change(screen.getByLabelText('Refund request deadline (IST)'), {
       target: { value: '2026-12-29T12:30' },
     });
@@ -288,16 +294,17 @@ describe('ConnectedEventEditScreen', () => {
     });
     expect(await screen.findByRole('status')).toHaveTextContent('Event details saved.');
     expect(screen.getByLabelText('Event title')).toHaveValue('M3 test event updated');
-    expect(screen.queryByText('Venue-approved reschedule')).not.toBeInTheDocument();
+    expect(screen.queryByText('Change date or venue')).not.toBeInTheDocument();
+    expect(router.push).toHaveBeenCalledWith('/partner/venue/events/evt_m3');
+    expect(router.refresh).toHaveBeenCalled();
   });
 
   it('saves unlisted visibility and explains that event details can be shared', async () => {
     updateEvent.mockResolvedValueOnce({ ...event, visibilityMode: 'unlisted', version: 5 });
     render(<ConnectedEventEditScreen event={event} organizationId="org_m3" studio="venue" />);
 
-    fireEvent.change(screen.getByLabelText('Who can find this event?'), {
-      target: { value: 'unlisted' },
-    });
+    fireEvent.click(screen.getByLabelText('Who can find this event?'));
+    fireEvent.click(screen.getByRole('option', { name: 'Unlisted · direct link only' }));
     expect(screen.getByText(/Anyone with the link can view and share event details/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
 
@@ -312,7 +319,9 @@ describe('ConnectedEventEditScreen', () => {
       addressDisclosure: 'public',
       entryRules: { ...event.entryRules, reentryAllowed: false },
     });
-    expect(await screen.findByLabelText('Who can find this event?')).toHaveValue('unlisted');
+    expect(await screen.findByLabelText('Who can find this event?')).toHaveTextContent(
+      'Unlisted · direct link only',
+    );
   });
 
   it('saves an explicit private-event address disclosure policy', async () => {
@@ -328,9 +337,8 @@ describe('ConnectedEventEditScreen', () => {
     });
     render(<ConnectedEventEditScreen event={privateEvent} organizationId="org_m3" studio="host" />);
 
-    fireEvent.change(screen.getByLabelText('Full venue address'), {
-      target: { value: 'after_grant' },
-    });
+    fireEvent.click(screen.getByLabelText('Full venue address'));
+    fireEvent.click(screen.getByRole('option', { name: 'After private event access is granted' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
 
     await waitFor(() => {
@@ -344,7 +352,9 @@ describe('ConnectedEventEditScreen', () => {
       addressDisclosure: 'after_grant',
       entryRules: { ...event.entryRules, reentryAllowed: false },
     });
-    expect(screen.getByLabelText('Full venue address')).toHaveValue('after_grant');
+    expect(screen.getByLabelText('Full venue address')).toHaveTextContent(
+      'After private event access is granted',
+    );
   });
 
   it('saves structured entry facts to the authoritative event', async () => {
@@ -410,14 +420,12 @@ describe('ConnectedEventEditScreen', () => {
     });
     render(<ConnectedEventEditScreen event={event} organizationId="org_m3" studio="host" />);
 
-    fireEvent.change(await screen.findByLabelText('Accepted Venue slot request'), {
-      target: { value: 'slot-request-new' },
+    fireEvent.click(await screen.findByLabelText('Accepted Venue slot request'));
+    const slotOption = screen.getByRole('option', {
+      name: /New Venue · 15 Jan 2027 · 7:00 pm IST – 11:00 pm IST/,
     });
-    expect(
-      screen.getByRole('option', {
-        name: /New Venue · 15 Jan 2027 · 7:00 pm IST – 11:00 pm IST/,
-      }),
-    ).toBeVisible();
+    expect(slotOption).toBeVisible();
+    fireEvent.click(slotOption);
     expect(screen.getByLabelText('Event start (IST)')).toHaveValue('2027-01-15T19:00');
     expect(screen.getByRole('link', { name: 'Request another Venue slot' })).toHaveAttribute(
       'href',
@@ -439,6 +447,27 @@ describe('ConnectedEventEditScreen', () => {
         endAt: '2027-01-15T17:30:00.000Z',
       }),
     );
+  });
+
+  it('opens as a modal dialog and closes back to the event on Escape or close', () => {
+    render(<ConnectedEventEditScreen event={event} organizationId="org_m3" studio="host" />);
+
+    expect(screen.getByRole('dialog', { name: 'Edit event details' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(router.push).toHaveBeenCalledWith('/partner/host/events/evt_m3');
+
+    router.push.mockReset();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close edit event details' })[0]!);
+    expect(router.push).toHaveBeenCalledWith('/partner/host/events/evt_m3');
+  });
+
+  it('keeps the dialog open when Escape only closes an open dropdown', () => {
+    render(<ConnectedEventEditScreen event={event} organizationId="org_m3" studio="venue" />);
+
+    const trigger = screen.getByLabelText('Who can find this event?');
+    fireEvent.click(trigger);
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it('disables save when the title contains no non-whitespace text', () => {

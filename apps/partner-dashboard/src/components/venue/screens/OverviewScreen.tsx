@@ -13,6 +13,8 @@ import {
   UsersIcon,
 } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+
 import { formatInrFromPaise, venueOverviewModel } from '../overview-model';
 import { OverviewCalendar } from '../OverviewCalendar';
 
@@ -195,11 +197,15 @@ export function VenueOverviewContent({ model }: { readonly model: VenueOverviewV
               <span>Gross sales</span>
               <strong>{formatInrFromPaise(latestSales)}</strong>
             </div>
-            <label className={className('rangeLabel')}>
+            <label htmlFor="venue-overview-sales-period" className={className('rangeLabel')}>
               <span className={className('srOnly')}>Sales period</span>
-              <select defaultValue="7d" aria-label="Sales period">
-                <option value="7d">Last 7 days</option>
-              </select>
+              <ThemedSelect
+                id="venue-overview-sales-period"
+                className=""
+                defaultValue="7d"
+                aria-label="Sales period"
+                options={[{ value: '7d', label: 'Last 7 days' }]}
+              />
             </label>
           </div>
           <div className={className('chart')}>

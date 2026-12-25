@@ -8,6 +8,8 @@ import { BackIcon, CalendarIcon, CheckIcon, InviteIcon, SearchIcon, TimeIcon } f
 import { EventPoster } from '@/components/partner-v3/events/EventPoster';
 import { EventStatusBadge } from '@/components/partner-v3/events/EventStatusBadge';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { useDebouncedCallback, useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from './door.module.css';
 
@@ -156,20 +158,18 @@ function DoorHeader({
         {data.events.length > 1 ? (
           <label className={styles['eventSelect']}>
             <span>Active event</span>
-            <select
+            <ThemedSelect
               aria-label="Active event"
+              className=""
               value={event?.event.id ?? ''}
-              onChange={(input) => {
-                onEventChange(input.target.value);
+              onChange={(next) => {
+                onEventChange(next);
               }}
-            >
-              <option value="">Choose event</option>
-              {data.events.map((item) => (
-                <option key={item.event.id} value={item.event.id}>
-                  {item.event.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: 'Choose event' },
+                ...data.events.map((item) => ({ value: item.event.id, label: item.event.name })),
+              ]}
+            />
           </label>
         ) : null}
       </div>
@@ -267,10 +267,13 @@ function CheckInList({
   readonly onSearchChange: (value: string) => void;
   readonly onFilterChange: (value: DoorGuestFilter) => void;
 }) {
+  const [searchInput, setSearchInput] = useState(search);
+  const debouncedSearch = useDebouncedValue(searchInput);
+  const commitSearch = useDebouncedCallback(onSearchChange);
   const guests = useMemo(
     () =>
       data.guests.filter((guest) => {
-        const query = search.trim().toLocaleLowerCase();
+        const query = debouncedSearch.trim().toLocaleLowerCase();
         const matchesSearch =
           !query || `${guest.name} ${guest.tier}`.toLocaleLowerCase().includes(query);
         const matchesFilter =
@@ -280,7 +283,7 @@ function CheckInList({
           (filter === 'checked-in' && guest.arrival === 'Checked in');
         return matchesSearch && matchesFilter;
       }),
-    [data.guests, filter, search],
+    [data.guests, debouncedSearch, filter],
   );
 
   return (
@@ -291,9 +294,10 @@ function CheckInList({
         <span className={styles['srOnly']}>Search guests</span>
         <input
           type="search"
-          value={search}
+          value={searchInput}
           onChange={(input) => {
-            onSearchChange(input.target.value);
+            setSearchInput(input.target.value);
+            commitSearch(input.target.value);
           }}
           placeholder="Search guest name or ticket"
         />

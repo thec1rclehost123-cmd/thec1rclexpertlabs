@@ -4,22 +4,32 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
 
-import { ChevronDownIcon, FilterIcon, NextIcon, PreviousIcon, SearchIcon } from '@c1rcle/icons';
+import { FilterIcon, NextIcon, PreviousIcon, SearchIcon } from '@c1rcle/icons';
 
 import {
   ConfirmationDialog,
   DashboardDrawer,
   DashboardToast,
 } from '@/components/partner-shell/DashboardInteractiveUi';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { formatInr } from '@/lib/partner/contracts';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from '../venue/screens/VenueEvents.module.css';
+
 
 import type { PromoterEvent } from '@/lib/partner/contracts';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
 const s = (name: string) => styles[name] ?? name;
+
+const toOptions = (values: readonly string[]) => values.map((value) => ({ value, label: value }));
+const CITY_OPTIONS = toOptions(['All cities', 'Mumbai', 'Pune']);
+const CATEGORY_OPTIONS = toOptions(['All categories', 'Techno', 'Indie', 'Culture']);
+const COMMISSION_OPTIONS = toOptions(['All models', 'Per ticket', 'Percentage']);
+const FILTER_SELECT_CLASS =
+  'min-h-[44px] rounded-[var(--dashboard-radius-control)] border border-[var(--dashboard-border)] bg-[var(--dashboard-surface)] px-3 text-[14px] text-[var(--dashboard-text)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dashboard-accent)]';
 
 type PromoterTab = 'linked' | 'invitations' | 'available' | 'past';
 
@@ -70,6 +80,7 @@ export function PromoterEventsScreen({
 
   const [tab, setTab] = useState<PromoterTab>(startTab);
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [city, setCity] = useState('All cities');
   const [category, setCategory] = useState('All categories');
   const [commission, setCommission] = useState('All models');
@@ -107,7 +118,7 @@ export function PromoterEventsScreen({
   };
 
   const linkedRows = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     const base =
       tab === 'invitations'
         ? linkedEvents.filter((e) => e.status === 'invited')
@@ -120,10 +131,10 @@ export function PromoterEventsScreen({
     return base.filter((e) =>
       `${e.name} ${e.venue} ${e.host} ${e.category}`.toLowerCase().includes(q),
     );
-  }, [linkedEvents, tab, query]);
+  }, [linkedEvents, tab, debouncedQuery]);
 
   const discoveryRows = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     return discoveryEvents.filter((e) => {
       if (q && !`${e.name} ${e.venue} ${e.host} ${e.category}`.toLowerCase().includes(q))
         return false;
@@ -137,7 +148,7 @@ export function PromoterEventsScreen({
       if (commission === 'Percentage' && !e.commissionLabel.includes('%')) return false;
       return true;
     });
-  }, [discoveryEvents, query, city, category, commission]);
+  }, [discoveryEvents, debouncedQuery, city, category, commission]);
 
   const hasFilters =
     city !== 'All cities' || category !== 'All categories' || commission !== 'All models';
@@ -228,46 +239,36 @@ export function PromoterEventsScreen({
               >
                 <label>
                   <span>City</span>
-                  <select
+                  <ThemedSelect
                     value={city}
-                    onChange={(e) => {
-                      setCity(e.target.value);
+                    onChange={(next) => {
+                      setCity(next);
                     }}
-                  >
-                    <option>All cities</option>
-                    <option>Mumbai</option>
-                    <option>Pune</option>
-                  </select>
-                  <ChevronDownIcon size={15} aria-hidden="true" />
+                    options={CITY_OPTIONS}
+                    className={FILTER_SELECT_CLASS}
+                  />
                 </label>
                 <label>
                   <span>Category</span>
-                  <select
+                  <ThemedSelect
                     value={category}
-                    onChange={(e) => {
-                      setCategory(e.target.value);
+                    onChange={(next) => {
+                      setCategory(next);
                     }}
-                  >
-                    <option>All categories</option>
-                    <option>Techno</option>
-                    <option>Indie</option>
-                    <option>Culture</option>
-                  </select>
-                  <ChevronDownIcon size={15} aria-hidden="true" />
+                    options={CATEGORY_OPTIONS}
+                    className={FILTER_SELECT_CLASS}
+                  />
                 </label>
                 <label>
                   <span>Commission</span>
-                  <select
+                  <ThemedSelect
                     value={commission}
-                    onChange={(e) => {
-                      setCommission(e.target.value);
+                    onChange={(next) => {
+                      setCommission(next);
                     }}
-                  >
-                    <option>All models</option>
-                    <option>Per ticket</option>
-                    <option>Percentage</option>
-                  </select>
-                  <ChevronDownIcon size={15} aria-hidden="true" />
+                    options={COMMISSION_OPTIONS}
+                    className={FILTER_SELECT_CLASS}
+                  />
                 </label>
                 <div className={s('filterActions')}>
                   <button type="button" onClick={clearFilters} disabled={!hasFilters}>
@@ -295,7 +296,7 @@ export function PromoterEventsScreen({
         <DiscoveryGrid
           events={discoveryRows}
           onSelect={setSelected}
-          hasFilters={Boolean(query.trim()) || hasFilters}
+          hasFilters={Boolean(debouncedQuery.trim()) || hasFilters}
           onClear={clearFilters}
         />
       ) : (

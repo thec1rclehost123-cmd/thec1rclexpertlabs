@@ -9,7 +9,7 @@ import { currentMonthKey } from '@/lib/calendar/venue-calendar-repository';
 import { publishVenueEvent } from '@/lib/events/venue-event-repository';
 import { useConnectedPromoters } from '@/lib/partner/use-connected-promoters';
 
-import { canSelectEventDate } from './event-date-selection';
+import { canSelectEventDate, isPastEventDate } from './event-date-selection';
 import { PartnerEventEditor } from './PartnerEventEditor';
 
 import type { EventEditorData, EventEditorDraft } from '@/data/partner-data-source';
@@ -115,7 +115,11 @@ export function VenueEventEditorRoute({
     .flatMap((month) => month.days)
     .find((day) => day.date === initialDate);
   const usableInitialDate =
-    requestedDay && canSelectEventDate(requestedDay.state, 'venue') ? initialDate : undefined;
+    requestedDay &&
+    !isPastEventDate(requestedDay.date) &&
+    canSelectEventDate(requestedDay.state, 'venue')
+      ? initialDate
+      : undefined;
   const publishEvent = async (draft: EventEditorDraft) => {
     workflowKeyRef.current ??= crypto.randomUUID();
     await publishVenueEvent(organizationId, draft, workflowKeyRef.current);

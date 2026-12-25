@@ -6,9 +6,12 @@ import { useMemo, useRef, useState } from 'react';
 
 import { NextIcon, PreviousIcon, SearchIcon } from '@c1rcle/icons';
 
+import { useDebouncedValue } from '@/lib/use-debounce';
+
 import styles from '../venue/screens/VenueEvents.module.css';
 
 import { hostEvents, hostSlotRequests } from './host-studio-model';
+
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
@@ -48,6 +51,7 @@ export function HostEventsScreen({ tab = 'upcoming' }: { readonly tab?: string }
       ? (tab as HostTab)
       : 'upcoming';
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
 
   const TABS: { key: HostTab; label: string; count?: number }[] = [
     {
@@ -66,7 +70,7 @@ export function HostEventsScreen({ tab = 'upcoming' }: { readonly tab?: string }
   ];
 
   const filteredEvents = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     const base =
       activeTab === 'live'
         ? hostEvents.filter((e) => e.status === 'Live')
@@ -77,13 +81,13 @@ export function HostEventsScreen({ tab = 'upcoming' }: { readonly tab?: string }
             : hostEvents.filter((e) => e.status === 'Upcoming');
     if (!q) return base;
     return base.filter((e) => `${e.name} ${e.venue} ${e.city}`.toLowerCase().includes(q));
-  }, [activeTab, query]);
+  }, [activeTab, debouncedQuery]);
 
   const filteredRequests = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     if (!q) return hostSlotRequests;
     return hostSlotRequests.filter((r) => `${r.eventName} ${r.venue}`.toLowerCase().includes(q));
-  }, [query]);
+  }, [debouncedQuery]);
 
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 

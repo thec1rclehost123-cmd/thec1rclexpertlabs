@@ -4,6 +4,8 @@ import {
   assertSameOrigin,
   errorEnvelope,
   forwardToGateway,
+  GATEWAY_AUTH_TIMEOUT_MS,
+  gatewayUnreachable,
   mintCsrfToken,
   parseJson,
   passThroughGatewayError,
@@ -27,7 +29,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return errorEnvelope('validation', 'Request body must be valid JSON.', 400);
   }
 
-  const gatewayResponse = await forwardToGateway('/api/v2/auth/login', { method: 'POST', body });
+  // Bounded so a stalled gateway answers the browser with a clear "server not
+  // reachable" error instead of hanging until the client's 60s timeout.
+  let gatewayResponse: Response;
+  try {
+    gatewayResponse = await forwardToGateway('/api/v2/auth/login', {
+      method: 'POST',
+      body,
+      signal: AbortSignal.timeout(GATEWAY_AUTH_TIMEOUT_MS),
+    });
+  } catch {
+    return gatewayUnreachable();
+  }
   const bodyText = await gatewayResponse.text();
 
   if (!gatewayResponse.ok) {

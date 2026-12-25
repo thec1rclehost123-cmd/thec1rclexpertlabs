@@ -26,6 +26,8 @@ const nextConfig: NextConfig = {
    */
   experimental: {
     optimizePackageImports: ['@c1rcle/ui', '@c1rcle/icons'],
+    /* Keep Next's agent-driven upgrade advisor on security-only updates. */
+    agentUpgrade: 'security',
   },
 
   /* A type error must never reach a deploy. */
@@ -38,6 +40,12 @@ const nextConfig: NextConfig = {
         protocol: 'https',
         hostname: 'c1-rcle-frontend-partner-dashboard.vercel.app',
         pathname: '/partner-v3/**',
+      },
+      {
+        protocol: 'https',
+        hostname: 'thec1rcle.com',
+        // Public event artwork served from the marketing site.
+        pathname: '/events/**',
       },
       {
         protocol: 'https',

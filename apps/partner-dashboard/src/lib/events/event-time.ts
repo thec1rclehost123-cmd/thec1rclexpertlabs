@@ -73,6 +73,13 @@ function parseClockTime(value: string): ClockTime | null {
   return { hours, minutes };
 }
 
+/** A stored clock value ("9:00 PM" or "21:00") as the `HH:MM` an `<input type="time">` needs. */
+export function toTimeInputValue(value: string | undefined): string {
+  const clock = value ? parseClockTime(value) : null;
+  if (!clock) return '';
+  return `${String(clock.hours).padStart(2, '0')}:${String(clock.minutes).padStart(2, '0')}`;
+}
+
 function localIndiaInstant(dateMidnight: number, clock: ClockTime): number {
   return (
     dateMidnight +
@@ -178,4 +185,77 @@ export function formatEventDateLabel(date: string): string {
     dateStyle: 'medium',
     timeZone: PRODUCT_TIME_ZONE,
   }).format(stableMiddayUtc);
+}
+
+export type EventTimingSummary =
+  | {
+      readonly kind: 'ok';
+      readonly durationMinutes: number;
+      /** True when the end clock time falls on the calendar day after the start. */
+      readonly endsNextDay: boolean;
+      /** `YYYY-MM-DD` of the end, in product local time. */
+      readonly endDate: string;
+    }
+  | { readonly kind: 'same-time' };
+
+/**
+ * How a start + end clock pair on one date reads: an end before the start clock
+ * is the next day (9 PM → 1 AM). There is no maximum length: long events (8 PM →
+ * 4 PM, 20 hr) are allowed, and the "Ends next day · … · 20 hr event" hint makes
+ * a mistyped end visible. Equal clocks are ambiguous (0 or 24 hr) and rejected.
+ * Null until date, start and end all parse.
+ */
+export function eventTimingSummary(draft: {
+  readonly date: string;
+  readonly time: string;
+  readonly endTime?: string;
+}): EventTimingSummary | null {
+  const dateMidnight = parseDateMidnight(draft.date);
+  const startClock = parseClockTime(draft.time);
+  const endClock = draft.endTime?.trim() ? parseClockTime(draft.endTime) : null;
+  if (dateMidnight === null || startClock === null || endClock === null) return null;
+  const startMinutes = startClock.hours * 60 + startClock.minutes;
+  const endMinutes = endClock.hours * 60 + endClock.minutes;
+  if (startMinutes === endMinutes) return { kind: 'same-time' };
+  const endsNextDay = endMinutes < startMinutes;
+  const durationMinutes = endMinutes - startMinutes + (endsNextDay ? 24 * 60 : 0);
+  const endDate = new Date(dateMidnight + (endsNextDay ? 24 * 60 * 60 * 1000 : 0))
+    .toISOString()
+    .slice(0, 10);
+  return { kind: 'ok', durationMinutes, endsNextDay, endDate };
+}
+
+/** The validation message for a start/end pair, or null when it is acceptable (or incomplete). */
+export function eventTimingIssue(draft: {
+  readonly date: string;
+  readonly time: string;
+  readonly endTime?: string;
+}): string | null {
+  const summary = eventTimingSummary(draft);
+  if (!summary) return null;
+  if (summary.kind === 'same-time') return 'End time must be different from the start time.';
+  return null;
+}
+
+/** "3 hr 30 min" style duration. */
+export function formatEventDuration(durationMinutes: number): string {
+  const hours = Math.floor(durationMinutes / 60);
+  const minutes = durationMinutes % 60;
+  return [hours ? `${String(hours)} hr` : '', minutes ? `${String(minutes)} min` : '']
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** "Ends next day · Thu, 24 Dec · 4 hr event" — the line shown under an end-time input. */
+export function eventTimingHint(summary: EventTimingSummary | null): string | null {
+  if (summary?.kind !== 'ok') return null;
+  const duration = `${formatEventDuration(summary.durationMinutes)} event`;
+  if (!summary.endsNextDay) return `Same day · ${duration}`;
+  const endDay = new Intl.DateTimeFormat('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(new Date(`${summary.endDate}T12:00:00.000Z`));
+  return `Ends next day · ${endDay} · ${duration}`;
 }

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/partner-v3/States';
+import { describeApiError } from '@/lib/api/describe-error';
 import { requestHostAvailabilitySlot } from '@/lib/calendar/host-availability-repository';
 import { useHostAvailability } from '@/lib/calendar/use-host-availability';
 import { currentMonthKey } from '@/lib/calendar/venue-calendar-repository';
@@ -22,8 +23,73 @@ import { useAssignablePromoters } from '@/lib/partner/use-connected-promoters';
 import { loadSlotRequestsData } from '@/lib/slot-requests/slot-request-repository';
 
 import { PartnerEventEditor } from './PartnerEventEditor';
+import { SlotRequestBlockedState } from './SlotRequestBlockedState';
 
+import type { SlotRequestBlockedAction, SlotRequestBlockedTone } from './SlotRequestBlockedState';
 import type { EventEditorData, EventEditorDraft, SlotRequest } from '@/data/partner-data-source';
+
+interface AcceptedRequestBlock {
+  readonly title: string;
+  readonly description: string;
+  readonly tone: SlotRequestBlockedTone;
+  readonly secondaryAction?: SlotRequestBlockedAction;
+}
+
+/**
+ * Explains why an accepted-slot editor link cannot open, by the request's
+ * actual state, instead of one generic "unavailable" message.
+ */
+function acceptedRequestBlock(request: SlotRequest | undefined): AcceptedRequestBlock | null {
+  if (!request) {
+    return {
+      title: 'Slot request not found',
+      description:
+        'This slot request is not in the active Host organization. If you manage more than one organization, switch to the one that sent the request and try again.',
+      tone: 'neutral',
+    };
+  }
+  switch (request.status) {
+    case 'pending':
+      return {
+        title: 'Waiting for Venue approval',
+        description: `${request.partnerName} has not accepted this slot yet. You can create the event as soon as the Venue approves the request.`,
+        tone: 'pending',
+      };
+    case 'rejected':
+      return {
+        title: 'Slot request declined',
+        description: request.rejectionReason
+          ? `${request.partnerName} declined this request: ${request.rejectionReason}`
+          : `${request.partnerName} declined this request, so its slot is not reserved for you.`,
+        tone: 'danger',
+        ...(request.eventDraft
+          ? {
+              secondaryAction: {
+                label: 'Edit and resubmit',
+                href: `/partner/host/events/create?resubmit=${encodeURIComponent(request.id)}`,
+              },
+            }
+          : {}),
+      };
+    case 'cancelled':
+      return {
+        title: 'Slot request cancelled',
+        description:
+          'This request was cancelled, so its slot is no longer reserved. Send a new request to book a Venue slot.',
+        tone: 'neutral',
+        secondaryAction: { label: 'Start new request', href: '/partner/host/events/create' },
+      };
+    case 'approved':
+      if (request.venueId && request.slotId && request.slotStartTime && request.slotEndTime)
+        return null;
+      return {
+        title: 'Accepted slot unavailable',
+        description:
+          'The Venue approved this request, but its slot time is no longer available. Ask the Venue to check the slot, then try again.',
+        tone: 'danger',
+      };
+  }
+}
 
 function localParts(value: string) {
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: PRODUCT_TIME_ZONE }).format(
@@ -198,6 +264,9 @@ export function HostEventEditorRoute({
     Awaited<ReturnType<typeof loadSlotRequestsData>>['requests'][number] | null
   >(null);
   const [acceptedRequestError, setAcceptedRequestError] = useState<string | null>(null);
+  const [acceptedRequestBlocked, setAcceptedRequestBlocked] = useState<AcceptedRequestBlock | null>(
+    null,
+  );
   const [acceptedRequestLoading, setAcceptedRequestLoading] = useState(Boolean(acceptedRequestId));
   const [rejectedRequest, setRejectedRequest] = useState<SlotRequest | null>(null);
   const [resubmitError, setResubmitError] = useState<string | null>(null);
@@ -221,28 +290,23 @@ export function HostEventEditorRoute({
         if (!active) return;
         const request = result.requests.find((item) => item.id === acceptedRequestId);
         if (
-          request?.status !== 'approved' ||
-          !request.venueId ||
-          !request.slotId ||
-          !request.slotStartTime ||
-          !request.slotEndTime
+          request?.status === 'approved' &&
+          request.linkedEventStatus === 'published' &&
+          request.eventId
         ) {
-          setAcceptedRequestError(
-            'This accepted Venue slot is not available to the current Host session.',
-          );
+          router.replace(`/partner/host/events/${encodeURIComponent(request.eventId)}`);
           return;
         }
-        if (request.linkedEventStatus === 'published' && request.eventId) {
-          router.replace(`/partner/host/events/${encodeURIComponent(request.eventId)}`);
+        const blocked = acceptedRequestBlock(request);
+        if (blocked || !request) {
+          setAcceptedRequestBlocked(blocked);
           return;
         }
         setAcceptedRequest(request);
       })
       .catch((error: unknown) => {
         if (active)
-          setAcceptedRequestError(
-            error instanceof Error ? error.message : 'Could not verify the accepted slot.',
-          );
+          setAcceptedRequestError(describeApiError(error, 'Could not verify the accepted slot.'));
       })
       .finally(() => {
         if (active) setAcceptedRequestLoading(false);
@@ -267,9 +331,7 @@ export function HostEventEditorRoute({
       })
       .catch((error: unknown) => {
         if (active)
-          setResubmitError(
-            error instanceof Error ? error.message : 'Could not load the rejected proposal.',
-          );
+          setResubmitError(describeApiError(error, 'Could not load the rejected proposal.'));
       })
       .finally(() => {
         if (active) setResubmitLoading(false);
@@ -289,8 +351,26 @@ export function HostEventEditorRoute({
   }
   if (state.loading || promoters.loading || acceptedRequestLoading || resubmitLoading)
     return <LoadingState label="Loading event setup" />;
-  if (acceptedRequestError)
-    return <ErrorState title="Accepted slot unavailable" description={acceptedRequestError} />;
+  if (acceptedRequestBlocked) {
+    return (
+      <SlotRequestBlockedState
+        title={acceptedRequestBlocked.title}
+        description={acceptedRequestBlocked.description}
+        tone={acceptedRequestBlocked.tone}
+        {...(acceptedRequestBlocked.secondaryAction
+          ? { secondaryAction: acceptedRequestBlocked.secondaryAction }
+          : {})}
+      />
+    );
+  }
+  if (acceptedRequestError) {
+    return (
+      <SlotRequestBlockedState
+        title="Could not verify the accepted slot"
+        description={acceptedRequestError}
+      />
+    );
+  }
   if (state.error) {
     return (
       <ErrorState
@@ -333,9 +413,10 @@ export function HostEventEditorRoute({
     (acceptedSlot ? undefined : state.data.venues[0]);
   if (!selectedVenue && acceptedSlot) {
     return (
-      <ErrorState
+      <SlotRequestBlockedState
         title="Accepted slot unavailable"
         description="The Venue for this approved slot is no longer available to the current Host organization. Refresh your partnerships and try again."
+        secondaryAction={{ label: 'View partners', href: '/partner/host/partners' }}
       />
     );
   }

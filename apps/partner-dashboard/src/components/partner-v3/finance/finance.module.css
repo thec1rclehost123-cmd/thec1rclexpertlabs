@@ -39,6 +39,10 @@
 .financeTabs {
   display: flex;
   width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 4px;
   margin-bottom: 16px;
   padding: 4px;
@@ -68,10 +72,15 @@
   color: #f5f5f3;
 }
 
+.financeSummary {
+  min-width: 0;
+  container-type: inline-size;
+}
+
 .financeTopGrid,
 .financeMetricGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 20px;
 }
 
@@ -80,13 +89,14 @@
 }
 
 .financeMetricGrid {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
 
 .balanceHero {
   position: relative;
+  min-width: 0;
   box-sizing: border-box;
   min-height: 210px;
   overflow: hidden;
@@ -134,6 +144,7 @@
 }
 .balanceLabelRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-bottom: 8px;
@@ -151,9 +162,11 @@
   color: #6ee79b;
   font-size: 12px;
   font-weight: 700;
+  white-space: nowrap;
 }
 .balanceValue {
   display: block;
+  overflow-wrap: anywhere;
   margin-bottom: 5px;
   font-size: clamp(36px, 3.5vw, 46px);
   font-weight: 800;
@@ -236,6 +249,7 @@
 
 .bankCard {
   position: relative;
+  min-width: 0;
   box-sizing: border-box;
   min-height: 210px;
   display: flex;
@@ -265,6 +279,7 @@
   gap: 16px;
 }
 .bankCardTop > div {
+  min-width: 0;
   display: grid;
   gap: 6px;
 }
@@ -275,6 +290,7 @@
   letter-spacing: 0.16em;
 }
 .bankCardTop strong {
+  overflow-wrap: anywhere;
   color: #e9e9e6;
   font-size: 15px;
 }
@@ -293,6 +309,7 @@
   display: block;
   margin-bottom: 14px;
   color: #e9e9e6;
+  overflow-wrap: anywhere;
   font-size: 21px;
   letter-spacing: 0.14em;
   font-variant-numeric: tabular-nums;
@@ -301,6 +318,7 @@
   align-items: flex-end;
 }
 .bankCardIdentity > span {
+  min-width: 0;
   display: grid;
   gap: 3px;
 }
@@ -310,10 +328,12 @@
   letter-spacing: 0.08em;
 }
 .bankCardIdentity > span > strong {
+  overflow-wrap: anywhere;
   color: #d9d9d6;
   font-size: 13px;
 }
 .bankCardIdentity a {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -390,6 +410,9 @@
 }
 .financeMetric:last-child .financeMetricCopy > strong {
   font-size: 16px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .financeMetric > small {
   display: none;
@@ -408,7 +431,9 @@
   backdrop-filter: blur(18px);
 }
 .payoutSection {
+  min-width: 0;
   overflow: hidden;
+  container-type: inline-size;
 }
 .ordersSection {
   position: relative;
@@ -443,7 +468,9 @@
   color: #8a8a86;
 }
 .financeSearch {
+  box-sizing: border-box;
   width: 200px;
+  max-width: 100%;
   padding: 9px 13px;
   border-radius: 999px;
 }
@@ -609,16 +636,21 @@
 
 .ordersToolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-bottom: 10px;
 }
 .ordersSearch {
-  width: min(340px, 100%);
+  box-sizing: border-box;
+  flex: 0 1 340px;
+  min-width: min(220px, 100%);
   padding: 11px 14px;
   border-radius: 12px;
 }
 .orderStatusFilters {
+  max-width: 100%;
+  box-sizing: border-box;
   display: flex;
   gap: 4px;
   padding: 4px;
@@ -626,6 +658,7 @@
   border-radius: 12px;
   background: #141414;
   overflow-x: auto;
+  scrollbar-width: none;
 }
 .orderStatusFilters button {
   min-height: 34px;
@@ -647,6 +680,8 @@
 }
 .ordersTableWrap {
   position: relative;
+  min-width: 0;
+  container-type: inline-size;
   overflow: hidden;
   border: 1px solid rgb(255 255 255 / 7%);
   border-radius: 18px;
@@ -932,11 +967,13 @@
 
 .accountGrid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 20px;
   max-width: 900px;
 }
 .accountPanel {
+  min-width: 0;
+  container-type: inline-size;
   padding: 26px;
   border: 1px solid rgb(255 255 255 / 6%);
   border-radius: 20px;
@@ -1005,6 +1042,10 @@
   display: grid;
   gap: 5px;
 }
+.bankAccountIdentity {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .bankAccountIdentity strong {
   color: #f5f5f3;
   font-size: 15px;
@@ -1061,6 +1102,26 @@
   background: #0b0b0b;
   color: #f5f5f3;
   font: inherit;
+}
+.bankAccountForm input::placeholder {
+  color: #6f6f6c;
+}
+.bankAccountForm input:focus-visible {
+  outline: none;
+  border-color: #ff6b3d;
+  box-shadow: 0 0 0 2px rgb(255 107 61 / 25%);
+}
+.bankAccountForm input.bankInputInvalid {
+  border-color: #ff8880;
+}
+.bankAccountForm input.bankInputInvalid:focus-visible {
+  box-shadow: 0 0 0 2px rgb(255 136 128 / 25%);
+}
+.bankFieldError {
+  color: #ff8880;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
 }
 .financeFormError,
 .financeFormNotice {
@@ -1177,9 +1238,6 @@
   .accountGrid {
     grid-template-columns: 1fr;
   }
-  .financeMetricGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .accountGrid {
     max-width: none;
   }
@@ -1188,8 +1246,11 @@
     flex-direction: column;
   }
   .bankAccountActions {
-    grid-auto-flow: row;
-    justify-content: stretch;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
   }
   .accountNote {
     grid-column: auto;
@@ -1204,15 +1265,234 @@
   .financeSearch {
     flex: 1;
   }
-  .ordersToolbar {
+  .ordersSearch,
+  .orderStatusFilters {
+    flex: 1 1 100%;
+    width: auto;
+  }
+}
+
+/* Payout history, narrow: icon | date+detail | amount, status under the date. */
+@container (max-width: 480px) {
+  .sectionHeader {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .payoutControls,
+  .financeSearch {
+    width: 100%;
+  }
+  .payoutTimeline {
+    left: 19px;
+  }
+  .payoutRow {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 10px;
+    row-gap: 6px;
+    padding: 12px 0;
+  }
+  .payoutIcon {
+    grid-row: 1 / 3;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+  .payoutIdentity {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .payoutIdentity span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .payoutRow > .payoutStatus {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .payoutAmount {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 0;
+    font-size: 15px;
+  }
+  .payoutChevron {
+    display: none;
+  }
+}
+
+/* Orders table, narrow: each row becomes a labelled card. */
+@container (max-width: 640px) {
+  .ordersTable {
+    min-width: 0;
+    table-layout: auto;
+  }
+  .ordersTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .ordersTable tbody,
+  .ordersTable tr {
+    display: block;
+  }
+  .ordersTable tr {
+    position: relative;
+    padding: 12px 14px;
+    border-bottom: 1px solid rgb(255 255 255 / 7%);
+  }
+  .ordersTable tr:last-child {
+    border-bottom: 0;
+  }
+  .ordersTable td,
+  .ordersTable td:nth-child(n) {
+    display: flex;
+    width: auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 5px 0;
+    border-bottom: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+  .ordersTable td[data-label]::before {
+    flex: none;
+    color: #6a6a66;
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-align: left;
+    text-transform: uppercase;
+  }
+  .ordersTable td:first-child {
+    padding: 0 40px 6px 0;
+    text-align: left;
+  }
+  .ordersTable td:first-child::before {
+    display: none;
+  }
+  .ordersTable td.orderActions {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    padding: 0;
+  }
+  .orderMenu {
+    right: 0;
+  }
+}
+
+/* Bank & cards panels, narrow. */
+@container (max-width: 420px) {
+  .bankPanelHeader {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .bankPanelHeader > button {
+    white-space: normal;
+  }
+  .bankAccountRow {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .bankAccountActions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .accountFormRow {
+    flex-direction: column;
+  }
+  .bankFormActions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .bankFormActions > * {
+    width: 100%;
+  }
+  .paymentCard > div {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+}
+
+@container (max-width: 420px) {
+  .financeMetricGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .financeMetric:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .financeMetric {
+    padding: 10px;
+    gap: 8px;
+  }
+  .financeMetricIcon {
+    width: 32px;
+    height: 32px;
+    border-radius: 12px;
+  }
+  .financeMetricCopy > strong {
+    font-size: 18px;
+  }
+  .balanceHero,
+  .bankCard {
+    padding: 18px;
+    border-radius: 20px;
+  }
+  .balanceValue {
+    font-size: 34px;
+  }
+  .balanceActions {
     align-items: stretch;
     flex-direction: column;
   }
-  .ordersSearch {
-    width: auto;
-  }
-  .orderStatusFilters {
+  .financeSecondaryAction {
     width: 100%;
+  }
+  .bankNumber {
+    font-size: 17px;
+    letter-spacing: 0.08em;
+  }
+  .bankCardIdentity {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .bankCardIdentity a {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 420px) {
+  .accountPanel {
+    padding: 18px;
+  }
+  .orderDetailsOverlay {
+    padding: 12px;
+  }
+  .orderDetailsDialog {
+    padding: 18px;
+  }
+  .orderDetailsDialog dl > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .orderDetailsDialog dd {
+    text-align: left;
   }
 }
 
@@ -1227,43 +1507,19 @@
   .financeTab {
     flex: 1;
     justify-content: center;
-    padding-inline: 11px;
+    padding-inline: 8px;
     font-size: 12px;
-  }
-  .financeMetricGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .balanceHero,
   .bankCard {
-    min-height: 250px;
-    padding: 22px;
     border-radius: 20px;
   }
-  .balanceActions {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .financePrimaryAction,
-  .financeSecondaryAction {
+  .financePrimaryAction {
     width: 100%;
-  }
-  .bankNumber {
-    font-size: 16px;
-    letter-spacing: 0.1em;
-  }
-  .bankCardIdentity {
-    align-items: flex-start;
-    flex-direction: column;
   }
   .payoutSection {
     padding: 18px 14px;
     border-radius: 18px;
-  }
-  .ordersTableWrap {
-    overflow-x: auto;
-  }
-  .ordersTable {
-    min-width: 680px;
   }
   .payoutControls {
     align-items: stretch;
@@ -1281,22 +1537,9 @@
     left: 0;
     width: 100%;
   }
-  .payoutRow {
-    gap: 10px;
-    padding-inline: 0;
-  }
-  .payoutIcon {
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-  }
   .payoutStatus {
     padding-inline: 8px;
     font-size: 10px;
-  }
-  .payoutAmount {
-    min-width: auto;
-    font-size: 14px;
   }
   .payoutChevron {
     display: none;

@@ -17,7 +17,22 @@ export function MobileNavigation({
   readonly onClose: () => void;
 }) {
   return (
-    <Drawer open={open} label={`${config.label} navigation`} onClose={onClose}>
+    <Drawer
+      open={open}
+      label={`${config.label} navigation`}
+      onClose={onClose}
+      header={
+        <span className={styles['drawerBrand']}>
+          <span className={styles['brandMark']} aria-hidden="true">
+            <i />
+          </span>
+          <span className={styles['brandText']}>
+            <strong>THE C1RCLE</strong>
+            <small>{config.label}</small>
+          </span>
+        </span>
+      }
+    >
       <nav className={styles['mobileNav']}>
         {config.navigation.map((item) => {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);

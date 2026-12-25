@@ -424,7 +424,7 @@
   font-weight: 800;
   letter-spacing: -0.03em;
 }
-.rangeLabel select {
+.rangeLabel :is(select, [data-themed-select]) {
   min-height: 44px;
   border: 1px solid var(--dashboard-border-strong);
   border-radius: var(--dashboard-radius-control);

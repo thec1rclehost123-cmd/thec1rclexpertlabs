@@ -1142,81 +1142,87 @@
   gap: 16px;
 }
 .promoterPartnerCard {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
-  align-items: start;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--partner-v3-border);
-  border-radius: 14px;
-  background: #101010;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  transition:
+    transform 160ms ease,
+    border-color 160ms ease;
+}
+.promoterPartnerCard:hover {
+  transform: translateY(-2px);
+  border-color: #4a4239;
 }
 .promoterPartnerCover {
   position: relative;
-  width: 48px;
-  height: 48px;
-  display: grid;
-  place-items: center;
+  height: 132px;
+  flex: none;
   overflow: hidden;
-  border-radius: 12px;
+  background: linear-gradient(150deg, #713c24, #231e1a);
+}
+.promoterPartnerCover img {
+  object-fit: cover;
 }
 .promoterPartnerCover::after {
   content: '';
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 70% 25%, rgb(255 255 255 / 18%), transparent 32%),
-    linear-gradient(135deg, transparent 32%, rgb(0 0 0 / 22%));
-}
-.promoterPartnerCover.partnerCardOrange {
-  background: linear-gradient(158deg, #d1490c, #7a1f00 52%, #2a0f04);
-}
-.promoterPartnerCover.partnerCardViolet {
-  background: linear-gradient(158deg, #7c3aed, #3b216c 52%, #17112d);
-}
-.promoterPartnerCover.partnerCardTeal {
-  background: linear-gradient(158deg, #0d7a6e, #064a42 52%, #03231f);
-}
-.promoterPartnerCover.partnerCardPink {
-  background: linear-gradient(158deg, #be185d, #6d1a3a 52%, #240612);
-}
-.promoterPartnerCover.partnerCardGold {
-  background: linear-gradient(160deg, #1a1408, #0a0805);
-}
-.promoterPartnerCover.partnerCardIndigo {
-  background: linear-gradient(158deg, #4338ca, #26235e 52%, #0f0e26);
-}
-.promoterPartnerCover.partnerCardSlate {
-  background: linear-gradient(158deg, #4b5563, #1f2937 52%, #0c1013);
+    radial-gradient(circle at 78% 18%, rgb(255 255 255 / 12%), transparent 38%),
+    linear-gradient(180deg, transparent 40%, rgb(23 21 18 / 70%));
+  pointer-events: none;
 }
 .promoterInitial {
-  position: relative;
+  position: absolute;
   z-index: 2;
-  width: 100%;
-  height: 100%;
+  left: 18px;
+  bottom: 14px;
+  width: 56px;
+  height: 56px;
   display: grid;
   place-items: center;
-  border: 1px solid rgb(255 255 255 / 18%);
-  border: 0;
-  border-radius: 12px;
-  background: rgb(255 255 255 / 14%);
-  color: #fff;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 14px;
+  background: rgb(27 21 16 / 72%);
+  backdrop-filter: blur(6px);
+  color: #f2d0ba;
   font:
-    800 18px/1 var(--font-display),
+    700 20px/1 var(--font-display),
     sans-serif;
+  letter-spacing: -0.03em;
+}
+.promoterInitial img {
+  object-fit: cover;
+}
+.promoterKindLabel {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 12px;
+  padding: 4px 9px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 999px;
+  background: rgb(10 10 10 / 45%);
+  backdrop-filter: blur(6px);
+  color: #f2d0ba;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 .promoterPartnerBody {
   display: grid;
+  flex: 1;
   min-width: 0;
-  gap: 6px;
-  padding: 2px 0 0;
+  align-content: space-between;
+  gap: 16px;
+  padding: 16px 18px 18px;
 }
 .promoterPartnerHeading {
-  display: flex;
+  display: grid;
   min-width: 0;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 4px;
 }
 .promoterPartnerBody h2 {
   min-width: 0;
@@ -1224,29 +1230,115 @@
   margin: 0;
   color: var(--partner-v3-ink);
   font:
-    800 15px/1.2 var(--font-display),
+    700 18px/1.25 var(--font-display),
     sans-serif;
+  letter-spacing: -0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.promoterKindLabel {
-  flex: none;
-  color: var(--partner-v3-ink-muted);
-  font-size: 10px;
-  font-weight: 650;
+.promoterPartnerHeading p {
+  overflow: hidden;
+  margin: 0;
+  color: #b4aaa0;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .promoterPartnerBody .button {
-  justify-self: start;
-  min-height: 32px;
-  margin-top: 2px;
-  padding-inline: 12px;
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid rgb(255 104 66 / 45%);
+  border-radius: 10px;
+  background: rgb(255 104 66 / 10%);
+  color: #ff9b6b;
+  font-size: 13px;
+  font-weight: 700;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.promoterPartnerBody .button:hover:not(:disabled) {
+  border-color: var(--partner-v3-accent);
+  background: var(--partner-v3-accent);
+  color: var(--partner-v3-accent-ink);
+}
+.promoterPartnerBody .button:focus-visible {
+  outline: 2px solid var(--partner-v3-accent);
+  outline-offset: 2px;
+}
+.promoterPartnerBody .button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.promoterPartnerDetails {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  align-content: start;
+}
+.promoterPartnerBio,
+.promoterPartnerBioEmpty {
+  display: -webkit-box;
+  min-height: calc(13px * 1.45 * 2);
+  overflow: hidden;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.promoterPartnerBio {
+  color: #d6ccc2;
+}
+.promoterPartnerBioEmpty {
+  color: #8a8078;
+  font-style: italic;
+}
+.promoterGenres {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.promoterGenres li {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 3px 9px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 5%);
+  color: #cfc4b8;
   font-size: 11px;
-  background: var(--partner-v3-ink);
-  color: #0a0a0a;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.promoterConnected {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid rgb(110 231 155 / 30%);
+  border-radius: 10px;
+  background: rgb(110 231 155 / 8%);
+  color: #6ee79b;
+  font-size: 13px;
+  font-weight: 700;
+}
+.promoterConnected span {
+  font-size: 8px;
 }
 @media (max-width: 1000px) {
   .promoterPartnerGrid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 720px) {
@@ -1570,6 +1662,20 @@
   gap: 10px;
 }
 
+/* Inline action failure on a card or profile (connect / approve / reject). */
+.requestError {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #fca5a5;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 .revokeErrorNotice {
   padding: 8px 12px;
   border-radius: 8px;
@@ -1621,16 +1727,44 @@
   letter-spacing: -0.025em;
 }
 .partnerCardBody > .profileLink {
+  width: 100%;
+  min-height: 40px;
+  gap: 6px;
+  padding: 0 16px;
+  justify-content: center;
+  border: 1px solid rgb(255 104 66 / 45%);
+  border-radius: 10px;
+  background: rgb(255 104 66 / 10%);
   color: #ff9b6b;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  justify-content: start;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
 }
-.promoterPartnerCover,
-.promoterPartnerCover[class] {
-  background: linear-gradient(145deg, #73452d, #27201a);
-  min-height: 150px;
+.partnerCardBody > .profileLink:hover {
+  border-color: var(--partner-v3-accent);
+  background: var(--partner-v3-accent);
+  color: var(--partner-v3-accent-ink);
+}
+.partnerCardBody > .profileLink:focus-visible {
+  outline: 2px solid var(--partner-v3-accent);
+  outline-offset: 2px;
+}
+.hostPartners .partnerCardBody > .profileLink {
+  border-color: rgb(167 139 250 / 45%);
+  background: rgb(167 139 250 / 10%);
+  color: #c4b5fd;
+}
+.hostPartners .partnerCardBody > .profileLink:hover {
+  border-color: #a78bfa;
+  background: #a78bfa;
+  color: #0a0a0a;
+}
+.hostPartners .partnerCardBody > .profileLink:focus-visible {
+  outline-color: #a78bfa;
 }
 .staffSummary {
   min-height: 180px;
@@ -1686,6 +1820,57 @@
   white-space: nowrap;
 }
 
+/* Staff card details: aligned label/value rows, long emails truncate. */
+.staffCard .staffDetails {
+  gap: 10px;
+  padding-top: 16px;
+}
+.staffCard .staffDetailItem {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  margin: 0;
+  color: var(--partner-v3-ink);
+  font-size: 13px;
+  line-height: 1.4;
+  word-break: normal;
+}
+.staffCard .staffDetailLabel {
+  color: var(--partner-v3-ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.staffDetailValue {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.staffCard .staffCardActions {
+  margin-top: 0;
+}
+
 .staffSummary {
   cursor: default;
+}
+
+.fieldGroup {
+  display: grid;
+  gap: 6px;
+}
+.fieldLabel input[aria-invalid='true'] {
+  border-color: #ff6b6b;
+}
+.fieldLabel input[aria-invalid='true']:focus-visible {
+  border-color: #ff6b6b;
+  outline-color: rgb(255 107 107 / 25%);
+}
+.fieldError {
+  margin: 0;
+  color: #ff8a8a;
+  font-size: 12px;
+  line-height: 1.4;
 }

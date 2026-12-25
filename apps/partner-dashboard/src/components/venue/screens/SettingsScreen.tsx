@@ -15,7 +15,9 @@ import {
   UsersIcon,
 } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { describeApiError } from '@/lib/api/describe-error';
 import { getActiveOrgId } from '@/lib/org/active-org';
 import { getMyVenue, getVenueProfile, updateVenueProfile } from '@/lib/venue/venue-repository';
 
@@ -246,7 +248,7 @@ function VenueProfile({ canManage }: { readonly canManage: boolean }) {
         );
       })
       .catch((error: unknown) => {
-        setSaveError(error instanceof Error ? error.message : 'Could not save changes.');
+        setSaveError(describeApiError(error, 'Could not save changes.'));
       })
       .finally(() => {
         setSaving(false);
@@ -307,17 +309,19 @@ function VenueProfile({ canManage }: { readonly canManage: boolean }) {
             </Field>
             <div className={styles['twoColumns']}>
               <Field label="Venue type">
-                <select
+                <ThemedSelect
+                  className=""
                   value={form.type}
                   disabled={!canManage}
-                  onChange={(event) => {
-                    setField('type', event.target.value);
+                  onChange={(next) => {
+                    setField('type', next);
                   }}
-                >
-                  <option>Nightclub</option>
-                  <option>Bar</option>
-                  <option>Live venue</option>
-                </select>
+                  options={[
+                    { value: 'Nightclub', label: 'Nightclub' },
+                    { value: 'Bar', label: 'Bar' },
+                    { value: 'Live venue', label: 'Live venue' },
+                  ]}
+                />
                 {/* No backend field exists for this yet — kept as a local-only
                     preference rather than fabricating one; not included in
                     the save request. */}

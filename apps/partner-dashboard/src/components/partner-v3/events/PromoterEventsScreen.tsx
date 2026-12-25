@@ -15,17 +15,21 @@ import {
 
 import { FixtureBadge } from '@/components/partner-v3/FixtureBadge';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { useDebouncedCallback, useDebouncedValue } from '@/lib/use-debounce';
 
 import { EventEmptyState } from './EventEmptyState';
 import { EventPoster } from './EventPoster';
 import styles from './events.module.css';
 
+
+import type { ThemedSelectOption } from '@/components/partner-v3/ThemedSelect';
 import type { PromoterEventsData } from '@/data/partner-data-source';
 
 type PromoterEventsTab = 'discover' | 'linked' | 'invitations';
 
-const cityOptions = ['all', 'Pune', 'Mumbai'] as const;
-type PromoterCity = (typeof cityOptions)[number];
+/** `'all'` or a city name taken from the loaded events. */
+type PromoterCity = string;
 
 export function PromoterEventsScreen({
   data,
@@ -42,17 +46,38 @@ export function PromoterEventsScreen({
   const pathname = usePathname();
   const [tab, setTab] = useState<PromoterEventsTab>(initialTab);
   const [query, setQuery] = useState(initialSearch);
-  const [city, setCity] = useState<PromoterCity>(
-    cityOptions.includes(initialCity as PromoterCity) ? (initialCity as PromoterCity) : 'all',
+  // Build the city list from the events themselves, so every city with an event
+  // is selectable and no option can match nothing.
+  const cities = useMemo(
+    () =>
+      [
+        ...new Set(
+          [...data.discoverEvents, ...data.linkedEvents]
+            .map((event) => event.city.trim())
+            .filter(Boolean),
+        ),
+      ].sort((left, right) => left.localeCompare(right)),
+    [data.discoverEvents, data.linkedEvents],
   );
+  const citySelectOptions = useMemo<readonly ThemedSelectOption[]>(
+    () => [
+      { value: 'all', label: 'All Cities' },
+      ...cities.map((value) => ({ value, label: value })),
+    ],
+    [cities],
+  );
+  const [city, setCity] = useState<PromoterCity>(
+    cities.includes(initialCity) ? initialCity : 'all',
+  );
+  const debouncedQuery = useDebouncedValue(query);
 
   const visibleDiscoverEvents = useMemo(
-    () => filterEvents(data.discoverEvents, query, data.dataStatus === 'fixture' ? city : 'all'),
-    [city, data.dataStatus, data.discoverEvents, query],
+    () => filterEvents(data.discoverEvents, debouncedQuery, city),
+    [city, data.discoverEvents, debouncedQuery],
   );
   const visibleLinkedEvents = useMemo(
-    () => filterEvents(data.linkedEvents, query, data.dataStatus === 'fixture' ? city : 'all'),
-    [city, data.dataStatus, data.linkedEvents, query],
+    () => filterEvents(data.linkedEvents, debouncedQuery, city),
+    [city, data.linkedEvents, debouncedQuery],
   );
   const eventHref = (eventId: string) => `${pathname}/${eventId}`;
 
@@ -76,15 +101,18 @@ export function PromoterEventsScreen({
     setTab(nextTab);
     updateUrl({ tab: nextTab });
   };
+  const updateQueryUrl = useDebouncedCallback((value: string) => {
+    updateUrl({ query: value });
+  });
   const onQueryChange = (value: string) => {
     setQuery(value);
-    updateUrl({ query: value });
+    updateQueryUrl(value);
   };
   const onCityChange = (value: PromoterCity) => {
     setCity(value);
     updateUrl({ city: value });
   };
-  const visibleInvitations = filterEvents(data.invitations, query, 'all');
+  const visibleInvitations = filterEvents(data.invitations, debouncedQuery, 'all');
   const visibleEvents =
     tab === 'discover'
       ? visibleDiscoverEvents
@@ -148,19 +176,14 @@ export function PromoterEventsScreen({
                 placeholder="Search events, venues, or categories"
               />
             </label>
-            {data.dataStatus === 'fixture' ? (
-              <select
+            {cities.length > 0 ? (
+              <ThemedSelect<PromoterCity>
                 className={styles['promoterCity']}
                 aria-label="Event city"
                 value={city}
-                onChange={(event) => {
-                  onCityChange(event.target.value as PromoterCity);
-                }}
-              >
-                <option value="all">All Cities</option>
-                <option value="Pune">Pune</option>
-                <option value="Mumbai">Mumbai</option>
-              </select>
+                onChange={onCityChange}
+                options={citySelectOptions}
+              />
             ) : null}
           </div>
 
@@ -181,7 +204,7 @@ export function PromoterEventsScreen({
 
           {visibleEvents.length === 0 ? (
             <EventEmptyState
-              filtered={Boolean(query.trim()) || (data.dataStatus === 'fixture' && city !== 'all')}
+              filtered={Boolean(query.trim()) || city !== 'all'}
               description="Try a different search or city filter."
             />
           ) : tab === 'discover' ? (

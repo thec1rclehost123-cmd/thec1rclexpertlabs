@@ -5,11 +5,14 @@ import { useMemo, useState } from 'react';
 
 import { BackIcon, OrderIcon, RowActionsIcon, SearchIcon, SortableIcon } from '@c1rcle/icons';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import { venueOrders } from '../venue-orders-model';
 
 import styles from './VenueOrders.module.css';
+
 
 import type { VenueOrder, VenueOrderStatus } from '../venue-orders-model';
 
@@ -34,12 +37,13 @@ const sortOrders = (orders: readonly VenueOrder[], sort: SortKey): readonly Venu
 export function VenueOrdersScreen() {
   const auth = useDashboardAuth();
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [status, setStatus] = useState<StatusFilter>('All statuses');
   const [sort, setSort] = useState<SortKey>('recent');
   const canView = canViewFinance(auth.grantedPermissions);
 
   const visibleOrders = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('en-IN');
+    const normalized = debouncedQuery.trim().toLocaleLowerCase('en-IN');
     const filtered = venueOrders.filter((order) => {
       const matchesStatus = status === 'All statuses' || order.status === status;
       const matchesQuery =
@@ -50,7 +54,7 @@ export function VenueOrdersScreen() {
       return matchesStatus && matchesQuery;
     });
     return sortOrders(filtered, sort);
-  }, [query, sort, status]);
+  }, [debouncedQuery, sort, status]);
 
   if (!canView) {
     return (
@@ -97,18 +101,17 @@ export function VenueOrdersScreen() {
                 placeholder="Search by name or order #"
               />
             </label>
-            <label className={styles['statusFilter']}>
+            <label htmlFor="venue-orders-status-filter" className={styles['statusFilter']}>
               <span className={styles['srOnly']}>Filter by status</span>
-              <select
+              <ThemedSelect
+                id="venue-orders-status-filter"
+                className=""
                 value={status}
-                onChange={(event) => {
-                  setStatus(event.target.value as StatusFilter);
+                onChange={(next) => {
+                  setStatus(next);
                 }}
-              >
-                {statusOptions.map((option) => (
-                  <option key={option}>{option}</option>
-                ))}
-              </select>
+                options={statusOptions.map((option) => ({ value: option, label: option }))}
+              />
             </label>
           </div>
         </header>

@@ -3,8 +3,21 @@
 import Image from 'next/image';
 import { useMemo, useState } from 'react';
 
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+
 import { hostAvailability } from './host-studio-model';
 import { HostButton, HostStatus, HostUnavailable } from './HostStudioUi';
+
+const GENRE_OPTIONS = [
+  { value: 'Afrobeats / Club', label: 'Afrobeats / Club' },
+  { value: 'House / Club', label: 'House / Club' },
+  { value: 'R&B / Lounge', label: 'R&B / Lounge' },
+] as const;
+
+const AGE_OPTIONS = [
+  { value: '18+', label: '18+' },
+  { value: '21+', label: '21+' },
+] as const;
 
 interface Ticket {
   readonly id: string;
@@ -65,9 +78,11 @@ export function HostCreateEventScreen() {
             <span>1</span>
             <div>
               <label htmlFor="host-venue">Partner venue</label>
-              <select id="host-venue" defaultValue={hostAvailability.venueId}>
-                <option value={hostAvailability.venueId}>{hostAvailability.venueName}</option>
-              </select>
+              <ThemedSelect
+                id="host-venue"
+                defaultValue={hostAvailability.venueId}
+                options={[{ value: hostAvailability.venueId, label: hostAvailability.venueName }]}
+              />
               <HostStatus tone="success">Active partnership</HostStatus>
             </div>
           </div>
@@ -184,11 +199,7 @@ export function HostCreateEventScreen() {
                 </label>
                 <label>
                   Genre and vibe
-                  <select defaultValue="Afrobeats / Club">
-                    <option>Afrobeats / Club</option>
-                    <option>House / Club</option>
-                    <option>R&amp;B / Lounge</option>
-                  </select>
+                  <ThemedSelect defaultValue="Afrobeats / Club" options={GENRE_OPTIONS} />
                 </label>
                 <label className="is-wide">
                   Short description
@@ -203,10 +214,7 @@ export function HostCreateEventScreen() {
                 </label>
                 <label>
                   Age limit
-                  <select defaultValue="21+">
-                    <option>18+</option>
-                    <option>21+</option>
-                  </select>
+                  <ThemedSelect defaultValue="21+" options={AGE_OPTIONS} />
                 </label>
               </div>
               <details>

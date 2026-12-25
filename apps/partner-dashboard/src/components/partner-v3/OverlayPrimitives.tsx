@@ -9,11 +9,14 @@ export function Drawer({
   open,
   label,
   onClose,
+  header,
   children,
 }: {
   readonly open: boolean;
   readonly label: string;
   readonly onClose: () => void;
+  /** Replaces the default uppercase label shown at the top of the drawer. */
+  readonly header?: ReactNode;
   readonly children: ReactNode;
 }) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -34,7 +37,7 @@ export function Drawer({
       />
       <aside className={styles['drawer']} role="dialog" aria-modal="true" aria-label={label}>
         <div className={styles['drawerHeader']}>
-          <span>{label}</span>
+          {header ?? <span>{label}</span>}
           <IconButton ref={closeButtonRef} label="Close navigation" onClick={onClose}>
             <CloseIcon size={18} aria-hidden="true" />
           </IconButton>

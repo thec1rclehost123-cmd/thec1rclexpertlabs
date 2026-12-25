@@ -11,6 +11,8 @@ import {
 
 import { getClientEnv } from '@c1rcle/config';
 
+import { isTestPhoneNumber } from './phone-auth-rules';
+
 import type { FirebaseApp } from 'firebase/app';
 
 const getFirebaseApp = (): FirebaseApp => {
@@ -37,9 +39,16 @@ export function getTestingBypassEnabled(): boolean {
 
 let verifier: RecaptchaVerifier | null = null;
 
-function phoneAuth(): Auth {
+/**
+ * Skip reCAPTCHA only for the configured test number outside production.
+ * Firebase refuses every real number while app verification is disabled, so
+ * real numbers on staging must still go through reCAPTCHA and a real SMS.
+ */
+function phoneAuth(phoneE164: string): Auth {
   const auth = getAuth(getFirebaseApp());
-  auth.settings.appVerificationDisabledForTesting = getTestingBypassEnabled();
+  auth.settings.appVerificationDisabledForTesting =
+    getTestingBypassEnabled() &&
+    isTestPhoneNumber(phoneE164, getClientEnv().NEXT_PUBLIC_FIREBASE_TEST_PHONE);
   return auth;
 }
 
@@ -47,7 +56,7 @@ export async function sendPhoneOtp(
   phoneE164: string,
   recaptchaContainerId: string,
 ): Promise<ConfirmationResult> {
-  const auth = phoneAuth();
+  const auth = phoneAuth(phoneE164);
   verifier?.clear();
   verifier = new RecaptchaVerifier(auth, recaptchaContainerId, { size: 'invisible' });
   return signInWithPhoneNumber(auth, phoneE164, verifier);

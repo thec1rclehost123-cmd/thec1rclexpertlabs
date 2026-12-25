@@ -104,7 +104,7 @@
   text-transform: none;
 }
 .promoter-link-form input,
-.promoter-link-form select {
+.promoter-link-form :is(select, [data-themed-select]) {
   width: 100%;
   min-height: 44px;
   border: 1px solid var(--partner-border);
@@ -117,7 +117,7 @@
   font-size: 13px;
 }
 .promoter-link-form input:focus,
-.promoter-link-form select:focus {
+.promoter-link-form :is(select, [data-themed-select]):focus {
   border-color: rgb(255 90 31 / 55%);
   box-shadow: 0 0 0 3px rgb(255 90 31 / 9%);
 }

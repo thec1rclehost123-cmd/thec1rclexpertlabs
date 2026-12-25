@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
-import { AccountIcon, BackIcon, CalendarIcon, MenuIcon } from '@c1rcle/icons';
+import { AccountIcon, CalendarIcon, MenuIcon, NavigationSideIcon } from '@c1rcle/icons';
 
 import { ConnectedPartnerNotifications } from './ConnectedPartnerNotifications';
 import styles from './partner-v3.module.css';
@@ -89,31 +89,29 @@ export function PartnerTopbar({
               aria-pressed="true"
               onClick={onLayoutToggle}
             >
-              <BackIcon size={20} aria-hidden="true" />
+              <NavigationSideIcon size={18} strokeWidth={1.7} aria-hidden="true" />
             </IconButton>
           </div>
           <nav className={styles['topNavigation']} aria-label={`${config.label} navigation`}>
             <div className={styles['topNavigationList']}>
-              {config.navigation
-                .filter((item) => item.icon !== 'settings')
-                .map((item) => {
-                  const active = item.label === activeLabel;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={[
-                        styles['topNavigationItem'],
-                        active ? styles['topNavigationItemActive'] : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                      aria-current={active ? 'page' : undefined}
-                    >
-                      {item.label}
-                    </Link>
-                  );
-                })}
+              {config.navigation.map((item) => {
+                const active = item.label === activeLabel;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={[
+                      styles['topNavigationItem'],
+                      active ? styles['topNavigationItemActive'] : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    aria-current={active ? 'page' : undefined}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
             </div>
           </nav>
           <div

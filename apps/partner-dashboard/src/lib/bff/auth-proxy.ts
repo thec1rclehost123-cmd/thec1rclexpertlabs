@@ -16,6 +16,8 @@ import {
 } from '@c1rcle/auth/gateway-session-cookie';
 import { getClientEnv } from '@c1rcle/config';
 
+import { describeUnreadableFailure, SERVER_UNREACHABLE_MESSAGE } from '@/lib/api/gateway-failure';
+
 import type { NextRequest } from 'next/server';
 
 /**
@@ -210,6 +212,13 @@ export function clearCsrfCookie(res: NextResponse): void {
   res.cookies.set(csrfCookieName(), '', { path: '/', maxAge: 0 });
 }
 
+/**
+ * Upper bound for interactive auth calls (login, signup). Kept well under the
+ * browser client's 60s timeout so a stalled gateway surfaces as a clear
+ * "server not reachable" error rather than a long spinner.
+ */
+export const GATEWAY_AUTH_TIMEOUT_MS = 20_000;
+
 export interface ForwardInit {
   readonly method: 'GET' | 'POST' | 'PATCH';
   readonly body?: unknown;
@@ -397,9 +406,13 @@ export function passThroughGatewayError(
   } catch {
     parsed = undefined;
   }
-  const res = isFlatEnvelope(parsed)
-    ? NextResponse.json(parsed, { status })
-    : errorEnvelope('server', 'The authentication service is unavailable.', status);
+  let res: NextResponse;
+  if (isFlatEnvelope(parsed)) {
+    res = NextResponse.json(parsed, { status });
+  } else {
+    const failure = describeUnreadableFailure(status);
+    res = errorEnvelope(failure.code, failure.message, failure.status);
+  }
   if (status === 429 && retryAfter !== undefined && retryAfter !== null) {
     res.headers.set('Retry-After', retryAfter);
   }
@@ -408,7 +421,7 @@ export function passThroughGatewayError(
 
 /** Generic 502 for a gateway that could not be reached (never echoes the cause). */
 export function gatewayUnreachable(): NextResponse {
-  return errorEnvelope('server', 'The authentication service is unavailable.', 502);
+  return errorEnvelope('server', SERVER_UNREACHABLE_MESSAGE, 502);
 }
 
 /** Parses a gateway success body. Callers only reach this on `response.ok`. */

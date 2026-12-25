@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fixturePartnerDataSource } from '@/data/fixture-partner-data-source';
 import { createEmptyEventEditorData } from '@/lib/events/event-editor-data';
@@ -41,7 +41,14 @@ vi.mock('@/lib/slot-requests/slot-request-repository', () => ({
     Promise.resolve({ dataStatus: 'live', accent: 'lavender', requests: mocks.requests }),
 }));
 describe('HostEventEditorRoute', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(async () => {
+    // Fixture dates are mid-2026; pin "today" before them so they are not in the past.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-01T00:00:00+05:30'));
     const availability = await fixturePartnerDataSource.getHostAvailability();
     mocks.availability = availability;
     mocks.routerPush.mockReset();
@@ -95,6 +102,29 @@ describe('HostEventEditorRoute', () => {
 
     expect(await screen.findByRole('heading', { name: 'Accepted slot unavailable' })).toBeVisible();
     expect(screen.getByText(/Venue for this approved slot is no longer available/i)).toBeVisible();
+    expect(screen.queryByLabelText('Event name')).not.toBeInTheDocument();
+  });
+
+  it('explains that a pending request is still waiting for Venue approval', async () => {
+    const request = mocks.requests[0];
+    if (!request) throw new Error('Expected an approved test request');
+    mocks.requests = [{ ...request, status: 'pending' }];
+
+    render(
+      <HostEventEditorRoute
+        organizationId="host-test-org"
+        data={createEmptyEventEditorData('host')}
+        acceptedRequestId="accepted-request-m3"
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Waiting for Venue approval' }),
+    ).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Back to slot requests' })).toHaveAttribute(
+      'href',
+      '/partner/host/slot-requests',
+    );
     expect(screen.queryByLabelText('Event name')).not.toBeInTheDocument();
   });
 

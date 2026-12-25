@@ -1,23 +1,36 @@
 import Image from 'next/image';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 
-import { validateEventMedia } from '@/lib/events/event-media';
+import {
+  MEDIA_GALLERY_FIELD,
+  MEDIA_SPOTLIGHTS_FIELD,
+  MEDIA_YOUTUBE_FIELD,
+  isHttpsUrl,
+  spotlightField,
+  validateEventMedia,
+} from '@/lib/events/event-media';
 
 import styles from './event-editor.module.css';
+import { FieldErrorText, invalidFieldProps } from './EventEditorParts';
 
 import type {
   EventEditorDraft,
   EventEditorMediaDraft,
   PartnerEventArtwork,
 } from '@/data/partner-data-source';
+import type { FieldIssue } from '@/lib/events/field-issues';
 
 type Spotlight = EventEditorMediaDraft['spotlights'][number];
+const SPOTLIGHT_LINK_FIELD = 'spotlight-link';
+
 export function EventMediaStep({
   draft,
   update,
+  issues = [],
 }: {
   readonly draft: EventEditorDraft;
   readonly update: (next: Partial<EventEditorDraft>) => void;
+  readonly issues?: readonly FieldIssue[];
 }) {
   const media = draft.media ?? { youtubeUrl: '', gallery: [], spotlights: [] };
   const [editing, setEditing] = useState<Spotlight | null>(null);
@@ -36,20 +49,28 @@ export function EventMediaStep({
     setError('');
     return { type: 'image', value: URL.createObjectURL(file), alt: file.name, file };
   };
+  // The Save button is disabled for an invalid spotlight; say why for the link.
+  const spotlightLinkIssues: readonly FieldIssue[] =
+    editing?.link && !isHttpsUrl(editing.link)
+      ? [{ field: SPOTLIGHT_LINK_FIELD, message: 'Spotlight links must use HTTPS.' }]
+      : [];
   return (
     <section className={styles['mediaStep']} aria-labelledby="media-heading">
       <h2 id="media-heading">Media</h2>
       <label className={styles['mediaField']}>
         YouTube video (optional)
         <input
+          id={MEDIA_YOUTUBE_FIELD}
           type="url"
           placeholder="https://www.youtube.com/watch?v=…"
           value={media.youtubeUrl}
           onChange={(event) => {
             change({ youtubeUrl: event.target.value });
           }}
+          {...invalidFieldProps(issues, MEDIA_YOUTUBE_FIELD)}
         />
       </label>
+      <FieldErrorText issues={issues} field={MEDIA_YOUTUBE_FIELD} />
       <div className={styles['promoHeading']}>
         <h3>Image gallery</h3>
         <label className={styles['mediaUpload']}>
@@ -93,6 +114,7 @@ export function EventMediaStep({
           </div>
         ))}
       </div>
+      <FieldErrorText issues={issues} field={MEDIA_GALLERY_FIELD} />
       <div className={styles['promoHeading']}>
         <h3>Artist & sponsor spotlights</h3>
         <button
@@ -113,35 +135,39 @@ export function EventMediaStep({
           + Add spotlight
         </button>
       </div>
+      <FieldErrorText issues={issues} field={MEDIA_SPOTLIGHTS_FIELD} />
       {media.spotlights.map((feature) => (
-        <div className={styles['compactTierRow']} key={feature.id}>
-          <div>
-            <strong>{feature.title}</strong>
-            <span>{feature.description}</span>
+        <Fragment key={feature.id}>
+          <div className={styles['compactTierRow']}>
+            <div>
+              <strong>{feature.title}</strong>
+              <span>{feature.description}</span>
+            </div>
+            <div className={styles['tierActions']}>
+              <button
+                type="button"
+                className={styles['tierEdit']}
+                aria-label={`Edit spotlight ${feature.title}`}
+                onClick={() => {
+                  setEditing(feature);
+                }}
+              >
+                ✎
+              </button>
+              <button
+                type="button"
+                className={styles['tierEdit']}
+                aria-label={`Remove spotlight ${feature.title}`}
+                onClick={() => {
+                  change({ spotlights: media.spotlights.filter((item) => item.id !== feature.id) });
+                }}
+              >
+                ×
+              </button>
+            </div>
           </div>
-          <div className={styles['tierActions']}>
-            <button
-              type="button"
-              className={styles['tierEdit']}
-              aria-label={`Edit spotlight ${feature.title}`}
-              onClick={() => {
-                setEditing(feature);
-              }}
-            >
-              ✎
-            </button>
-            <button
-              type="button"
-              className={styles['tierEdit']}
-              aria-label={`Remove spotlight ${feature.title}`}
-              onClick={() => {
-                change({ spotlights: media.spotlights.filter((item) => item.id !== feature.id) });
-              }}
-            >
-              ×
-            </button>
-          </div>
-        </div>
+          <FieldErrorText issues={issues} field={spotlightField(feature.id)} prefix />
+        </Fragment>
       ))}
       {error ? <p role="alert">{error}</p> : null}
       {editing ? (
@@ -186,8 +212,10 @@ export function EventMediaStep({
                 onChange={(event) => {
                   setEditing({ ...editing, link: event.target.value });
                 }}
+                {...invalidFieldProps(spotlightLinkIssues, SPOTLIGHT_LINK_FIELD)}
               />
             </label>
+            <FieldErrorText issues={spotlightLinkIssues} field={SPOTLIGHT_LINK_FIELD} />
             <label className={styles['mediaUpload']}>
               Upload image
               <input

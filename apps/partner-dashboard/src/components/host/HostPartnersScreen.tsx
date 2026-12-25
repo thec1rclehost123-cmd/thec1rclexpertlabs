@@ -12,10 +12,13 @@ import {
   PartnerTable,
   PartnerTableHeader,
 } from '@/components/partner-shell/PartnerDirectoryUi';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from '../venue/screens/VenuePartners.module.css';
 
 import { hostEvents, hostPartners, hostSlotRequests } from './host-studio-model';
+
 
 import type { HostPartnerRecord } from './host-studio-model';
 
@@ -39,6 +42,7 @@ export function HostPartnersScreen({
   );
 
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [city, setCity] = useState('All cities');
   const [subTab, setSubTab] = useState<'incoming' | 'sent'>('sent');
   const [selected, setSelected] = useState<HostPartnerRecord | null>(null);
@@ -47,21 +51,21 @@ export function HostPartnersScreen({
   const kind = tab === 'promoters' ? 'promoter' : 'venue';
 
   const myPartners = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     const base = hostPartners.filter((p) => p.kind === kind && p.status !== 'Discover');
     if (!q) return base;
     return base.filter((p) => `${p.name} ${p.city}`.toLowerCase().includes(q));
-  }, [kind, query]);
+  }, [kind, debouncedQuery]);
 
   const findPartners = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     const base = hostPartners.filter((p) => p.kind === kind && p.status === 'Discover');
     return base.filter((p) => {
       if (q && !`${p.name} ${p.city}`.toLowerCase().includes(q)) return false;
       if (city !== 'All cities' && p.city !== city) return false;
       return true;
     });
-  }, [kind, query, city]);
+  }, [kind, debouncedQuery, city]);
 
   const cities = ['All cities', ...new Set(hostPartners.map((p) => p.city))];
   const selectedLastEvent = selected
@@ -219,16 +223,16 @@ export function HostPartnersScreen({
             />
             <label className={s('cityFilter')}>
               <LocationIcon size={18} aria-hidden="true" />
-              <select
+              <ThemedSelect
+                aria-label="City"
                 value={city}
-                onChange={(e) => {
-                  setCity(e.target.value);
+                onChange={(next) => {
+                  setCity(next);
                 }}
-              >
-                {cities.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
+                options={cities.map((c) => ({ value: c, label: c }))}
+                wrapperClassName="flex-1"
+                className="min-h-[44px] border-0 bg-transparent text-[14px] text-[var(--partner-text)] outline-none"
+              />
             </label>
           </div>
 

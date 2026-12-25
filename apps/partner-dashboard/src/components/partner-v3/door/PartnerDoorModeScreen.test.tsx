@@ -16,6 +16,7 @@ vi.mock('@c1rcle/icons', () => {
     BackIcon: Icon,
     CalendarIcon: Icon,
     CheckIcon: Icon,
+    ChevronDownIcon: Icon,
     DisconnectIcon: Icon,
     IncidentIcon: Icon,
     InviteIcon: Icon,
@@ -81,10 +82,8 @@ describe('PartnerDoorModeScreen', () => {
     render(<PartnerDoorModeScreen data={data} />);
 
     expect(screen.getByText('Neon Nights: Afrobeats · Skyline Rooftop')).toBeInTheDocument();
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Active event' }),
-      'sunset-sessions-vol-4',
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Active event' }));
+    await user.click(screen.getByRole('option', { name: 'Sunset Sessions Vol. 4' }));
     expect(replace).toHaveBeenCalledWith('/partner/host/door?event=sunset-sessions-vol-4', {
       scroll: false,
     });

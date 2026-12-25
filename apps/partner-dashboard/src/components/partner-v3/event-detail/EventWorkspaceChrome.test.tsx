@@ -68,7 +68,9 @@ it('uses shared event chrome without showing Host-only actions in Venue Studio',
   expect(screen.getByText('Venue event data')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Door Mode' })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('navigation')).toHaveLength(1);
+  // A single tab has nothing to switch to, so no tab bar is rendered.
+  expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Overview' })).not.toBeInTheDocument();
 });
 
 it('keeps the edit action for an event the Venue organization owns', () => {

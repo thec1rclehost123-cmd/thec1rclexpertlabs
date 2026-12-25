@@ -81,7 +81,6 @@ describe('ConnectedScannerScreen', () => {
 
     render(
       <ConnectedScannerScreen
-        studio="venue"
         eventId="evt_1"
         organizationId="org_1"
         eventTitle="Night Out"
@@ -167,7 +166,6 @@ describe('ConnectedScannerScreen', () => {
 
     render(
       <ConnectedScannerScreen
-        studio="venue"
         eventId="evt_1"
         organizationId="org_1"
         eventTitle="Night Out"
@@ -231,7 +229,6 @@ describe('ConnectedScannerScreen', () => {
 
     render(
       <ConnectedScannerScreen
-        studio="host"
         eventId="evt_1"
         organizationId="org_1"
         eventTitle="Night Out"

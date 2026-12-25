@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { EmptyState } from '@/components/partner-v3/States';
 
 import styles from '../event-detail/partner-analytics.module.css';
 
@@ -28,6 +29,7 @@ export function PromoterAnalyticsConnected({
   const conversionRate = summary.clicks > 0 ? (summary.conversions / summary.clicks) * 100 : 0;
   const conversionWidth =
     summary.clicks > 0 ? Math.min((summary.conversions / summary.clicks) * 100, 100) : 0;
+  const hasNoLinks = summary.linkCount === 0 && summary.conversions === 0;
 
   return (
     <PageContainer>
@@ -35,13 +37,19 @@ export function PromoterAnalyticsConnected({
         <header className={styles['header']}>
           <div>
             <h1>Analytics</h1>
-            <span>Promoter performance</span>
+            <span>Promoter performance · All time</span>
           </div>
           <div className={styles['promoterHeaderActions']}>
-            <span className={styles['rangePill']}>All time</span>
             <Link href="/partner/promoter/events">View campaigns</Link>
           </div>
         </header>
+
+        {hasNoLinks ? (
+          <EmptyState
+            title="No referral links yet"
+            description="Accept an event and create a link to see your results."
+          />
+        ) : null}
 
         <section className={styles['stats']} aria-label="Promoter analytics summary">
           <Metric label="Referral links" value={number.format(summary.linkCount)} />

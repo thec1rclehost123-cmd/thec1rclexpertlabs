@@ -10,10 +10,10 @@ import { Button } from '@/components/partner-v3/Button';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import styles from '@/components/partner-v3/partners/partners.module.css';
 import { EmptyState, LoadingState } from '@/components/partner-v3/States';
+import { describeApiError } from '@/lib/api/describe-error';
 
 function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
+  return describeApiError(error, 'Something went wrong. Please try again.');
 }
 
 /**

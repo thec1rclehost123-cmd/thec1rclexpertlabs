@@ -54,5 +54,7 @@ describe('proxy.csp-nonce', () => {
     const res = proxy(request('/onboard'));
     expect(res.headers.get('Content-Security-Policy')).toContain("default-src 'self'");
     expect(res.headers.get('Content-Security-Policy')).toContain("'strict-dynamic'");
+    // https gateway → insecure subresources are upgraded.
+    expect(res.headers.get('Content-Security-Policy')).toContain('upgrade-insecure-requests');
   });
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { partnerGlobalSearchResponseSchema } from '@c1rcle/contracts';
 import { CalendarIcon, ExternalLinkIcon, PartnerIcon, SearchIcon } from '@c1rcle/icons';
@@ -13,6 +13,19 @@ import styles from './partner-v3.module.css';
 import type { StudioRole } from '@/studios/studio-config';
 import type { PartnerGlobalSearchResponse } from '@c1rcle/contracts';
 
+const subscribeToNothing = () => () => undefined;
+const isApplePlatform = () =>
+  /mac|iphone|ipad|ipod/i.test(
+    (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ??
+      navigator.userAgent,
+  );
+
+/** `⌘K` on Apple devices, `Ctrl K` elsewhere. The server renders the Apple hint. */
+function useSearchShortcutLabel(): string {
+  const apple = useSyncExternalStore(subscribeToNothing, isApplePlatform, () => true);
+  return apple ? '⌘K' : 'Ctrl K';
+}
+
 export function PartnerGlobalSearch({
   organizationId,
   studio,
@@ -21,6 +34,7 @@ export function PartnerGlobalSearch({
   readonly studio: StudioRole;
 }) {
   const router = useRouter();
+  const shortcutLabel = useSearchShortcutLabel();
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -178,7 +192,7 @@ export function PartnerGlobalSearch({
           }
           aria-autocomplete="list"
         />
-        <span className={styles['searchShortcut']}>⌘K</span>
+        <span className={styles['searchShortcut']}>{shortcutLabel}</span>
         {open && query.trim() ? (
           <div
             className={styles['globalSearchPopover']}

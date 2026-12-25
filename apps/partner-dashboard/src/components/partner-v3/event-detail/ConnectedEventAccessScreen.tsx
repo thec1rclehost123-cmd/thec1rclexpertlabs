@@ -10,6 +10,7 @@ import {
 } from '@c1rcle/contracts';
 
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedMultiSelect, ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { apiClient } from '@/lib/api/client';
 import { describeApiError } from '@/lib/api/describe-error';
 import { formatProductDateTime } from '@/lib/events/event-time';
@@ -122,27 +123,29 @@ export function ConnectedEventAccessScreen({
           <section className="mt-4 rounded-2xl border border-white/15 bg-neutral-950 p-5">
             <h2 className="text-lg font-semibold">Create access code</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <label className="grid gap-2 text-sm">
-                Grant scope
-                <select
+              <div className="grid gap-2 text-sm">
+                <label htmlFor="event-access-scope">Grant scope</label>
+                <ThemedSelect<'tiers' | 'event'>
+                  id="event-access-scope"
                   value={scope}
-                  onChange={(event) => {
-                    setScope(event.target.value as 'tiers' | 'event');
+                  onChange={(next) => {
+                    setScope(next);
                   }}
+                  options={[
+                    { value: 'tiers', label: 'Selected restricted tier' },
+                    ...(eventVisibilityMode === (accessKind === 'code' ? 'code' : 'invited')
+                      ? [{ value: 'event' as const, label: 'Event details and public tiers' }]
+                      : []),
+                  ]}
                   className="rounded-lg border border-white/20 bg-neutral-900 p-3"
-                >
-                  <option value="tiers">Selected restricted tier</option>
-                  {eventVisibilityMode === (accessKind === 'code' ? 'code' : 'invited') ? (
-                    <option value="event">Event details and public tiers</option>
-                  ) : null}
-                </select>
-              </label>
-              <label className="grid gap-2 text-sm">
-                Access type
-                <select
+                />
+              </div>
+              <div className="grid gap-2 text-sm">
+                <label htmlFor="event-access-kind">Access type</label>
+                <ThemedSelect<'code' | 'invitation'>
+                  id="event-access-kind"
                   value={accessKind}
-                  onChange={(event) => {
-                    const next = event.target.value as 'code' | 'invitation';
+                  onChange={(next) => {
                     setAccessKind(next);
                     setIncludedTierIds([]);
                     if (
@@ -157,61 +160,53 @@ export function ConnectedEventAccessScreen({
                       )?.id ?? '',
                     );
                   }}
+                  options={[
+                    { value: 'code', label: 'Shareable access code' },
+                    { value: 'invitation', label: 'Named email invitation' },
+                  ]}
                   className="rounded-lg border border-white/20 bg-neutral-900 p-3"
-                >
-                  <option value="code">Shareable access code</option>
-                  <option value="invitation">Named email invitation</option>
-                </select>
-              </label>
+                />
+              </div>
               {scope === 'tiers' ? (
-                <label className="grid gap-2 text-sm">
-                  Tier
-                  <select
+                <div className="grid gap-2 text-sm">
+                  <label htmlFor="event-access-tier">Tier</label>
+                  <ThemedSelect
+                    id="event-access-tier"
                     value={tierId}
-                    onChange={(event) => {
-                      setTierId(event.target.value);
+                    onChange={(next) => {
+                      setTierId(next);
                     }}
-                    className="rounded-lg border border-white/20 bg-neutral-900 p-3"
-                  >
-                    {tiers
+                    options={tiers
                       .filter(
                         (tier) => tier.accessMode === (accessKind === 'code' ? 'code' : 'invited'),
                       )
-                      .map((tier) => (
-                        <option key={tier.id} value={tier.id}>
-                          {tier.name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
+                      .map((tier) => ({ value: tier.id, label: tier.name }))}
+                    className="rounded-lg border border-white/20 bg-neutral-900 p-3"
+                  />
+                </div>
               ) : null}
               {scope === 'event' ? (
-                <label className="grid gap-2 text-sm">
-                  Optional restricted tiers this grant also unlocks
-                  <select
-                    multiple
+                <div className="grid gap-2 text-sm">
+                  <label htmlFor="event-access-included-tiers">
+                    Optional restricted tiers this grant also unlocks
+                  </label>
+                  <ThemedMultiSelect
+                    id="event-access-included-tiers"
                     value={includedTierIds}
-                    onChange={(event) => {
-                      setIncludedTierIds(
-                        Array.from(event.target.selectedOptions, (option) => option.value),
-                      );
+                    onChange={(next) => {
+                      setIncludedTierIds(next);
                     }}
-                    className="min-h-28 rounded-lg border border-white/20 bg-neutral-900 p-3"
-                  >
-                    {tiers
+                    options={tiers
                       .filter(
                         (tier) => tier.accessMode === (accessKind === 'code' ? 'code' : 'invited'),
                       )
-                      .map((tier) => (
-                        <option key={tier.id} value={tier.id}>
-                          {tier.name}
-                        </option>
-                      ))}
-                  </select>
+                      .map((tier) => ({ value: tier.id, label: tier.name }))}
+                    className="rounded-lg border border-white/20 bg-neutral-900 p-3"
+                  />
                   <span className="text-xs text-stone-500">
                     A private event grant never unlocks restricted tiers unless selected here.
                   </span>
-                </label>
+                </div>
               ) : null}
               {accessKind === 'invitation' ? (
                 <label className="grid gap-2 text-sm">

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { canManageRoleDto, assignableRoleSchema, organizationRoleSchema } from '@c1rcle/contracts';
 
 import { Avatar, Button, IconButton } from '@/components/partner-v3';
+import { describeApiError } from '@/lib/api/describe-error';
 import { staffApi } from '@/lib/api/staff-api';
 import { getActiveOrgId } from '@/lib/org/active-org';
 import { useActorRole } from '@/lib/org/use-actor-role';
@@ -18,8 +19,7 @@ import type { UpdateMemberRoleRequest } from '@/lib/api/staff-api';
 type EditableRole = UpdateMemberRoleRequest['role'];
 
 function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
+  return describeApiError(error, 'Something went wrong. Please try again.');
 }
 
 /** The member's current role if it is one the picker can show, else null. */

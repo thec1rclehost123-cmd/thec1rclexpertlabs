@@ -6,13 +6,16 @@ import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
 import { AddIcon, CloseIcon, SearchIcon, SendIcon, SupportIcon } from '@c1rcle/icons';
 
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
+import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { describeApiError } from '@/lib/api/describe-error';
 import { SUPPORT_DEPARTMENTS } from '@/lib/support/support-departments';
 import {
   createPartnerTicket,
   listPartnerTickets,
   sendPartnerTicketReply,
 } from '@/lib/support/support-repository';
+import { useDebouncedValue } from '@/lib/use-debounce';
 
 import styles from './PartnerSupport.module.css';
 
@@ -23,6 +26,11 @@ import type { SyntheticEvent } from 'react';
 interface PartnerSupportScreenProps {
   readonly initialTickets?: readonly PartnerSupportTicket[];
 }
+
+const departmentOptions = SUPPORT_DEPARTMENTS.map((dept) => ({
+  value: dept.name,
+  label: dept.name,
+}));
 
 const DEFAULT_DEPT = SUPPORT_DEPARTMENTS[0] ?? {
   id: 'account',
@@ -43,6 +51,7 @@ export function PartnerSupportScreen({ initialTickets }: PartnerSupportScreenPro
   const [reloadCount, setReloadCount] = useState(0);
   const [filter, setFilter] = useState<'all' | 'active' | 'closed'>('all');
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
 
   // Modals & Drawers
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -75,9 +84,7 @@ export function PartnerSupportScreen({ initialTickets }: PartnerSupportScreenPro
         }
       } catch (error) {
         if (mounted) {
-          setLoadError(
-            error instanceof Error ? error.message : 'Support tickets could not be loaded.',
-          );
+          setLoadError(describeApiError(error, 'Support tickets could not be loaded.'));
           setLoading(false);
         }
       }
@@ -128,7 +135,7 @@ export function PartnerSupportScreen({ initialTickets }: PartnerSupportScreenPro
   const metricsUnknown = loading || (loadError !== null && tickets.length === 0);
 
   const filteredTickets = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     return tickets.filter((t) => {
       const matchesFilter =
         filter === 'all' ||
@@ -145,7 +152,7 @@ export function PartnerSupportScreen({ initialTickets }: PartnerSupportScreenPro
 
       return matchesFilter && matchesQuery;
     });
-  }, [tickets, filter, query]);
+  }, [tickets, filter, debouncedQuery]);
 
   const handleCreateSubmit = async (e: SyntheticEvent) => {
     e.preventDefault();
@@ -585,39 +592,28 @@ export function PartnerSupportScreen({ initialTickets }: PartnerSupportScreenPro
                 {/* Department Selector */}
                 <div className={styles['formGroup']}>
                   <label htmlFor="dept-select">Department</label>
-                  <select
+                  <ThemedSelect
                     id="dept-select"
                     className={styles['select']}
                     value={departmentName}
-                    onChange={(e) => {
-                      handleDepartmentChange(e.target.value);
-                    }}
-                  >
-                    {SUPPORT_DEPARTMENTS.map((dept) => (
-                      <option key={dept.id} value={dept.name}>
-                        {dept.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={handleDepartmentChange}
+                    options={departmentOptions}
+                  />
                 </div>
 
                 {/* Subcategory Selector */}
                 <div className={styles['formGroup']}>
                   <label htmlFor="sub-select">Issue Category</label>
-                  <select
+                  <ThemedSelect
                     id="sub-select"
                     className={styles['select']}
                     value={subcategoryName}
-                    onChange={(e) => {
-                      setSubcategoryName(e.target.value);
-                    }}
-                  >
-                    {selectedDepartment.subcategories.map((sub) => (
-                      <option key={sub} value={sub}>
-                        {sub}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setSubcategoryName}
+                    options={selectedDepartment.subcategories.map((sub) => ({
+                      value: sub,
+                      label: sub,
+                    }))}
+                  />
                 </div>
 
                 {/* Priority Selector */}

@@ -80,6 +80,7 @@ describe('POST /api/auth/signup', () => {
     expect(mockForward).toHaveBeenCalledWith('/api/v2/auth/partner/signup', {
       method: 'POST',
       body: { email: 'a@b.com', password: 'password123', displayName: 'A' },
+      signal: expect.any(AbortSignal) as AbortSignal,
     });
     await expect(res.json()).resolves.toMatchObject({ accessToken: 'tok_abc' });
     const setCookie = res.headers.get('set-cookie') ?? '';

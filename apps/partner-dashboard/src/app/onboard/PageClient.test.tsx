@@ -311,7 +311,7 @@ describe('Partner onboarding wizard', () => {
       );
       render(<OnboardingPage />);
       expect(await screen.findByLabelText('ID Number')).toHaveValue('P1234567');
-      expect(screen.getByLabelText('ID Type')).toHaveValue('passport');
+      expect(screen.getByLabelText('ID Type')).toHaveTextContent('Passport');
       fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
       await waitFor(() => {
         expect(mocks.saveProgress).toHaveBeenCalledWith('req_1', {
@@ -474,7 +474,9 @@ describe('Partner onboarding wizard', () => {
       await upload(selfie as HTMLInputElement, 'selfie');
       expect(next).toBeDisabled(); // no ID type / number yet
 
-      await user.selectOptions(screen.getByRole('combobox'), 'passport');
+      await user.click(screen.getByRole('combobox'));
+
+      await user.click(screen.getByRole('option', { name: 'Passport' }));
       await user.type(screen.getByPlaceholderText('Enter your ID number'), 'P1234567');
       expect(next).toBeEnabled();
 
@@ -493,7 +495,8 @@ describe('Partner onboarding wizard', () => {
       for (const [i, label] of ['id_front', 'id_back', 'selfie'].entries()) {
         await upload(fileInputs(container)[i] as HTMLInputElement, label);
       }
-      await user.selectOptions(screen.getByRole('combobox'), 'aadhaar');
+      await user.click(screen.getByRole('combobox'));
+      await user.click(screen.getByRole('option', { name: 'Aadhaar Card' }));
       await user.type(screen.getByPlaceholderText('Enter your ID number'), '123412341234');
       const next = screen.getByRole('button', { name: /continue/i });
       expect(next).toBeDisabled();
@@ -514,7 +517,8 @@ describe('Partner onboarding wizard', () => {
         for (const [i, label] of ['id_front', 'id_back', 'selfie'].entries()) {
           await upload(fileInputs(container)[i] as HTMLInputElement, label);
         }
-        await user.selectOptions(screen.getByRole('combobox'), 'passport');
+        await user.click(screen.getByRole('combobox'));
+        await user.click(screen.getByRole('option', { name: 'Passport' }));
         await user.type(screen.getByPlaceholderText('Enter your ID number'), 'P1234567');
         mocks.submit.mockRejectedValue(error);
         await user.click(screen.getByRole('button', { name: /continue/i }));
@@ -588,11 +592,13 @@ describe('Partner onboarding wizard', () => {
       await user.clear(screen.getByPlaceholderText('As on government ID'));
       await user.type(screen.getByPlaceholderText('As on government ID'), 'Jane Doe');
       const [designation, idType] = screen.getAllByRole('combobox');
-      await user.selectOptions(designation as HTMLElement, 'director');
+      await user.click(designation as HTMLElement);
+      await user.click(screen.getByRole('option', { name: 'Director' }));
       expect(screen.getByPlaceholderText('representative@company.com')).toHaveValue('a@b.co');
       await user.clear(screen.getByPlaceholderText('representative@company.com'));
       await user.type(screen.getByPlaceholderText('representative@company.com'), 'j@d.co');
-      await user.selectOptions(idType as HTMLElement, 'passport');
+      await user.click(idType as HTMLElement);
+      await user.click(screen.getByRole('option', { name: 'Passport' }));
       await user.type(screen.getByPlaceholderText('Enter ID number'), 'P7654321');
       expect(sigNext).toBeDisabled(); // declaration unchecked
       await user.click(screen.getByRole('checkbox'));

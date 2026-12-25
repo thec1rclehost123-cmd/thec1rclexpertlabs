@@ -2,13 +2,12 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
-import { NotificationIcon } from '@c1rcle/icons';
+import { CloseIcon, NotificationIcon } from '@c1rcle/icons';
 
-import { PartnerDashboardSkeleton } from '@/components/partner-v3/PartnerDashboardSkeleton';
 import { Skeleton } from '@/components/partner-v3/States';
-import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
 import {
   loadPartnerInbox,
   markAllPartnerNotificationsRead,
@@ -184,12 +183,14 @@ export function ConnectedPartnerNotifications({
   readonly organizationId: string | null;
   readonly studioRole: StudioRole;
 }) {
-  const rootRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const inbox = usePartnerInbox(organizationId, open, 10);
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const inbox = usePartnerInbox(organizationId, open, 20);
   const unreadCount = inbox.data?.unreadCount ?? 0;
+  const items = inbox.data?.items ?? [];
+  const visibleItems = filter === 'unread' ? items.filter((item) => !item.read) : items;
 
   const close = () => {
     setOpen(false);
@@ -197,21 +198,20 @@ export function ConnectedPartnerNotifications({
   };
 
   useEffect(() => {
-    if (open) closeButtonRef.current?.focus();
+    if (!open) return;
+    closeButtonRef.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && open) {
+      if (event.key === 'Escape') {
         event.preventDefault();
         close();
       }
     };
-    const onPointerDown = (event: PointerEvent) => {
-      if (open && rootRef.current && !rootRef.current.contains(event.target as Node)) close();
-    };
     window.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown);
     return () => {
+      document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [open]);
 
@@ -228,8 +228,176 @@ export function ConnectedPartnerNotifications({
     );
   }
 
+  const drawer = (
+    <div className={styles['notificationOverlay']} role="presentation">
+      <button
+        type="button"
+        className={styles['notificationScrim']}
+        aria-label="Close notifications"
+        tabIndex={-1}
+        onClick={close}
+      />
+      <section
+        className={styles['notificationDrawer']}
+        id="partner-notifications-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="partner-notifications-title"
+      >
+        <header className={styles['notificationDrawerHeader']}>
+          <div>
+            <h2 id="partner-notifications-title">Notifications</h2>
+            <p>
+              {inbox.data === null
+                ? 'Loading your inbox…'
+                : unreadCount > 0
+                  ? `${String(unreadCount)} unread`
+                  : "You're all caught up."}
+            </p>
+          </div>
+          <button
+            ref={closeButtonRef}
+            className={styles['notificationDrawerClose']}
+            type="button"
+            aria-label="Close notifications"
+            onClick={close}
+          >
+            <CloseIcon size={18} aria-hidden="true" />
+          </button>
+        </header>
+        <div className={styles['notificationDrawerToolbar']}>
+          <div className={styles['notificationFilter']} role="group" aria-label="Filter">
+            {(['all', 'unread'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={filter === value}
+                className={filter === value ? styles['notificationFilterActive'] : undefined}
+                onClick={() => {
+                  setFilter(value);
+                }}
+              >
+                {value === 'all' ? 'All' : 'Unread'}
+              </button>
+            ))}
+          </div>
+          <button
+            className={styles['notificationMarkAll']}
+            type="button"
+            disabled={unreadCount === 0 || inbox.busyId !== null}
+            onClick={() => {
+              void inbox.markAllRead();
+            }}
+          >
+            Mark all read
+          </button>
+        </div>
+        {inbox.error ? (
+          <p className={styles['notificationError']} role="alert">
+            {inbox.error}
+          </p>
+        ) : null}
+        <div className={styles['notificationDrawerBody']}>
+          {inbox.data === null && (inbox.state === 'loading' || inbox.state === 'idle') ? (
+            <div
+              className={styles['notificationList']}
+              role="status"
+              aria-label="Loading notifications…"
+            >
+              {[0, 1, 2, 3].map((index) => (
+                <div className={styles['notificationItem']} key={index} aria-hidden="true">
+                  <div className={styles['notificationRow']}>
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <Skeleton className="w-48" />
+                      <Skeleton className="w-full max-w-sm" />
+                      <Skeleton className="w-24" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : inbox.data === null && inbox.state === 'error' ? (
+            <button
+              className={styles['notificationLoadMore']}
+              type="button"
+              onClick={inbox.retryLoad}
+            >
+              Retry
+            </button>
+          ) : visibleItems.length ? (
+            <ul className={styles['notificationList']}>
+              {visibleItems.map((notification) => {
+                const actionHref = notificationActionHref(notification, studioRole);
+                return (
+                  <li
+                    className={styles['notificationItem']}
+                    data-unread={!notification.read || undefined}
+                    key={notification.id}
+                  >
+                    <span className={styles['notificationItemIcon']} aria-hidden="true">
+                      <NotificationIcon size={16} />
+                    </span>
+                    <div className={styles['notificationItemMain']}>
+                      <NotificationContent notification={notification} />
+                      <div className={styles['notificationItemActions']}>
+                        {actionHref ? (
+                          <Link
+                            href={actionHref}
+                            onClick={() => {
+                              if (!notification.read) void inbox.markRead(notification.id);
+                              close();
+                            }}
+                          >
+                            Open
+                          </Link>
+                        ) : null}
+                        {!notification.read ? (
+                          <button
+                            type="button"
+                            disabled={inbox.busyId !== null}
+                            onClick={() => {
+                              void inbox.markRead(notification.id);
+                            }}
+                            aria-label={`Mark ${notification.title} as read`}
+                          >
+                            Mark read
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                    {!notification.read ? (
+                      <span className={styles['notificationDot']} aria-hidden="true" />
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className={styles['notificationEmpty']} role="status">
+              {filter === 'unread' && items.length
+                ? 'No unread notifications.'
+                : 'No notifications yet.'}
+            </p>
+          )}
+          {inbox.data?.pageInfo.hasNextPage && inbox.data.nextCursor ? (
+            <button
+              className={styles['notificationLoadMore']}
+              type="button"
+              disabled={inbox.loadingMore}
+              onClick={() => {
+                void inbox.loadMore();
+              }}
+            >
+              {inbox.loadingMore ? 'Loading…' : 'Load older notifications'}
+            </button>
+          ) : null}
+        </div>
+      </section>
+    </div>
+  );
+
   return (
-    <div className={styles['notificationRoot']} ref={rootRef}>
+    <div className={styles['notificationRoot']}>
       <button
         ref={triggerRef}
         className={styles['notificationButton']}
@@ -249,258 +417,10 @@ export function ConnectedPartnerNotifications({
           />
         ) : null}
       </button>
-      {open ? (
-        <section
-          className={styles['notificationPanel']}
-          id="partner-notifications-panel"
-          role="dialog"
-          aria-label="Notifications"
-        >
-          <header className={styles['notificationHeader']}>
-            <strong>Notifications</strong>
-            <button ref={closeButtonRef} type="button" onClick={close}>
-              Close
-            </button>
-          </header>
-          {inbox.error ? (
-            <p className={styles['notificationError']} role="alert">
-              {inbox.error}
-            </p>
-          ) : null}
-          {inbox.data && unreadCount > 0 ? (
-            <div className={styles['notificationHeader']}>
-              <span>{unreadCount} unread</span>
-              <button
-                type="button"
-                disabled={inbox.busyId !== null}
-                onClick={() => {
-                  void inbox.markAllRead();
-                }}
-              >
-                Mark all read
-              </button>
-            </div>
-          ) : null}
-          {inbox.state === 'loading' || inbox.state === 'idle' ? (
-            <div
-              className={styles['notificationList']}
-              role="status"
-              aria-label="Loading notifications…"
-            >
-              {[0, 1, 2].map((index) => (
-                <div className={styles['notificationItem']} key={index} aria-hidden="true">
-                  <div className={styles['notificationRow']}>
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <Skeleton className="w-48" />
-                      <Skeleton className="w-full max-w-sm" />
-                    </div>
-                    <Skeleton className="w-16" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : inbox.state === 'error' ? (
-            <button
-              className={styles['notificationMarkRead']}
-              type="button"
-              onClick={inbox.retryLoad}
-            >
-              Retry
-            </button>
-          ) : inbox.data?.items.length ? (
-            <div className={styles['notificationList']}>
-              {inbox.data.items.map((notification) => {
-                const actionHref = notificationActionHref(notification, studioRole);
-                return (
-                  <div className={styles['notificationItem']} key={notification.id}>
-                    <div className={styles['notificationRow']}>
-                      {actionHref ? (
-                        <Link className={styles['notificationRow']} href={actionHref}>
-                          <NotificationContent notification={notification} />
-                        </Link>
-                      ) : (
-                        <NotificationContent notification={notification} />
-                      )}
-                      {!notification.read ? (
-                        <button
-                          className={styles['notificationMarkRead']}
-                          type="button"
-                          disabled={inbox.busyId !== null}
-                          onClick={() => {
-                            void inbox.markRead(notification.id);
-                          }}
-                          aria-label={`Mark ${notification.title} as read`}
-                        >
-                          Mark read
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <p className={styles['notificationEmpty']} role="status">
-              No notifications yet.
-            </p>
-          )}
-          <footer className={styles['notificationHeader']}>
-            <Link href={`/partner/${studioRole}/notifications`} onClick={close}>
-              View all notifications
-            </Link>
-          </footer>
-        </section>
-      ) : null}
+      {/* Portal into <body>: the topbar's backdrop-filter would otherwise become
+          the fixed drawer's containing block. `open` is only set by a click, so
+          this never runs during SSR. */}
+      {open ? createPortal(drawer, document.body) : null}
     </div>
-  );
-}
-
-export function PartnerNotificationsInboxPage({
-  organizationId,
-}: {
-  readonly organizationId: string | null;
-}) {
-  const inbox = usePartnerInbox(organizationId, organizationId !== null, 25);
-
-  if (!organizationId) {
-    return (
-      <section className="mx-auto max-w-3xl px-6 py-10">
-        <h1 className="text-2xl font-semibold">Notifications unavailable</h1>
-        <p className="mt-3 text-sm text-white/65">
-          Select an authorized organization to view its inbox.
-        </p>
-      </section>
-    );
-  }
-
-  return (
-    <section className="mx-auto max-w-3xl px-6 py-8 text-white">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-5">
-        <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-white/50">Partner inbox</p>
-          <h1 className="mt-2 text-2xl font-semibold">Notifications</h1>
-          <p className="mt-2 text-sm text-white/65">
-            Updates for this organization, loaded from the C1RCLE backend.
-          </p>
-        </div>
-        {inbox.data && inbox.data.unreadCount > 0 ? (
-          <button
-            className="rounded-lg border border-white/20 px-3 py-2 text-sm"
-            type="button"
-            disabled={inbox.busyId !== null}
-            onClick={() => {
-              void inbox.markAllRead();
-            }}
-          >
-            Mark all read ({inbox.data.unreadCount})
-          </button>
-        ) : null}
-      </header>
-      {inbox.error ? (
-        <p
-          className="mt-5 rounded-lg border border-red-300/20 p-3 text-sm text-red-200"
-          role="alert"
-        >
-          {inbox.error}
-        </p>
-      ) : null}
-      {inbox.data === null && (inbox.state === 'loading' || inbox.state === 'idle') ? (
-        <div className="py-5" role="status" aria-label="Loading notifications…">
-          {[0, 1, 2, 3, 4].map((index) => (
-            <div
-              className="flex items-start justify-between gap-4 border-b border-white/10 py-4"
-              key={index}
-              aria-hidden="true"
-            >
-              <div className="min-w-0 flex-1 space-y-3">
-                <Skeleton className="w-48" />
-                <Skeleton className="w-full max-w-2xl" />
-                <Skeleton className="w-28" />
-              </div>
-              <Skeleton className="w-16" />
-            </div>
-          ))}
-        </div>
-      ) : inbox.data === null && inbox.state === 'error' ? (
-        <button
-          className="mt-5 rounded-lg border border-white/20 px-3 py-2 text-sm"
-          type="button"
-          onClick={inbox.retryLoad}
-        >
-          Retry
-        </button>
-      ) : inbox.data ? (
-        <>
-          <p className="py-4 text-xs text-white/55">
-            Showing {inbox.data.items.length} of {inbox.data.pageInfo.total} notifications.
-            {inbox.data.pageInfo.hasNextPage ? ' Older notifications are available.' : ''}
-          </p>
-          {inbox.data.items.length ? (
-            <div className="divide-y divide-white/10">
-              {inbox.data.items.map((notification) => (
-                <article
-                  className="flex items-start justify-between gap-4 py-4"
-                  key={notification.id}
-                >
-                  <div className="min-w-0">
-                    <h2 className="font-medium">{notification.title}</h2>
-                    <p className="mt-1 text-sm text-white/70">{notification.body}</p>
-                    <time
-                      className="mt-2 block text-xs text-white/50"
-                      dateTime={notification.createdAt}
-                    >
-                      {formatCreatedAt(notification.createdAt)}
-                    </time>
-                  </div>
-                  {!notification.read ? (
-                    <button
-                      className="shrink-0 rounded-md border border-white/20 px-2 py-1 text-xs"
-                      type="button"
-                      disabled={inbox.busyId !== null}
-                      onClick={() => {
-                        void inbox.markRead(notification.id);
-                      }}
-                      aria-label={`Mark ${notification.title} as read`}
-                    >
-                      Mark read
-                    </button>
-                  ) : (
-                    <span className="shrink-0 text-xs text-white/45">Read</span>
-                  )}
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className="py-10 text-sm text-white/65" role="status">
-              No notifications yet.
-            </p>
-          )}
-          {inbox.data.pageInfo.hasNextPage && inbox.data.nextCursor ? (
-            <button
-              className="mt-5 rounded-lg border border-white/20 px-3 py-2 text-sm"
-              type="button"
-              disabled={inbox.loadingMore}
-              onClick={() => {
-                void inbox.loadMore();
-              }}
-            >
-              {inbox.loadingMore ? 'Loading…' : 'Load older notifications'}
-            </button>
-          ) : null}
-        </>
-      ) : null}
-    </section>
-  );
-}
-
-export function CurrentPartnerNotificationsInboxPage() {
-  const auth = useDashboardAuth();
-  if (auth.loading) {
-    return <PartnerDashboardSkeleton label="Loading organization access…" />;
-  }
-  return (
-    <PartnerNotificationsInboxPage
-      organizationId={auth.profile?.activeMembership?.partnerId ?? null}
-    />
   );
 }

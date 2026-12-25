@@ -17,6 +17,8 @@ vi.mock('@c1rcle/icons', () => {
   const Icon = () => <svg aria-hidden="true" />;
   return {
     CalendarIcon: Icon,
+    CheckIcon: Icon,
+    ChevronDownIcon: Icon,
     ForwardIcon: Icon,
     LinkIcon: Icon,
     LocationIcon: Icon,
@@ -38,7 +40,7 @@ describe('PromoterEventsScreen', () => {
     expect(screen.getByRole('tab', { name: /Discover/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /Linked Events/ })).toHaveTextContent('4');
     expect(screen.getByPlaceholderText('Search events, venues, or categories')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Event city' })).toHaveValue('all');
+    expect(screen.getByRole('combobox', { name: 'Event city' })).toHaveTextContent('All Cities');
     expect(screen.getByRole('region', { name: 'Discover events' })).toBeInTheDocument();
     expect(screen.getByText('Eclipse Royale')).toBeInTheDocument();
     expect(screen.getByText('Request Pending')).toBeInTheDocument();
@@ -68,7 +70,8 @@ describe('PromoterEventsScreen', () => {
 
     await user.click(screen.getByRole('tab', { name: /Discover/ }));
     await user.clear(screen.getByPlaceholderText('Search events, venues, or categories'));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Event city' }), 'Mumbai');
+    await user.click(screen.getByRole('combobox', { name: 'Event city' }));
+    await user.click(screen.getByRole('option', { name: 'Mumbai' }));
     expect(screen.getByText('Retro Fridays')).toBeInTheDocument();
     expect(screen.queryByText('Eclipse Royale')).not.toBeInTheDocument();
     expect(replace).toHaveBeenLastCalledWith('/partner/promoter/events?city=Mumbai', {
