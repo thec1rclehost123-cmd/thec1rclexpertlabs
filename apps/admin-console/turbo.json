@@ -1,0 +1,8 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": { "env": ["API_PROXY_TARGET"] },
+    "dev": { "env": ["API_PROXY_TARGET"] }
+  }
+}

@@ -61,7 +61,7 @@ function approvalNotice(request: RefundRequest): Notice {
       return {
         tone: 'success',
         title: 'Your approval was recorded',
-        detail: `${amount} refund has ${String(request.approvals.length)} of ${String(request.approversRequired)} approvals. ${remaining === 1 ? '1 more finance admin needs' : `${String(remaining)} more finance admins need`} to approve before the money is returned.`,
+        detail: `${amount} refund has ${String(request.approvals.length)} of ${String(request.approversRequired)} approvals. ${remaining === 1 ? '1 more finance admin needs' : `${String(remaining)} more finance admins need`} to approve before the refund can be executed.`,
       };
     }
     case 'settled':
@@ -79,13 +79,19 @@ function approvalNotice(request: RefundRequest): Notice {
             ? `${amount} was not returned yet. Check the request and retry, or contact support.`
             : `${amount} was not returned yet: ${request.failureReason}`,
       };
+    case 'executing':
+      return {
+        tone: 'success',
+        title: 'Refund approved',
+        detail: `${amount} is being processed. It settles once the payment provider confirms it.`,
+      };
     case 'approved':
     case 'rejected':
     default:
       return {
         tone: 'success',
         title: 'Refund approved',
-        detail: `${amount} is on its way back to the customer.`,
+        detail: `${amount} has not been sent yet. Show approved requests and choose Execute refund to send it.`,
       };
   }
 }
@@ -464,8 +470,8 @@ export default function RefundsDesk() {
                 aria-hidden="true"
               />
               {isFinalApproval(confirming)
-                ? 'Yours is the final approval. The money will be sent back to the customer right away, and this cannot be undone.'
-                : `This adds your approval (${String(confirming.approvals.length + 1)} of ${String(confirming.approversRequired)}). The money is returned only after all required approvals.`}
+                ? 'Yours is the final approval. The money is not sent yet: after this, choose Execute refund on the approved request to send it.'
+                : `This adds your approval (${String(confirming.approvals.length + 1)} of ${String(confirming.approversRequired)}). The refund can be executed only after all required approvals.`}
             </p>
 
             {approveMutation.isError ? (

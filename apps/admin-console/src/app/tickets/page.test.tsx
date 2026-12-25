@@ -175,9 +175,9 @@ describe('TicketsDesk transfer recovery controls', () => {
     });
 
     expect(await screen.findByText('Ledger entries: 3')).toBeInTheDocument();
-    expect(screen.getByText('Ledger refunded: ₹0')).toBeInTheDocument();
+    expect(screen.getByText('Ledger refunded: ₹0.00')).toBeInTheDocument();
     expect(screen.getByText('Captured redemption held:')).toBeInTheDocument();
-    expect(screen.getByText('₹600')).toBeInTheDocument();
+    expect(screen.getByText('₹600.00')).toBeInTheDocument();
     expect(
       screen.getByText(
         (_content, element) =>

@@ -27,6 +27,12 @@ const pendingRefund: RefundRequest = {
   amountPaise: 250000,
   requestedBy: 'user_1',
   reason: 'Event cancelled',
+  scope: 'amount_only',
+  ticketLines: [],
+  targetEntitlementIds: [],
+  providerStatus: null,
+  executionIdempotencyKey: 'exec_1',
+  executionAttempts: 0,
   approversRequired: 1,
   approvals: [],
   status: 'pending',
@@ -95,6 +101,19 @@ describe('Refunds desk — approve confirmation', () => {
     });
     expect(await screen.findByRole('status')).toHaveTextContent(/Refund approved/);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('says the money still has to be executed after the final approval', async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminApi.approveRefund).mockResolvedValue({
+      request: { ...pendingRefund, status: 'approved' },
+    });
+    renderDesk();
+
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    await user.click(screen.getByRole('button', { name: /Yes, approve/ }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/has not been sent yet/);
   });
 
   it('keeps the box open and explains when the approval fails', async () => {

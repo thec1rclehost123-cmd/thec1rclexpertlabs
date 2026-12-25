@@ -24,7 +24,6 @@ import {
   eventStatusTone,
 } from '@/lib/admin/format';
 
-const PAUSABLE = new Set(['published', 'sales_paused']);
 const FORCE_COMPLETABLE = new Set(['published', 'sales_paused', 'started']);
 
 export default function EventsDesk() {
