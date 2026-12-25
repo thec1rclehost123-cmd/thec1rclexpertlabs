@@ -179,6 +179,13 @@ export {
   eventDraftResponseSchema,
 } from './contracts/event-draft.js';
 export type { EventDraftRequest, EventDraftDto } from './contracts/event-draft.js';
+export {
+  doorDraftQuerySchema,
+  doorDraftSaveBodySchema,
+  doorDraftDtoSchema,
+  doorDraftResponseSchema,
+} from './contracts/door-draft.js';
+export type { DoorDraftSaveBody, DoorDraftDto, DoorDraftResponse } from './contracts/door-draft.js';
 
 export {
   eventStatusSchema,

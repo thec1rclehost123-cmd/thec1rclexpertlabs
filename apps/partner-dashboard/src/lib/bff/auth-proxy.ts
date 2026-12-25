@@ -220,7 +220,7 @@ export function clearCsrfCookie(res: NextResponse): void {
 export const GATEWAY_AUTH_TIMEOUT_MS = 20_000;
 
 export interface ForwardInit {
-  readonly method: 'GET' | 'POST' | 'PATCH';
+  readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   readonly body?: unknown;
   readonly cookie?: string | null;
   /** Extra headers to forward verbatim (e.g. `Idempotency-Key`). */
