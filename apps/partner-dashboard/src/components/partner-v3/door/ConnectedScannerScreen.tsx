@@ -31,13 +31,11 @@ type BarcodeDetectorConstructor = new (options: {
 }) => BarcodeDetectorLike;
 
 export function ConnectedScannerScreen({
-  studio,
   eventId,
   organizationId,
   eventTitle,
   eventEndAt,
 }: {
-  readonly studio: 'host' | 'venue';
   readonly eventId: string;
   readonly organizationId: string;
   readonly eventTitle: string;
@@ -264,120 +262,115 @@ export function ConnectedScannerScreen({
       <section className="rounded-2xl border border-white/15 bg-neutral-950 p-5">
         <h1 className="text-2xl font-bold">Door Mode · {eventTitle}</h1>
 
-        {studio === 'host' ? (
-          <section className="mt-5 rounded-xl border border-white/10 bg-white/[0.03] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-semibold">Organizer scanner access</h2>
-                <p className="mt-1 text-sm text-stone-400">
-                  Create an event-only scanner code, share it with assigned door staff, or revoke
-                  it.
-                </p>
-              </div>
-              <button
-                type="button"
-                className="rounded-lg border border-white/20 px-3 py-2 text-sm"
-                aria-expanded={codesOpen}
-                onClick={() => {
-                  const next = !codesOpen;
-                  setCodesOpen(next);
-                  if (next) void loadDoorCodes();
-                }}
-              >
-                {codesOpen ? 'Hide organizer controls' : 'Manage scanner codes'}
-              </button>
+        <section className="mt-5 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold">Organizer scanner access</h2>
+              <p className="mt-1 text-sm text-stone-400">
+                Create an event-only scanner code, share it with assigned door staff, or revoke it.
+              </p>
             </div>
-            {codesOpen ? (
-              <div className="mt-4 border-t border-white/10 pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-sm text-stone-300">
-                    Codes grant ticket scanning and walk-in access for this event and expire
-                    {eventEndAt
-                      ? ` at ${new Date(eventEndAt).toLocaleString()}`
-                      : ' only when revoked'}
-                    .
-                  </p>
-                  <button
-                    type="button"
-                    className="rounded-lg bg-orange-500 px-3 py-2 text-sm font-semibold text-black disabled:opacity-50"
-                    disabled={creatingCode}
-                    onClick={() => void createDoorCode()}
-                  >
-                    {creatingCode ? 'Creating…' : 'Create scanner code'}
-                  </button>
-                </div>
-                {codesLoading ? (
-                  <p role="status" className="mt-3 text-sm">
-                    Loading codes…
-                  </p>
-                ) : null}
-                {codesError ? (
-                  <p role="alert" className="mt-3 text-sm text-red-300">
-                    {codesError}
-                  </p>
-                ) : null}
-                {codeNotice ? (
-                  <p role="status" className="mt-3 text-sm text-emerald-300">
-                    {codeNotice}
-                  </p>
-                ) : null}
-                {!codesLoading && codes.length === 0 && !codesError ? (
-                  <p className="mt-3 text-sm text-stone-400">
-                    No active scanner codes for this event.
-                  </p>
-                ) : null}
-                <ul className="mt-3 grid gap-3">
-                  {codes.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 p-3"
-                    >
-                      <div>
-                        <code className="text-lg font-semibold tracking-wider">{item.code}</code>
-                        <p className="text-xs text-stone-400">
-                          {item.type === 'scan_only'
-                            ? 'Ticket scanning + walk-in access'
-                            : item.type}{' '}
-                          · {item.gate ?? 'All gates'} · {item.stats.activeSessions}/
-                          {item.maxDevices} devices
-                        </p>
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          className="rounded-lg border border-white/20 px-3 py-2 text-sm"
-                          onClick={() => {
-                            void navigator.clipboard.writeText(item.code).then(
-                              () => {
-                                setCodeNotice('Scanner code copied.');
-                              },
-                              () => {
-                                setCodesError(
-                                  'Copy is unavailable. Select and copy the code manually.',
-                                );
-                              },
-                            );
-                          }}
-                        >
-                          Copy
-                        </button>
-                        <button
-                          type="button"
-                          className="rounded-lg border border-red-400/40 px-3 py-2 text-sm text-red-200"
-                          onClick={() => {
-                            setRevokeCodeId(item.id);
-                          }}
-                        >
-                          Revoke
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+            <button
+              type="button"
+              className="rounded-lg border border-white/20 px-3 py-2 text-sm"
+              aria-expanded={codesOpen}
+              onClick={() => {
+                const next = !codesOpen;
+                setCodesOpen(next);
+                if (next) void loadDoorCodes();
+              }}
+            >
+              {codesOpen ? 'Hide organizer controls' : 'Manage scanner codes'}
+            </button>
+          </div>
+          {codesOpen ? (
+            <div className="mt-4 border-t border-white/10 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-stone-300">
+                  Codes grant ticket scanning and walk-in access for this event and expire
+                  {eventEndAt
+                    ? ` at ${new Date(eventEndAt).toLocaleString()}`
+                    : ' only when revoked'}
+                  .
+                </p>
+                <button
+                  type="button"
+                  className="rounded-lg bg-orange-500 px-3 py-2 text-sm font-semibold text-black disabled:opacity-50"
+                  disabled={creatingCode}
+                  onClick={() => void createDoorCode()}
+                >
+                  {creatingCode ? 'Creating…' : 'Create scanner code'}
+                </button>
               </div>
-            ) : null}
-          </section>
-        ) : null}
+              {codesLoading ? (
+                <p role="status" className="mt-3 text-sm">
+                  Loading codes…
+                </p>
+              ) : null}
+              {codesError ? (
+                <p role="alert" className="mt-3 text-sm text-red-300">
+                  {codesError}
+                </p>
+              ) : null}
+              {codeNotice ? (
+                <p role="status" className="mt-3 text-sm text-emerald-300">
+                  {codeNotice}
+                </p>
+              ) : null}
+              {!codesLoading && codes.length === 0 && !codesError ? (
+                <p className="mt-3 text-sm text-stone-400">
+                  No active scanner codes for this event.
+                </p>
+              ) : null}
+              <ul className="mt-3 grid gap-3">
+                {codes.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 p-3"
+                  >
+                    <div>
+                      <code className="text-lg font-semibold tracking-wider">{item.code}</code>
+                      <p className="text-xs text-stone-400">
+                        {item.type === 'scan_only' ? 'Ticket scanning + walk-in access' : item.type}{' '}
+                        · {item.gate ?? 'All gates'} · {item.stats.activeSessions}/{item.maxDevices}{' '}
+                        devices
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        className="rounded-lg border border-white/20 px-3 py-2 text-sm"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(item.code).then(
+                            () => {
+                              setCodeNotice('Scanner code copied.');
+                            },
+                            () => {
+                              setCodesError(
+                                'Copy is unavailable. Select and copy the code manually.',
+                              );
+                            },
+                          );
+                        }}
+                      >
+                        Copy
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded-lg border border-red-400/40 px-3 py-2 text-sm text-red-200"
+                        onClick={() => {
+                          setRevokeCodeId(item.id);
+                        }}
+                      >
+                        Revoke
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
 
         {!shift ? (
           <form

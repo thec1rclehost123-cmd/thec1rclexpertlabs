@@ -47,7 +47,7 @@ export function PartnerDoorSelectionScreen({ data }: { readonly data: PartnerEve
             {events.map((event) => (
               <li key={event.id}>
                 <Link
-                  href={`/partner/venue/events/${encodeURIComponent(event.id)}/door`}
+                  href={`/partner/venue/events/${encodeURIComponent(event.id)}${event.party === 'hosts' ? '' : '/door'}`}
                   className={styles['card']}
                 >
                   <span className={styles['media']}>
@@ -78,6 +78,11 @@ export function PartnerDoorSelectionScreen({ data }: { readonly data: PartnerEve
                       <span className={styles['metaItem']}>
                         <span className={styles['metaText']}>{event.venue}</span>
                       </span>
+                      {event.party === 'hosts' ? (
+                        <span className={styles['metaItem']}>
+                          <span className={styles['metaText']}>Host manages the door</span>
+                        </span>
+                      ) : null}
                       <span className={styles['metaItem']}>
                         <span className={styles['metaText']}>
                           {event.dateLabel.includes(event.timeLabel)
@@ -88,7 +93,7 @@ export function PartnerDoorSelectionScreen({ data }: { readonly data: PartnerEve
                     </span>
                   </span>
                   <span className={styles['cta']}>
-                    Open Door Mode
+                    {event.party === 'hosts' ? 'View event' : 'Open Door Mode'}
                     <span aria-hidden="true">→</span>
                   </span>
                 </Link>

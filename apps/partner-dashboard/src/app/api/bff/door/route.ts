@@ -103,11 +103,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const { cookie, headers } = gatewayAuthInit(req);
   const route =
     body.operation === 'codesList'
-      ? `/api/v2/door/events/${encodeURIComponent(body.eventId)}/door-codes`
+      ? `/api/v2/events/${encodeURIComponent(body.eventId)}/door-codes`
       : body.operation === 'codesCreate'
-        ? `/api/v2/door/events/${encodeURIComponent(body.eventId)}/door-codes`
+        ? `/api/v2/events/${encodeURIComponent(body.eventId)}/door-codes`
         : body.operation === 'codeRevoke'
-          ? `/api/v2/door/door-codes/${encodeURIComponent(body.codeId)}/revoke`
+          ? `/api/v2/door-codes/${encodeURIComponent(body.codeId)}/revoke`
           : body.operation === 'start'
             ? '/api/v2/door/sessions'
             : body.operation === 'lookup'
