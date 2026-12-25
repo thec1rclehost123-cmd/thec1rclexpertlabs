@@ -973,9 +973,13 @@
 .page input[type='time'] {
   color-scheme: dark;
 }
-.page input[type='datetime-local']::-webkit-calendar-picker-indicator,
-.page input[type='date']::-webkit-calendar-picker-indicator,
+/* Chrome makes the time picker's clock icon its own (invisible) Tab stop, so Tab
+   from the minutes appears to do nothing. Times are typed, so drop the icon. */
 .page input[type='time']::-webkit-calendar-picker-indicator {
+  display: none;
+}
+.page input[type='datetime-local']::-webkit-calendar-picker-indicator,
+.page input[type='date']::-webkit-calendar-picker-indicator {
   cursor: pointer;
   opacity: 0.65;
   filter: invert(0.85);

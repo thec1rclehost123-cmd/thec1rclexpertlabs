@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { useSessionStore } from '@c1rcle/auth';
 
+import { describeApiError } from '@/lib/api/describe-error';
+
 import {
   calendarMonthKeys,
   currentMonthKey,
@@ -84,7 +86,7 @@ export function useVenueCalendar({
           setResult({
             requestKey,
             data: null,
-            error: cause instanceof Error ? cause.message : 'The calendar could not be loaded.',
+            error: describeApiError(cause, 'The calendar could not be loaded.'),
           });
         }
       });

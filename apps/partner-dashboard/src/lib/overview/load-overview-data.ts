@@ -99,6 +99,8 @@ export function classifyOverviewFailure(cause: unknown): OverviewLoadFailure {
 export interface OverviewLoaderOptions {
   /** Cosmetic role tint. Not a permission — the gateway enforces access. */
   readonly accent: 'orange' | 'lavender';
+  /** Studio the overview renders in; picks the empty-state create link. */
+  readonly studio?: 'host' | 'venue';
   /** Injected in tests; defaults to a client built from this request's cookies. */
   readonly client?: ServerApiClient;
   readonly organizationId?: string | null;
@@ -161,6 +163,7 @@ export async function loadOverviewData(options: OverviewLoaderOptions): Promise<
 
     input = {
       accent: options.accent,
+      ...(options.studio ? { studio: options.studio } : {}),
       overview,
       hourly,
       daily,

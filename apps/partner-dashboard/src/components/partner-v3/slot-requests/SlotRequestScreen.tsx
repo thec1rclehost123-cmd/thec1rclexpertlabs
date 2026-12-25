@@ -9,6 +9,7 @@ import { BackIcon, RefreshIcon } from '@c1rcle/icons';
 import { Button } from '@/components/partner-v3/Button';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { PartnerDashboardSkeleton } from '@/components/partner-v3/PartnerDashboardSkeleton';
+import { describeApiError } from '@/lib/api/describe-error';
 import {
   applySlotRequestAction,
   loadSlotRequestsData,
@@ -58,7 +59,7 @@ function makeHref(
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Something went wrong.';
+  return describeApiError(error, 'Something went wrong.');
 }
 
 export function SlotRequestScreen({

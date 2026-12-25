@@ -316,8 +316,17 @@ describe('capacity', () => {
   it('rejects a capacity that is not a plausible headcount', () => {
     expect(checkCapacity('0')).toMatch(/at least 1/u);
     expect(checkCapacity('-5')).toMatch(/whole number/u);
-    expect(checkCapacity('1000001')).toMatch(/1000000 or fewer/u);
-    expect(checkCapacity('1000000')).toBeNull();
+    expect(checkCapacity('100000001')).toBe(
+      'Capacity is too large. Enter a number up to 10,00,00,000.',
+    );
+    expect(checkCapacity('100000000')).toBeNull();
+    expect(checkCapacity('500')).toBeNull();
+  });
+
+  it('reports a capacity too big to store exactly as too large, not as a non-number', () => {
+    expect(checkCapacity('40652003232321321')).toBe(
+      'Capacity is too large. Enter a number up to 10,00,00,000.',
+    );
   });
 
   it('does not leak regex state between calls', () => {

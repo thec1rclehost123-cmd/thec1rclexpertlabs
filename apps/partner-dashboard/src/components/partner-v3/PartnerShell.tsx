@@ -122,7 +122,7 @@ export function PartnerShell({
       <div className={styles['main']}>
         {!fullPageEventEditor ? (
           <PartnerTopbar
-            config={config}
+            config={visibleConfig}
             settingsHref={
               isTabVisibleForAccess(`/partner/${studio}/settings`, auth.tabVisibility)
                 ? `/partner/${studio}/settings`

@@ -71,6 +71,21 @@ describe('PartnerDoorSelectionScreen', () => {
     expect(screen.queryByText('Draft event')).not.toBeInTheDocument();
   });
 
+  it('sends Host-owned events to the event page instead of Door Mode', () => {
+    const hostEvent = {
+      ...data.events[0]!,
+      id: 'host-event',
+      name: 'Host event',
+      party: 'hosts' as const,
+    };
+    render(<PartnerDoorSelectionScreen data={{ ...data, events: [hostEvent] }} />);
+
+    const link = screen.getByRole('link', { name: /Host event/ });
+    expect(link).toHaveAttribute('href', '/partner/venue/events/host-event');
+    expect(link).toHaveTextContent('View event');
+    expect(link).toHaveTextContent('Host manages the door');
+  });
+
   it('provides a useful empty state when no published event is available', () => {
     render(<PartnerDoorSelectionScreen data={{ ...data, events: [] }} />);
 

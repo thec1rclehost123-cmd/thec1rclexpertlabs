@@ -6,6 +6,9 @@ import { redirect } from 'next/navigation';
 import {
   PRODUCT_TIME_ZONE,
   organizationEventListResponseSchema,
+  paginatedSchema,
+  slotRequestListResponseSchema,
+  venueDtoSchema,
   venueOperationalEventListResponseSchema,
 } from '@c1rcle/contracts';
 
@@ -31,6 +34,11 @@ export async function loadPartnerEvents(input: {
   const organizationId = getActiveOrgIdFromCookieHeader(cookieHeader);
   if (!organizationId) redirect('/partner/select-organization');
   const client = createServerApiClient(cookieHeader);
+  const pendingRequestCountPromise = loadPendingSlotRequestCount(
+    client,
+    input.studio,
+    organizationId,
+  );
 
   if (input.studio === 'venue') {
     const events: VenueOperationalEventDto[] = [];
@@ -58,7 +66,7 @@ export async function loadPartnerEvents(input: {
 
     return {
       dataStatus: 'api',
-      pendingRequestCount: null,
+      pendingRequestCount: await pendingRequestCountPromise,
       total,
       nextCursor,
       complete,
@@ -75,11 +83,55 @@ export async function loadPartnerEvents(input: {
   });
   return {
     dataStatus: 'api',
-    pendingRequestCount: null,
+    pendingRequestCount: await pendingRequestCountPromise,
     total: response.pageInfo.total,
     nextCursor: response.pageInfo.nextCursor,
     events: response.items.map((item) => mapEvent(item, organizationId)),
   };
+}
+
+const venueListResponseSchema = paginatedSchema(venueDtoSchema);
+
+/**
+ * Pending slot requests for the Events "Requests" badge: incoming to the
+ * venue's venues, or sent by the host. Best effort — a failed read hides the
+ * badge (`null`) instead of failing the events page.
+ */
+async function loadPendingSlotRequestCount(
+  client: ReturnType<typeof createServerApiClient>,
+  studio: 'host' | 'venue',
+  organizationId: string,
+): Promise<number | null> {
+  const headers = { 'x-organization-id': organizationId };
+  const countPending = (items: readonly { readonly status: string }[]) =>
+    items.filter((item) => item.status === 'pending').length;
+  try {
+    if (studio === 'host') {
+      const page = await client.get({
+        path: `/api/v2/organizations/${encodeURIComponent(organizationId)}/slot-requests?limit=100`,
+        schema: slotRequestListResponseSchema,
+        headers,
+      });
+      return countPending(page.items);
+    }
+    const venues = await client.get({
+      path: `/api/v2/organizations/${encodeURIComponent(organizationId)}/venues?limit=100`,
+      schema: venueListResponseSchema,
+      headers,
+    });
+    const pages = await Promise.all(
+      venues.items.map((venue) =>
+        client.get({
+          path: `/api/v2/venues/${encodeURIComponent(venue.id)}/slot-requests?limit=100`,
+          schema: slotRequestListResponseSchema,
+          headers,
+        }),
+      ),
+    );
+    return pages.reduce((total, page) => total + countPending(page.items), 0);
+  } catch {
+    return null;
+  }
 }
 
 function mapVenueEvent(item: VenueOperationalEventDto): PartnerEventRecord {

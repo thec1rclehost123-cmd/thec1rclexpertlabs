@@ -6,6 +6,7 @@ import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
 import { CloseIcon } from '@c1rcle/icons';
 
 import { Button } from '@/components/partner-v3/Button';
+import { describeApiError } from '@/lib/api/describe-error';
 
 import styles from './calendar.module.css';
 
@@ -34,7 +35,7 @@ export function PublishAvailabilityDialog({
       await onPublish({ startsAtLocal, endsAtLocal, timezone: PRODUCT_TIME_ZONE, notes });
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not publish this availability.');
+      setError(describeApiError(cause, 'Could not publish this availability.'));
     } finally {
       setPending(false);
     }

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/partner-v3/States';
+import { describeApiError } from '@/lib/api/describe-error';
 import { requestHostAvailabilitySlot } from '@/lib/calendar/host-availability-repository';
 import { useHostAvailability } from '@/lib/calendar/use-host-availability';
 import { currentMonthKey } from '@/lib/calendar/venue-calendar-repository';
@@ -305,9 +306,7 @@ export function HostEventEditorRoute({
       })
       .catch((error: unknown) => {
         if (active)
-          setAcceptedRequestError(
-            error instanceof Error ? error.message : 'Could not verify the accepted slot.',
-          );
+          setAcceptedRequestError(describeApiError(error, 'Could not verify the accepted slot.'));
       })
       .finally(() => {
         if (active) setAcceptedRequestLoading(false);
@@ -332,9 +331,7 @@ export function HostEventEditorRoute({
       })
       .catch((error: unknown) => {
         if (active)
-          setResubmitError(
-            error instanceof Error ? error.message : 'Could not load the rejected proposal.',
-          );
+          setResubmitError(describeApiError(error, 'Could not load the rejected proposal.'));
       })
       .finally(() => {
         if (active) setResubmitLoading(false);

@@ -45,9 +45,29 @@ describe('/api/bff/door', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('private, no-store');
-    expect(mockForward.mock.calls[0]?.[0]).toBe('/api/v2/door/events/evt_1/door-codes');
+    expect(mockForward.mock.calls[0]?.[0]).toBe('/api/v2/events/evt_1/door-codes');
     expect(mockForward.mock.calls[0]?.[1]).toMatchObject({
       method: 'GET',
+      headers: { 'x-organization-id': 'org_1' },
+    });
+  });
+
+  it('revokes a scanner code through the code-scoped gateway route', async () => {
+    mockForward.mockResolvedValue(new Response('{}', { status: 200 }));
+
+    await POST(
+      request({
+        operation: 'codeRevoke',
+        organizationId: 'org_1',
+        codeId: 'code_1',
+        reason: 'Lost device',
+      }),
+    );
+
+    expect(mockForward.mock.calls[0]?.[0]).toBe('/api/v2/door-codes/code_1/revoke');
+    expect(mockForward.mock.calls[0]?.[1]).toMatchObject({
+      method: 'POST',
+      body: { reason: 'Lost device' },
       headers: { 'x-organization-id': 'org_1' },
     });
   });
@@ -97,7 +117,7 @@ describe('/api/bff/door', () => {
     );
 
     expect(response.status).toBe(201);
-    expect(mockForward.mock.calls[0]?.[0]).toBe('/api/v2/door/events/evt_1/door-codes');
+    expect(mockForward.mock.calls[0]?.[0]).toBe('/api/v2/events/evt_1/door-codes');
     expect(mockForward.mock.calls[0]?.[1]).toMatchObject({
       method: 'POST',
       headers: {

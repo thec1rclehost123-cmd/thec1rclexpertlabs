@@ -80,6 +80,8 @@ const MONTH_LABELS = [
 
 export interface OverviewViewModelInput {
   readonly accent: OverviewAccent;
+  /** Studio the overview renders in; picks the empty-state create link. Defaults to venue. */
+  readonly studio?: 'host' | 'venue';
   readonly overview: OrganizationOverviewDto;
   /** `1D` — hourly buckets for today. */
   readonly hourly: OrganizationTrendsDto;
@@ -140,7 +142,10 @@ export function toOverviewData(input: OverviewViewModelInput): OverviewData {
     // fabricated next event. The card renders its own empty state.
     nextEvent:
       nextEvent ??
-      placeholderEvent(input.cards.items.some((card) => toEventStatus(card.status) === 'draft')),
+      placeholderEvent(
+        input.cards.items.some((card) => toEventStatus(card.status) === 'draft'),
+        input.studio ?? 'venue',
+      ),
     trends: buildTrends(input),
     recentActivity: buildActivity(input.activity),
     recentOrders:
@@ -215,14 +220,14 @@ function toEvent(card: OrganizationEventCardDto): OverviewEvent {
   };
 }
 
-function placeholderEvent(hasDrafts: boolean): OverviewEvent {
+function placeholderEvent(hasDrafts: boolean, studio: 'host' | 'venue'): OverviewEvent {
   return {
     id: '',
     name: 'No upcoming events',
     venue: hasDrafts ? 'Draft events are in Events' : 'Create your first event to see it here',
     dateLabel: '',
     timeLabel: '',
-    href: '/partner/venue/events/create',
+    href: `/partner/${studio}/events/create`,
     status: 'draft',
     sold: 0,
     capacity: null,

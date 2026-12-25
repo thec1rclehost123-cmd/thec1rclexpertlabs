@@ -2,7 +2,10 @@ import 'server-only';
 
 import { cookies } from 'next/headers';
 
-import { promoterAttributedOrderListResponseSchema } from '@c1rcle/contracts';
+import {
+  type PromoterAttributedOrderListResponse,
+  promoterAttributedOrderListResponseSchema,
+} from '@c1rcle/contracts';
 
 import { createServerApiClient } from '@/lib/api/server-client';
 import { getFinanceBalance, listLedgerEntries } from '@/lib/finance/api-finance-repository';
@@ -22,7 +25,7 @@ export async function loadPromoterOverview() {
     getFinanceBalance(client, organizationId),
     listLedgerEntries(client, organizationId, { limit: 100 }),
     loadPromoterCampaignSummary({ client, organizationId }),
-    client.get({
+    client.get<PromoterAttributedOrderListResponse>({
       path: `/api/v2/promoters/${encodeURIComponent(organizationId)}/attributed-orders?limit=100`,
       schema: promoterAttributedOrderListResponseSchema,
       headers: { 'x-organization-id': organizationId },

@@ -24,7 +24,7 @@
     sans-serif;
   letter-spacing: -0.035em;
 }
-.header > div > span {
+.header > div:first-child > span {
   display: block;
   margin-top: 7px;
   color: var(--partner-v3-ink-muted);
@@ -266,8 +266,7 @@
   align-items: center;
   gap: 10px;
 }
-.promoterHeaderActions a,
-.rangePill {
+.promoterHeaderActions a {
   min-height: 40px;
   display: inline-flex;
   align-items: center;
@@ -281,9 +280,6 @@
 }
 .promoterHeaderActions a:hover {
   border-color: var(--partner-v3-accent);
-}
-.rangePill {
-  color: var(--partner-v3-ink-muted);
 }
 .promoterChart,
 .promoterValue {

@@ -19,6 +19,17 @@ describe('describeApiError', () => {
     );
   });
 
+  it('does not repeat a field error that is already the message', () => {
+    const error = new ApiClientError({
+      code: 'validation',
+      message: 'Phone number is invalid',
+      status: 422,
+      requestId: undefined,
+      fieldErrors: { phone: ['Phone number is invalid'] },
+    });
+    expect(describeApiError(error, 'fallback')).toBe('Phone number is invalid');
+  });
+
   it('reduces a ZodError to its first issue', () => {
     const result = z.object({ name: z.string().min(1) }).safeParse({ name: '' });
     expect(result.success).toBe(false);

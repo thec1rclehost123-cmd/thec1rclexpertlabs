@@ -16,6 +16,8 @@
 import { getClientEnv } from '@c1rcle/config';
 import { PRODUCT_TIME_ZONE } from '@c1rcle/contracts';
 
+import { describeUnreadableFailure } from '@/lib/api/gateway-failure';
+
 import { forwardToGateway, mintIdempotencyKey, parseJson } from './auth-proxy';
 
 import type {
@@ -104,10 +106,10 @@ async function gatewayGet<T>(
   }
   const bodyText = await response.text();
   if (!response.ok) {
-    throw new GatewayError(response.status, safeParse(bodyText));
+    throw gatewayFailure(response.status, bodyText);
   }
   if (bodyText.length === 0) return undefined as T;
-  return parseJson(bodyText) as T;
+  return parseGatewayBody(bodyText) as T;
 }
 
 async function gatewayPost<T>(
@@ -134,17 +136,34 @@ async function gatewayPost<T>(
   }
   const bodyText = await response.text();
   if (!response.ok) {
-    throw new GatewayError(response.status, safeParse(bodyText));
+    throw gatewayFailure(response.status, bodyText);
   }
   if (bodyText.length === 0) return undefined as T;
-  return parseJson(bodyText) as T;
+  return parseGatewayBody(bodyText) as T;
 }
 
-function safeParse(bodyText: string): unknown {
+function nonJsonFailure(status: number): GatewayError {
+  const failure = describeUnreadableFailure(status);
+  return new GatewayError(failure.status, failure);
+}
+
+/** Keeps the gateway's own JSON envelope; replaces anything else with a readable one. */
+function gatewayFailure(status: number, bodyText: string): GatewayError {
+  let envelope: unknown;
   try {
-    return JSON.parse(bodyText) as unknown;
+    envelope = JSON.parse(bodyText) as unknown;
   } catch {
-    return { code: 'server', message: 'Gateway returned a non-JSON error.', status: 500 };
+    return nonJsonFailure(status);
+  }
+  return new GatewayError(status, envelope);
+}
+
+/** Parses a success body; an HTML page served with a 200 is still an outage. */
+function parseGatewayBody(bodyText: string): unknown {
+  try {
+    return parseJson(bodyText);
+  } catch {
+    throw nonJsonFailure(503);
   }
 }
 

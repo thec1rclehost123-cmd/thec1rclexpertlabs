@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState, type SyntheticEvent } from 'react';
 
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
+import { describeApiError } from '@/lib/api/describe-error';
 import { formatProductDateTime } from '@/lib/events/event-time';
 import {
   createEventPromoterAssignment,
@@ -103,7 +104,7 @@ export function ConnectedEventPromoterManagement({
       setNotice('Invitation sent with the terms shown above.');
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The invitation could not be sent.');
+      setError(describeApiError(cause, 'The invitation could not be sent.'));
     } finally {
       setBusyId(null);
     }
@@ -126,7 +127,7 @@ export function ConnectedEventPromoterManagement({
       setRevokeReason('');
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The assignment could not be revoked.');
+      setError(describeApiError(cause, 'The assignment could not be revoked.'));
     } finally {
       setBusyId(null);
     }
@@ -576,7 +577,7 @@ function EventAttributedOrders({
           : nextPage,
       );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Attributed orders could not be loaded.');
+      setError(describeApiError(cause, 'Attributed orders could not be loaded.'));
     } finally {
       setLoading(false);
     }

@@ -40,6 +40,7 @@ describe('PromoterAnalyticsConnected', () => {
     expect(screen.getByText(/first 1,000 links and attributed orders/i)).toBeInTheDocument();
     expect(screen.getByText(/1 active of\s+2 historical acquisitions/)).toBeInTheDocument();
     expect(screen.getByRole('img', { name: '4 conversions from 27 clicks' })).toBeInTheDocument();
+    expect(screen.queryByText('No referral links yet')).not.toBeInTheDocument();
   });
 
   it('does not describe empty data as campaign activity', () => {
@@ -65,6 +66,10 @@ describe('PromoterAnalyticsConnected', () => {
       />,
     );
 
+    expect(screen.getByRole('heading', { name: 'No referral links yet' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Accept an event and create a link to see your results.'),
+    ).toBeInTheDocument();
     expect(screen.getAllByText('0', { selector: 'strong' })).toHaveLength(5);
     expect(screen.getByRole('img', { name: '0 conversions from 0 clicks' })).toBeInTheDocument();
     expect(screen.queryByText(/first 1,000 links and attributed orders/i)).not.toBeInTheDocument();

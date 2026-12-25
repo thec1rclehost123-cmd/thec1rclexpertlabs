@@ -1,5 +1,6 @@
-import { createApiClient } from '@c1rcle/api-client';
 import { clearSession } from '@c1rcle/auth';
+
+import { createPartnerApiClient } from '@/lib/api/gateway-failure';
 
 /**
  * Same-origin client for the app's own BFF routes (`/api/bff/**`). The BFF owns
@@ -13,7 +14,7 @@ import { clearSession } from '@c1rcle/auth';
  */
 let redirecting = false;
 
-export const bffClient = createApiClient({
+export const bffClient = createPartnerApiClient({
   baseUrl: typeof window === 'undefined' ? '' : window.location.origin,
   onUnauthorized: () => {
     if (!redirecting) {

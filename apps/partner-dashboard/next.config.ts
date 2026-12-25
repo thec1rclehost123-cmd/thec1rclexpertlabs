@@ -43,6 +43,12 @@ const nextConfig: NextConfig = {
       },
       {
         protocol: 'https',
+        hostname: 'thec1rcle.com',
+        // Public event artwork served from the marketing site.
+        pathname: '/events/**',
+      },
+      {
+        protocol: 'https',
         hostname: 'storage.googleapis.com',
         // Event posters are stored as public objects under this bucket prefix.
         // Keep the optimizer allowlist scoped to poster objects; do not allow

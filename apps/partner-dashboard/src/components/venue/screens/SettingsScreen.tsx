@@ -17,6 +17,7 @@ import {
 
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { useDashboardAuth } from '@/components/providers/DashboardAuthProvider';
+import { describeApiError } from '@/lib/api/describe-error';
 import { getActiveOrgId } from '@/lib/org/active-org';
 import { getMyVenue, getVenueProfile, updateVenueProfile } from '@/lib/venue/venue-repository';
 
@@ -247,7 +248,7 @@ function VenueProfile({ canManage }: { readonly canManage: boolean }) {
         );
       })
       .catch((error: unknown) => {
-        setSaveError(error instanceof Error ? error.message : 'Could not save changes.');
+        setSaveError(describeApiError(error, 'Could not save changes.'));
       })
       .finally(() => {
         setSaving(false);

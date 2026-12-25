@@ -28,13 +28,8 @@ import type { PromoterEventsData } from '@/data/partner-data-source';
 
 type PromoterEventsTab = 'discover' | 'linked' | 'invitations';
 
-const cityOptions = ['all', 'Pune', 'Mumbai'] as const;
-type PromoterCity = (typeof cityOptions)[number];
-
-const citySelectOptions: readonly ThemedSelectOption<PromoterCity>[] = cityOptions.map((value) => ({
-  value,
-  label: value === 'all' ? 'All Cities' : value,
-}));
+/** `'all'` or a city name taken from the loaded events. */
+type PromoterCity = string;
 
 export function PromoterEventsScreen({
   data,
@@ -51,18 +46,38 @@ export function PromoterEventsScreen({
   const pathname = usePathname();
   const [tab, setTab] = useState<PromoterEventsTab>(initialTab);
   const [query, setQuery] = useState(initialSearch);
+  // Build the city list from the events themselves, so every city with an event
+  // is selectable and no option can match nothing.
+  const cities = useMemo(
+    () =>
+      [
+        ...new Set(
+          [...data.discoverEvents, ...data.linkedEvents]
+            .map((event) => event.city.trim())
+            .filter(Boolean),
+        ),
+      ].sort((left, right) => left.localeCompare(right)),
+    [data.discoverEvents, data.linkedEvents],
+  );
+  const citySelectOptions = useMemo<readonly ThemedSelectOption[]>(
+    () => [
+      { value: 'all', label: 'All Cities' },
+      ...cities.map((value) => ({ value, label: value })),
+    ],
+    [cities],
+  );
   const [city, setCity] = useState<PromoterCity>(
-    cityOptions.includes(initialCity as PromoterCity) ? (initialCity as PromoterCity) : 'all',
+    cities.includes(initialCity) ? initialCity : 'all',
   );
   const debouncedQuery = useDebouncedValue(query);
 
   const visibleDiscoverEvents = useMemo(
-    () => filterEvents(data.discoverEvents, debouncedQuery, data.dataStatus === 'fixture' ? city : 'all'),
-    [city, data.dataStatus, data.discoverEvents, debouncedQuery],
+    () => filterEvents(data.discoverEvents, debouncedQuery, city),
+    [city, data.discoverEvents, debouncedQuery],
   );
   const visibleLinkedEvents = useMemo(
-    () => filterEvents(data.linkedEvents, debouncedQuery, data.dataStatus === 'fixture' ? city : 'all'),
-    [city, data.dataStatus, data.linkedEvents, debouncedQuery],
+    () => filterEvents(data.linkedEvents, debouncedQuery, city),
+    [city, data.linkedEvents, debouncedQuery],
   );
   const eventHref = (eventId: string) => `${pathname}/${eventId}`;
 
@@ -161,7 +176,7 @@ export function PromoterEventsScreen({
                 placeholder="Search events, venues, or categories"
               />
             </label>
-            {data.dataStatus === 'fixture' ? (
+            {cities.length > 0 ? (
               <ThemedSelect<PromoterCity>
                 className={styles['promoterCity']}
                 aria-label="Event city"
@@ -189,7 +204,7 @@ export function PromoterEventsScreen({
 
           {visibleEvents.length === 0 ? (
             <EventEmptyState
-              filtered={Boolean(query.trim()) || (data.dataStatus === 'fixture' && city !== 'all')}
+              filtered={Boolean(query.trim()) || city !== 'all'}
               description="Try a different search or city filter."
             />
           ) : tab === 'discover' ? (

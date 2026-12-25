@@ -8,7 +8,7 @@ export function PartnerStatusBadge({
   status,
   hostAccent = false,
 }: {
-  readonly status: PartnerRelationshipStatus | 'Active';
+  readonly status: PartnerRelationshipStatus | 'Active' | 'Waiting on you';
   readonly hostAccent?: boolean;
 }) {
   const tone =

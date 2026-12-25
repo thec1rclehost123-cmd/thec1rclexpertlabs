@@ -10,6 +10,7 @@ import { Button } from '@/components/partner-v3/Button';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { SearchInput } from '@/components/partner-v3/SearchInput';
 import { EmptyState } from '@/components/partner-v3/States';
+import { describeApiError } from '@/lib/api/describe-error';
 import { staffApi } from '@/lib/api/staff-api';
 
 import { PartnerCard } from './PartnerCard';
@@ -328,7 +329,7 @@ function StaffList({
         setResendNotice({
           id: invite.id,
           failed: true,
-          message: error instanceof Error ? error.message : 'Could not resend the invite.',
+          message: describeApiError(error, 'Could not resend the invite.'),
         });
       })
       .finally(() => {
@@ -412,7 +413,9 @@ function StaffList({
                     </div>
                     <p>
                       {ROLE_LABELS_DTO[invite.role]}
-                      {invite.capabilities.length > 0 ? ` · ${formatCapabilities(invite.capabilities)}` : ''}
+                      {invite.capabilities.length > 0
+                        ? ` · ${formatCapabilities(invite.capabilities)}`
+                        : ''}
                     </p>
                     {revokeErrorId === invite.id && revokeError ? (
                       <p role="alert">{revokeError}</p>
@@ -571,7 +574,9 @@ function StaffList({
                     </div>
                     <p>
                       {ROLE_LABELS_DTO[item.role]}
-                      {item.capabilities.length > 0 ? ` · ${formatCapabilities(item.capabilities)}` : ''}
+                      {item.capabilities.length > 0
+                        ? ` · ${formatCapabilities(item.capabilities)}`
+                        : ''}
                     </p>
                   </div>
                 </div>
@@ -727,8 +732,15 @@ export function PartnerNetworkScreen({
           ...filterBySearch(partnerSet.requests.outgoing, search),
         ]
       : [];
-  const profile = partnerSet
-    ? [...partnerSet.connected, ...partnerSet.discover].find((item) => item.id === profileId)
+  // Global search links a partner as `?profile=<id>` without knowing whether it
+  // is a host/venue or a promoter, so look across both lists, current one first.
+  const profileSets = partnerSet
+    ? [partnerSet, partnerSet === data.primary ? data.promoters : data.primary]
+    : [];
+  const profile = profileId
+    ? profileSets
+        .flatMap((set) => [...set.connected, ...set.discover])
+        .find((item) => item.id === profileId)
     : undefined;
   const rootClass = hostAccent ? styles['hostPartners'] : '';
   const hrefFor = (overrides: Partial<QueryState> = {}) => {
@@ -801,7 +813,9 @@ export function PartnerNetworkScreen({
                   className={styles['staffSearchInput']}
                   name="search"
                   value={staffQuery}
-                  onChange={(event) => { setStaffQuery(event.target.value); }}
+                  onChange={(event) => {
+                    setStaffQuery(event.target.value);
+                  }}
                   placeholder="Search staff"
                   aria-label="Search staff"
                 />
@@ -818,7 +832,9 @@ export function PartnerNetworkScreen({
                 <Link
                   className={styles['clearSearch']}
                   href={hrefFor({ search: '', profileId: undefined })}
-                  onClick={() => { setStaffQuery(''); }}
+                  onClick={() => {
+                    setStaffQuery('');
+                  }}
                 >
                   Clear
                 </Link>

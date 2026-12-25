@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { SERVER_UNREACHABLE_MESSAGE } from '@/lib/api/gateway-failure';
 import {
   assertSameOrigin,
   errorEnvelope,
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   const payload = parseJson(bodyText);
   if (payload === undefined) {
-    return errorEnvelope('gateway_unavailable', 'Authentication service is unavailable.', 502);
+    return errorEnvelope('gateway_unavailable', SERVER_UNREACHABLE_MESSAGE, 502);
   }
 
   const res = NextResponse.json(payload, { status: 200 });

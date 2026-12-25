@@ -136,7 +136,7 @@ const MIN_ADDRESS_LENGTH = 10;
 
 /** 0 would mean "closes immediately", which is never the intent for a capacity. */
 const MIN_CAPACITY = 1;
-const MAX_CAPACITY = 1_000_000;
+const MAX_CAPACITY = 100_000_000;
 
 /* ── Verhoeff (Aadhaar checksum) ─────────────────────────────────────────── */
 
@@ -572,15 +572,15 @@ export function checkCapacity(raw: string | number | null | undefined): string |
   if (raw === null || raw === undefined || String(raw).trim().length === 0) {
     return null;
   }
+  if (NON_DIGIT_ANY.test(String(raw))) {
+    return 'Capacity must be a whole number, without decimals.';
+  }
   const parsed = parseCapacity(raw);
-  if (parsed === null || NON_DIGIT_ANY.test(String(raw))) {
-    return 'Capacity must be a whole number.';
+  if (parsed === null || parsed > MAX_CAPACITY) {
+    return `Capacity is too large. Enter a number up to ${MAX_CAPACITY.toLocaleString('en-IN')}.`;
   }
   if (parsed < MIN_CAPACITY) {
     return `Capacity must be at least ${String(MIN_CAPACITY)}.`;
-  }
-  if (parsed > MAX_CAPACITY) {
-    return `Capacity must be ${String(MAX_CAPACITY)} or fewer.`;
   }
   return null;
 }

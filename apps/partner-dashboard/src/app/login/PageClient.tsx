@@ -26,6 +26,7 @@ import { isApiClientError } from '@c1rcle/api-client';
 import { login, useSessionStore } from '@c1rcle/auth';
 
 import { normalizePartnerRole } from '@/components/partner-shell/partner-role-routing';
+import { toFriendlyApiError } from '@/lib/api/gateway-failure';
 import { activateOrganizationWorkspace } from '@/lib/org/active-org';
 import { getOrganizations } from '@/lib/org/org-repository';
 import {
@@ -356,7 +357,7 @@ function LoginForm() {
           }
           setFieldErrors(formatted);
         }
-        setError(err.message || 'Invalid email or password.');
+        setError(toFriendlyApiError(err).message || 'Invalid email or password.');
       } else if (err instanceof Error && err.message === 'Authentication failed') {
         setError(
           'Invalid email or password. Please check your credentials or create a new account.',
