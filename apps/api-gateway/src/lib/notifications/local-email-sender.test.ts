@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { LocalEmailSender, printsEmailCodes } from './local-email-sender.js';
+import { fixedGuestEmailCode, LocalEmailSender, printsEmailCodes } from './local-email-sender.js';
 
 const local = {
   NODE_ENV: 'development' as const,
@@ -16,6 +16,15 @@ describe('email codes on a local database', () => {
     expect(printsEmailCodes({ ...local, FIRESTORE_EMULATOR_HOST: undefined })).toBe(false);
     expect(printsEmailCodes({ ...local, NODE_ENV: 'production' })).toBe(false);
     expect(printsEmailCodes({ ...local, RESEND_API_KEY: 're_test' })).toBe(false);
+  });
+
+  it('are fixed only in local development', () => {
+    const fixed = { ...local, DEV_FIXED_OTP: '000000' };
+    expect(fixedGuestEmailCode(fixed)).toBe('000000');
+    expect(fixedGuestEmailCode({ ...fixed, DEV_FIXED_OTP: undefined })).toBeUndefined();
+    expect(fixedGuestEmailCode({ ...fixed, FIRESTORE_EMULATOR_HOST: undefined })).toBeUndefined();
+    expect(fixedGuestEmailCode({ ...fixed, NODE_ENV: 'production' })).toBeUndefined();
+    expect(fixedGuestEmailCode({ ...fixed, RESEND_API_KEY: 're_test' })).toBeUndefined();
   });
 
   it('shows the recipient with the code or reset link', async () => {

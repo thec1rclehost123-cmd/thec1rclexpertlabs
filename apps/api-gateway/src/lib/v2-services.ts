@@ -131,7 +131,11 @@ import { buildBetterAuth, type BetterAuthInstance } from '../plugins/auth.js';
 
 import { LoggingSmsSender, type SmsSender } from './auth/sms-sender.js';
 import { BetterAuthStaffCredentialProvisioner } from './auth/staff-credential-provisioner.js';
-import { LocalEmailSender, printsEmailCodes } from './notifications/local-email-sender.js';
+import {
+  fixedGuestEmailCode,
+  LocalEmailSender,
+  printsEmailCodes,
+} from './notifications/local-email-sender.js';
 import { ResendEmailSender } from './notifications/resend-email-sender.js';
 import { RazorpayPaymentProvider } from './payments/razorpay-adapter.js';
 import { UnconfiguredPaymentProvider } from './payments/unconfigured-provider.js';
@@ -784,6 +788,7 @@ function buildV2Services(logger?: Logger): PartnerV2Services {
     users: repositories.users,
     emailSender,
     config: coreConfig,
+    fixedGuestCode: fixedGuestEmailCode(gwConfig),
   });
 
   const guestProfile = createGuestProfileService({

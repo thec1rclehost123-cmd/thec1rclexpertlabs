@@ -42,7 +42,7 @@ function firstSent(sender: CapturingEmailSender, index = 0): { recipient: string
   return first;
 }
 
-function build() {
+function build(fixedGuestCode?: string) {
   const clock = new FakeClock(new Date('2026-09-08T00:00:00.000Z'));
   const users = new MemoryUserAccountRepository();
   users.save({
@@ -62,6 +62,7 @@ function build() {
     users,
     emailSender,
     config: { clock, emailOtpSecret: 'test-email-otp-secret' } as never,
+    fixedGuestCode,
   });
   return { service, clock, emailOtp, emailSender, users };
 }
@@ -108,6 +109,24 @@ describe('EmailOtpService', () => {
     expect(await users.getById('replacement-account')).toMatchObject({ emailVerified: false });
     expect(await users.getById('account-foo')).toMatchObject({ emailVerified: false });
     expect(await emailOtp.get('foo@example.com')).not.toBeNull();
+  });
+
+  it('gives the fixed code to guests only', async () => {
+    const random = vi.spyOn(otpModel, 'generateEmailOtpCode').mockReturnValue('123456');
+    const { service, emailSender, users } = build('000000');
+    const account = await users.getById('account-foo');
+    if (!account) throw new Error('Expected account');
+    users.save({
+      ...account,
+      id: 'account-partner',
+      email: 'partner@example.com',
+      role: 'partner',
+    });
+    await service.send('foo@example.com');
+    await service.send('partner@example.com');
+    expect(emailSender.sent.map(({ code }) => code)).toEqual(['000000', '123456']);
+    expect(random).toHaveBeenCalledTimes(1);
+    await expect(service.verify('foo@example.com', '000000')).resolves.toBeUndefined();
   });
 
   it('does not send codes for a missing account', async () => {

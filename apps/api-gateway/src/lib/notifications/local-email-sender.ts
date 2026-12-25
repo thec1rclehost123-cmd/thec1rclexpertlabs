@@ -17,6 +17,13 @@ export function printsEmailCodes(config: EmailConfig): boolean {
   );
 }
 
+/** The code every guest email gets in local development; undefined means a random code. */
+export function fixedGuestEmailCode(
+  config: EmailConfig & Pick<GatewayConfig, 'DEV_FIXED_OTP'>,
+): string | undefined {
+  return printsEmailCodes(config) ? config.DEV_FIXED_OTP : undefined;
+}
+
 /**
  * Prints email codes and password-reset links in the terminal, so signup and
  * login can be tried without an email provider. Everything else behaves like `ResendEmailSender`.

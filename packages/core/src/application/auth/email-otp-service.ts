@@ -29,6 +29,8 @@ export interface EmailOtpServiceDeps {
   users: UserAccountRepository;
   emailSender: EmailSender;
   config: ServiceDeps['config'];
+  /** Local development only: guests get this code instead of a random one. */
+  fixedGuestCode?: string | undefined;
 }
 
 export interface EmailOtpService {
@@ -37,13 +39,13 @@ export interface EmailOtpService {
 }
 
 export function createEmailOtpService(deps: EmailOtpServiceDeps): EmailOtpService {
-  const { emailOtp, users, emailSender, config } = deps;
+  const { emailOtp, users, emailSender, config, fixedGuestCode } = deps;
 
   async function send(recipient: string): Promise<void> {
     const normalized = normalizeEmailRecipient(recipient);
     const account = await users.getByEmail(normalized);
     if (!account) throw new InvalidOperationError("We couldn't find an account to verify.");
-    const code = generateEmailOtpCode();
+    const code = (account.role === 'guest' ? fixedGuestCode : undefined) ?? generateEmailOtpCode();
     const now = config.clock.now();
     const issuedOtp = createEmailOtp(normalized, code, config.emailOtpSecret, now, account.id);
     await emailOtp.updateAtomically(normalized, (existing) => {

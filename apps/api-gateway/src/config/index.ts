@@ -267,6 +267,11 @@ const envSchema = z.object({
     .default('false')
     .transform((value) => value === 'true'),
   EMAIL_OTP_SECRET: z.string().min(1).optional(),
+  /** Guest email code for local development; ignored elsewhere (see `fixedGuestEmailCode`). */
+  DEV_FIXED_OTP: z
+    .string()
+    .regex(/^\d{6}$/)
+    .optional(),
   /**
    * Public origin of the partner dashboard (e.g. https://partners.thec1rcle.com).
    * Used to build absolute staff-invitation accept links in invitation emails.
