@@ -212,7 +212,9 @@ describe('checkout authentication entry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
 
     await waitFor(() => {
-      expect(mocks.push).toHaveBeenCalledWith('/onboarding?next=%2Fcheckout%2Fsky-night');
+      expect(mocks.push).toHaveBeenCalledWith(
+        '/onboarding?phone=required&next=%2Fcheckout%2Fsky-night',
+      );
     });
     expect(mocks.fetchQuote).not.toHaveBeenCalled();
   });

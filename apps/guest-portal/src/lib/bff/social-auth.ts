@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { guestContinuePath } from '@/lib/auth/continue-path';
+import { GOOGLE_SIGN_IN_COOKIE, GOOGLE_SIGN_IN_PENDING } from '@/lib/auth/google-sign-in';
 import { safeNextPath } from '@/lib/auth/safe-next-path';
 import { SOCIAL_PROVIDER_ORIGINS, type SocialProvider } from '@/lib/auth/social-providers';
 import {
@@ -77,6 +78,15 @@ export async function finishSocialSignIn(
     );
     rescopeSessionCookies(upstream, response, req.nextUrl.protocol === 'https:');
     setCsrfCookie(response, mintCsrfToken(), req.nextUrl.protocol === 'https:');
+    // Google guests skip the phone step at sign-up; the browser ties this to the account.
+    if (provider === 'google')
+      response.cookies.set(GOOGLE_SIGN_IN_COOKIE, GOOGLE_SIGN_IN_PENDING, {
+        httpOnly: false,
+        sameSite: 'lax',
+        secure: req.nextUrl.protocol === 'https:',
+        path: '/',
+        maxAge: 600,
+      });
     response.headers.set('cache-control', 'no-store');
     return response;
   } catch {

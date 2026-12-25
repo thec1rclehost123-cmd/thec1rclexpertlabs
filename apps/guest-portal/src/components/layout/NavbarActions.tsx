@@ -72,33 +72,24 @@ export function NavbarActions({
 
   return (
     <div className="pointer-events-auto flex shrink-0 items-center gap-2 sm:gap-3">
-      {!isLoginPage && isHome && (
+      {!isHome && !isLoginPage && (
         <Link
-          href={accountHref}
-          className="hidden items-center justify-center rounded-full bg-white px-7 py-2.5 text-xs font-black uppercase tracking-widest text-black shadow-md transition-[transform,background-color] duration-200 hover:scale-[1.03] hover:bg-white/90 motion-reduce:transition-none lg:inline-flex"
+          href="/search"
+          aria-label="Search events"
+          aria-current={isSearchPage ? 'page' : undefined}
+          className={`hidden size-10 items-center justify-center rounded-full border transition-[color,border-color,background-color] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none lg:inline-flex ${isSearchPage ? 'border-white bg-white text-black shadow-[0_0_24px_rgba(255,255,255,0.2)]' : 'border-white/15 bg-black/45 text-white/75 hover:border-[#FF6842]/55 hover:bg-white/[0.06] hover:text-[#FF6842]'}`}
         >
-          {accountLabel}
+          <SearchIcon aria-hidden="true" size={19} strokeWidth={1.8} />
         </Link>
       )}
-
-      {!isHome && !isLoginPage && (
-        <>
-          <Link
-            href="/search"
-            aria-label="Search events"
-            aria-current={isSearchPage ? 'page' : undefined}
-            className={`hidden size-10 items-center justify-center rounded-full border transition-[color,border-color,background-color] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none lg:inline-flex ${isSearchPage ? 'border-white bg-white text-black shadow-[0_0_24px_rgba(255,255,255,0.2)]' : 'border-white/15 bg-black/45 text-white/75 hover:border-[#FF6842]/55 hover:bg-white/[0.06] hover:text-[#FF6842]'}`}
-          >
-            <SearchIcon aria-hidden="true" size={19} strokeWidth={1.8} />
-          </Link>
-          <Link
-            href={accountHref}
-            aria-label={accountLabel === 'PROFILE' ? 'Profile' : 'Login'}
-            className="hidden size-10 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white/75 transition-[color,border-color,background-color] duration-200 hover:border-[#FF6842]/55 hover:bg-white/[0.06] hover:text-[#FF6842] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none lg:inline-flex"
-          >
-            <AccountIcon aria-hidden="true" size={19} strokeWidth={1.8} />
-          </Link>
-        </>
+      {!isLoginPage && (
+        <Link
+          href={accountHref}
+          aria-label={accountLabel === 'PROFILE' ? 'Profile' : 'Login'}
+          className="hidden size-10 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white/75 transition-[color,border-color,background-color] duration-200 hover:border-[#FF6842]/55 hover:bg-white/[0.06] hover:text-[#FF6842] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none lg:inline-flex"
+        >
+          <AccountIcon aria-hidden="true" size={19} strokeWidth={1.8} />
+        </Link>
       )}
 
       <button
