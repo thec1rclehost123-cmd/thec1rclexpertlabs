@@ -12,6 +12,7 @@ import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import { EmptyState, ErrorState } from '@/components/partner-v3/States';
 import { describeApiError } from '@/lib/api/describe-error';
 import { staffApi } from '@/lib/api/staff-api';
+import { authErrorMessage } from '@/lib/auth/auth-error-message';
 import { sendOtp, verifyOtp } from '@/lib/onboarding/otp';
 import { setActiveOrg } from '@/lib/org/active-org';
 import { resolveLandingPath } from '@/lib/org/route-after-auth';
@@ -200,15 +201,18 @@ export function AcceptInvitationClient({
           title="Use the invited email"
           description={`This invite was sent to a different email${emailHint ? ` (${emailHint})` : ''}. Sign in with that email to accept it.`}
           action={
-            <Button
-              type="button"
-              variant="primary"
-              onClick={() => {
-                void logout().then(retryAccept);
-              }}
-            >
-              Sign in with another email
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  void logout().then(retryAccept);
+                }}
+              >
+                Sign in with another email
+              </Button>
+              <Link href="/partner/select-organization">Open dashboard</Link>
+            </>
           }
         />
       </PageContainer>
@@ -300,7 +304,7 @@ function VerifyEmailStep({
       setSent(true);
       setWait(RESEND_SECONDS);
     } catch (err) {
-      setError(describeApiError(err, 'Could not send the code. Please try again.'));
+      setError(authErrorMessage(err, 'Could not send the code. Please try again.'));
     } finally {
       setBusy(false);
     }
@@ -321,7 +325,7 @@ function VerifyEmailStep({
       }
       onVerified();
     } catch (err) {
-      setError(describeApiError(err, 'Invalid or expired code.'));
+      setError(authErrorMessage(err, 'Invalid or expired code.'));
       setBusy(false);
     }
   };

@@ -64,6 +64,8 @@ describe('sendPhoneOtp', () => {
       .mockResolvedValueOnce({ confirm: vi.fn() });
 
     await expect(sendPhoneOtp('+919876543210', CONTAINER_ID)).rejects.toThrow('network down');
+    // The failed attempt's reCAPTCHA is taken out of the page before the next one.
+    expect(document.getElementById(CONTAINER_ID)?.children).toHaveLength(0);
     await expect(sendPhoneOtp('+919876543210', CONTAINER_ID)).resolves.toBeDefined();
 
     const first = firebase.verifiers[0]!;

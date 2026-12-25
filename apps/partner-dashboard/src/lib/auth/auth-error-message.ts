@@ -9,6 +9,7 @@ import { isApiClientError } from '@c1rcle/api-client';
  */
 
 const NOT_RESPONDING = 'The service is not responding right now. Please try again in a minute.';
+const TIMEOUT = 'The server is taking too long to respond. Please try again.';
 const PHONE_UNAVAILABLE = 'Phone verification is not available right now. Please try again later.';
 const SECURITY_CHECK_FAILED =
   'The security check did not pass. Please refresh the page and try again.';
@@ -91,6 +92,7 @@ export function authErrorMessage(error: unknown, fallback: string): string {
 
   if (isApiClientError(error)) {
     if (error.status === 429) return 'Too many attempts. Please wait a minute and try again.';
+    if (error.code === 'timeout') return TIMEOUT;
     if (error.code === 'parse' || error.message.startsWith('Request failed with status')) {
       return NOT_RESPONDING;
     }

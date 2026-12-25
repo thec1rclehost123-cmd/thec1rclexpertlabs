@@ -72,6 +72,13 @@ describe('authErrorMessage', () => {
     ).toBe('Bad email.');
   });
 
+  it('tells the person a request took too long, not the technical timeout', () => {
+    const timedOut = api({ code: 'timeout', message: 'Request timed out after 30000ms.' });
+    expect(authErrorMessage(timedOut, FALLBACK)).toBe(
+      'The server is taking too long to respond. Please try again.',
+    );
+  });
+
   it('gives one message for every failed sign-in', () => {
     expect(authErrorMessage(new Error('Authentication failed'), FALLBACK)).toBe(
       'The email or password is incorrect. Please check them and try again.',
