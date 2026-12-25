@@ -58,6 +58,14 @@ export function assertEventEndsAfterStart(startAt: string, endAt: string | null)
   }
 }
 
+/** A new or moved event must start later than now; `endAt` is checked separately. */
+export function assertEventStartsInFuture(startAt: string, now: Date): void {
+  if (!(Date.parse(startAt) > now.getTime())) {
+    const message = 'Please choose a start date and time in the future.';
+    throw new InvalidOperationError(message, { startAt: [message] });
+  }
+}
+
 export function eventAdmissionClosesAt(event: Pick<Event, 'startAt' | 'endAt'>): number {
   return eventEffectiveEndAt(event) - 5 * MINUTE_MS;
 }

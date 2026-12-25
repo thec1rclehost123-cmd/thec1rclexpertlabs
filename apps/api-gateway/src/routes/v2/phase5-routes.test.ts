@@ -4,10 +4,13 @@ import type { ActorContext } from '@c1rcle/core/application';
 
 import { createV2Services } from '../../lib/v2-services.js';
 import { buildPartnerTestServer } from '../../test-utils/partner-test-server.js';
+import { pinClock } from '../../test-utils/pinned-clock.js';
 
 import phase5Routes from './phase5-routes.js';
 
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+
+pinClock();
 
 /**
  * ─── GET /door/stats (Founder Task B2) ────────────────────────────────────

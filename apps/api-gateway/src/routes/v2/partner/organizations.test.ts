@@ -3,6 +3,7 @@ import { type MemoryUserAccountRepository } from '@c1rcle/core/infrastructure';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createV2Services } from '../../../lib/v2-services.js';
+import { seedApprovedPartnerOrganization } from '../../../test-utils/approved-partner-organization.js';
 import { buildPartnerTestServer } from '../../../test-utils/partner-test-server.js';
 
 import partnerOrganizationRoutes from './organizations.js';
@@ -38,6 +39,34 @@ describe('V2 partners organizations slice', () => {
     expect(response.statusCode).toBe(403);
     expect(create).not.toHaveBeenCalled();
     create.mockRestore();
+    await server.close();
+  });
+
+  it('says what each workspace is for, so two with one name can be told apart', async () => {
+    const server = await buildServer();
+    const venue = await seedApprovedPartnerOrganization({
+      name: 'Twin Name',
+      slug: 'twin-name-venue',
+      capabilities: ['venue'],
+    });
+    const promoter = await seedApprovedPartnerOrganization({
+      name: 'Twin Name',
+      slug: 'twin-name-promoter',
+      capabilities: ['promoter'],
+    });
+    const response = await server.inject({
+      method: 'GET',
+      url: '/organizations?limit=100',
+      headers: VALID_HEADERS,
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    const typeById = new Map(
+      response
+        .json()
+        .items.map((item: { id: string; partnerType?: string }) => [item.id, item.partnerType]),
+    );
+    expect(typeById.get(venue.id)).toBe('venue');
+    expect(typeById.get(promoter.id)).toBe('promoter');
     await server.close();
   });
 

@@ -13,19 +13,29 @@ Reply to the partner dashboard's "overnight and long events" request. Applies to
    returned value stays `null`.
 5. An event belongs to its **start date in IST** wherever events are grouped by day.
 6. Times are stored and returned unchanged. The server never rebuilds `endAt` from draft strings.
+7. A new event must start in the future, and an event can't be moved to a start in the past. Sending
+   back the stored start is fine, so an event that has started can still be edited.
+8. An event that has ended can't be published. One that is in progress can.
 
-The code for rules 1, 2 and 4 is in `packages/core/src/domain/models/event-policy.ts`. New code should
+The code for rules 1, 2, 4, 7 and 8 is in `packages/core/src/domain/models/event-policy.ts`. New code should
 call `eventEffectiveEndAt`, `hasEventEnded` or `isEventInProgress` instead of comparing dates itself.
 
 ## Errors to show under End time
 
-Both carry `fieldErrors.endAt: ["End time must be after the start time."]`.
+All three carry `fieldErrors.endAt: ["End time must be after the start time."]`.
 
 | Request | Status | When |
 | --- | --- | --- |
 | `POST /organizations/:organizationId/events` | 422 | `endAt <= startAt` |
 | `PATCH /events/:eventId` | 400 | The patch merged with the stored event gives `endAt <= startAt`, including when only `startAt` was sent |
 | `POST /events/:eventId/lifecycle` (`reschedule`) | 400 | Same check as `PATCH` |
+
+Rules 7 and 8 answer 400 and carry `fieldErrors.startAt`:
+
+| Request | Message |
+| --- | --- |
+| `POST /organizations/:organizationId/events`, `PATCH /events/:eventId` | `Please choose a start date and time in the future.` |
+| `POST /events/:eventId/publish` | `This event date has passed. Please choose a new date before you publish.` |
 
 An update that sends neither time skips the check, so an old event with bad times can still be edited.
 

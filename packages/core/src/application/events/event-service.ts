@@ -7,8 +7,10 @@ import {
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
 import {
   assertEventEndsAfterStart,
+  assertEventStartsInFuture,
   eventEffectiveEndAt,
   eventEffectiveEndIso,
+  hasEventEnded,
   isEventInProgress,
   isMaterialEventChange,
 } from '../../domain/models/event-policy.js';
@@ -357,6 +359,9 @@ export class EventService {
         );
       }
     }
+    // After the accepted-slot recovery above, so retrying a create that already
+    // succeeded still returns its event once the start time has passed.
+    assertEventStartsInFuture(command.startAt, this.deps.config.clock.now());
     const privateVisibility = visibilityMode === 'code' || visibilityMode === 'invited';
     const posterUrl = command.imageUrl ?? null;
     const privateImageStoragePath = privateVisibility
@@ -876,6 +881,10 @@ export class EventService {
     if (command.changes.startAt !== undefined || Object.hasOwn(command.changes, 'endAt')) {
       assertEventEndsAfterStart(nextStartAt, nextEndAt);
     }
+    // Only a start that really moves: editing the title of a running event resends the same start.
+    if (Date.parse(nextStartAt) !== Date.parse(event.startAt)) {
+      assertEventStartsInFuture(nextStartAt, this.deps.config.clock.now());
+    }
     const nextVenueId = requestedChanges.venueId ?? event.venueId;
     const scheduleChange =
       nextStartAt !== event.startAt ||
@@ -1001,6 +1010,11 @@ export class EventService {
       throw new InvalidOperationError('This event is postponed. Please announce a new date first.');
     if (event.status !== 'review' && event.status !== 'scheduled') {
       return transitionEvent(event, 'published', this.deps.config.clock.now());
+    }
+    // Catches old drafts and copies of past events. One already in progress may still go live.
+    if (hasEventEnded(event, this.deps.config.clock.now())) {
+      const message = 'This event date has passed. Please choose a new date before you publish.';
+      throw new InvalidOperationError(message, { startAt: [message] });
     }
     if (!event.summary.trim() || !event.description.trim()) {
       throw new InvalidOperationError(

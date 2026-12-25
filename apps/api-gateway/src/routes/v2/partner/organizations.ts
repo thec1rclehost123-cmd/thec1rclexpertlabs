@@ -715,7 +715,7 @@ export function invitationToDto(invitation: OrganizationInvitation) {
  * duty is the most operationally restrictive, so it wins when present — a
  * member should not gain door-side reach through a broader capability.
  */
-function primaryPartnerType(capabilities: readonly Capability[]): string {
+function primaryPartnerType(capabilities: readonly Capability[]): 'venue' | 'host' | 'promoter' {
   if (capabilities.includes('venue')) return 'venue';
   if (capabilities.includes('host')) return 'host';
   if (capabilities.includes('promoter')) return 'promoter';
@@ -733,11 +733,14 @@ function primaryPartnerType(capabilities: readonly Capability[]): string {
 export function organizationToDto(org: Organization, userId: string) {
   const membership = org.members.find((member) => member.userId === userId);
   const role: OrganizationRole = membership?.role ?? 'member';
+  // Left out when unknown: `primaryPartnerType` would otherwise answer "venue".
+  const capabilities = membership?.capabilities ?? [];
   return {
     id: org.id,
     name: org.name,
     slug: org.slug,
     role,
+    ...(capabilities.length > 0 ? { partnerType: primaryPartnerType(capabilities) } : {}),
     status: org.status,
     version: org.version,
     createdAt: org.createdAt,

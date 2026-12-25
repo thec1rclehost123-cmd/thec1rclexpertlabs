@@ -4,8 +4,11 @@ import type { MemoryEventRepository } from '@c1rcle/core/infrastructure';
 
 import { createV2Services } from '../../../lib/v2-services.js';
 import { buildPartnerTestServer } from '../../../test-utils/partner-test-server.js';
+import { pinClock } from '../../../test-utils/pinned-clock.js';
 
 import partnerEventRoutes from './events.js';
+
+pinClock();
 
 /**
  * ─── Event-create storage trace ────────────────────────────────────────────

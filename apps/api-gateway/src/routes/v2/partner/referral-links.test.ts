@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createV2Services } from '../../../lib/v2-services.js';
 import { seedApprovedPartnerOrganization } from '../../../test-utils/approved-partner-organization.js';
 import { buildPartnerTestServer } from '../../../test-utils/partner-test-server.js';
+import { pinClock } from '../../../test-utils/pinned-clock.js';
 import { publishEventForTest } from '../../../test-utils/publish-event.js';
 import { seedVerifiedCheckoutUsers } from '../../../test-utils/verified-test-users.js';
 
@@ -24,6 +25,8 @@ import partnerEventRoutes from './events.js';
 import partnerOrganizationRoutes from './organizations.js';
 import partnerReferralLinkRoutes from './referral-links.js';
 import partnerVenueRoutes from './venues.js';
+
+pinClock();
 
 /**
  * ─── Referral links over HTTP (Phase 1) ──────────────────────────────────────
@@ -529,12 +532,12 @@ describe('creating referral links', () => {
     expect(
       await services.referralLinks.resolveClickContexts(eventId, [`${validContext}x`]),
     ).toBeNull();
-    vi.useFakeTimers();
+    const clickedAt = Date.now();
     try {
-      vi.setSystemTime(new Date(Date.now() + 8 * 24 * 60 * 60 * 1000));
+      vi.setSystemTime(clickedAt + 8 * 24 * 60 * 60 * 1000);
       expect(await services.referralLinks.resolveClickContexts(eventId, [validContext])).toBeNull();
     } finally {
-      vi.useRealTimers();
+      vi.setSystemTime(clickedAt);
     }
     const invalidLaterContext = await services.referralLinks.updateClickContext(
       eventId,
@@ -555,7 +558,7 @@ describe('creating referral links', () => {
       payload: { label: 'Later valid click', code: `LATE${keySeq}` },
     });
     expect(laterLinkResponse.statusCode).toBe(201);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    vi.setSystemTime(Date.now() + 5);
     const laterValidContext = await services.referralLinks.updateClickContext(
       eventId,
       laterLinkResponse.json().code,

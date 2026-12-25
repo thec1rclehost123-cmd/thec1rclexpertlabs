@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { createV2Services } from '../../../lib/v2-services.js';
 import { buildPartnerTestServer } from '../../../test-utils/partner-test-server.js';
+import { pinClock } from '../../../test-utils/pinned-clock.js';
 import partnerEventRoutes from '../partner/events.js';
 
 import phase5CoverWalletRoutes from './cover-wallet-routes.js';
 
 import type { FastifyInstance } from 'fastify';
+
+pinClock();
 
 /**
  * ─── V2 phase5 cover-wallet slice — route tests ──────────────────────────────

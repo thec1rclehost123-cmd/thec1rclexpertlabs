@@ -377,6 +377,8 @@ async function notificationFor(
         type: event.type,
         title: `"${payload.title}" is live`,
         body: 'Your event has been published and is visible to guests.',
+        // `data`, not a new `action` type: clients reject an inbox with an action they don't know.
+        data: { eventId: event.aggregateId, eventTitle: payload.title },
         dedupeKey: `event_published:${event.aggregateId}`,
       };
     }

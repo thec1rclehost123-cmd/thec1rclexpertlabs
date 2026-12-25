@@ -131,6 +131,21 @@ describe('unique ticket tier names within an event', () => {
     await server.close();
   });
 
+  it('rejects a new tier with no capacity, on the quantity field', async () => {
+    const server = await buildServer();
+    const { org, eventId } = await seed(server);
+    const response = await server.inject({
+      method: 'POST',
+      url: `/events/${eventId}/ticket-tiers`,
+      headers: write(org),
+      payload: { name: 'Empty', priceInPaise: 50_000, quantity: 0 },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().fieldErrors).toEqual({ quantity: ['Capacity must be at least 1.'] });
+    expect(await tierNames(eventId)).toEqual([]);
+    await server.close();
+  });
+
   it('counts paused and sold-out tiers', async () => {
     const server = await buildServer();
     const event = await seed(server);

@@ -242,6 +242,12 @@ export class EventCatalogService {
     await this.assertEventOwned(actor, command.eventId);
     if (command.audienceType === 'STUDENT' || command.audienceType === 'MEMBER')
       throw new InvalidOperationError("This ticket type isn't available yet.");
+    // Not in the shared contract: that also validates stored slot requests on read.
+    // Lowering an existing tier to 0 stays allowed, to stop its sales.
+    if (command.quantity < 1) {
+      const message = 'Capacity must be at least 1.';
+      throw new InvalidOperationError(message, { quantity: [message] });
+    }
     const tier = createTicketTier({
       id: command.id ?? this.deps.config.ids(),
       eventId: command.eventId,

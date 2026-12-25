@@ -19,6 +19,7 @@ const ist = (value: string) => new Date(`${value}:00+05:30`).toISOString();
 const NINE_PM = ist('2026-12-23T21:00');
 const ONE_AM = ist('2026-12-24T01:00');
 const END_MESSAGE = 'End time must be after the start time.';
+const PAST_MESSAGE = 'Please choose a start date and time in the future.';
 
 const services = createV2Services();
 const HEADERS = { 'x-organization-id': 'org_1' };
@@ -138,6 +139,84 @@ describe('updating an event', () => {
       event = response.json();
       expect(event).toMatchObject(changes);
     }
+    await server.close();
+  });
+});
+
+// The clock is 1 Dec 2026, 12:00 IST.
+describe('past dates', () => {
+  it.each([
+    ['an earlier day', ist('2026-11-20T21:00')],
+    ['earlier today', ist('2026-12-01T11:59')],
+    ['exactly now', ist('2026-12-01T12:00')],
+  ])('rejects creating an event for %s, on the startAt field', async (_label, startAt) => {
+    const server = await buildServer();
+    const response = await create(server, { startAt });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().fieldErrors).toEqual({ startAt: [PAST_MESSAGE] });
+    await server.close();
+  });
+
+  it('accepts an event later today', async () => {
+    const server = await buildServer();
+    const response = await create(server, { startAt: ist('2026-12-01T12:01') });
+    expect(response.statusCode, response.body).toBe(201);
+    await server.close();
+  });
+
+  it('rejects moving an event into the past, but not editing one that has started', async () => {
+    const server = await buildServer();
+    const event = (await create(server, { startAt: NINE_PM, endAt: ONE_AM })).json();
+    const moved = await patch(server, event, { startAt: ist('2026-11-20T21:00') });
+    expect(moved.statusCode).toBe(400);
+    expect(moved.json().fieldErrors).toEqual({ startAt: [PAST_MESSAGE] });
+
+    vi.setSystemTime(ist('2026-12-23T22:00'));
+    // The editor sends every field back, and may write the same instant differently.
+    const edited = await patch(server, event, {
+      title: 'Running late',
+      startAt: '2026-12-23T15:30:00Z',
+      endAt: ist('2026-12-24T02:00'),
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    await server.close();
+  });
+
+  it('publishes an event in progress, but not one that is over', async () => {
+    const server = await buildServer();
+    const publish = async (now: string) => {
+      vi.setSystemTime(ist('2026-12-01T12:00'));
+      const created = (
+        await server.inject({
+          method: 'POST',
+          url: '/organizations/org_1/events',
+          headers: { ...HEADERS, 'idempotency-key': `times-${++seq}` },
+          payload: {
+            title: 'Late publish',
+            summary: 'Summary',
+            description: 'Description',
+            venueId: `ven_times_${seq}`,
+            startAt: NINE_PM,
+            endAt: ONE_AM,
+          },
+        })
+      ).json();
+      vi.setSystemTime(now);
+      for (const action of ['review', 'publish']) {
+        const response = await server.inject({
+          method: 'POST',
+          url: `/events/${created.id}/${action}`,
+          headers: { ...HEADERS, 'idempotency-key': `times-${++seq}` },
+        });
+        if (action === 'publish') return response;
+        expect(response.statusCode, response.body).toBe(200);
+      }
+      throw new Error('unreachable');
+    };
+    expect((await publish(ist('2026-12-23T22:00'))).statusCode).toBe(200);
+    const late = await publish(ONE_AM);
+    expect(late.statusCode).toBe(400);
+    expect(late.json().fieldErrors).toHaveProperty('startAt');
     await server.close();
   });
 });

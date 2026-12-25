@@ -216,6 +216,7 @@ export type {
   DiscoverPartnerDto,
   DiscoverPartnerKind,
   DiscoverPartnersQuery,
+  DiscoverPartnersSort,
 } from './contracts/partner.js';
 
 export {
@@ -247,6 +248,7 @@ export {
   discoverPartnerKindSchema,
   discoverPartnerDtoSchema,
   discoverPartnersQuerySchema,
+  discoverPartnersSortSchema,
 } from './contracts/partner.js';
 
 // Onboarding / KYC / Admin Authority

@@ -49,6 +49,9 @@ export default async function partnerDiscoveryRoutes(fastify: FastifyInstance) {
         .discover(actor, organizationId, {
           type: query.type,
           q: query.q,
+          city: query.city,
+          sort: query.sort,
+          page: query.page,
           cursor: query.cursor ?? null,
           limit: query.limit,
         })
@@ -72,7 +75,7 @@ export default async function partnerDiscoveryRoutes(fastify: FastifyInstance) {
           ...(item.stats !== undefined ? { stats: item.stats } : {}),
         })),
         pageInfo: {
-          page: 1,
+          page: query.page ?? 1,
           pageSize: query.limit,
           total: page.total,
           hasNextPage: page.nextCursor !== null,

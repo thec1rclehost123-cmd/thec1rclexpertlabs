@@ -262,6 +262,78 @@ describe('partner discovery', () => {
     await server.close();
   });
 
+  it('finds a partner by the display name on its card', async () => {
+    const server = await buildServer();
+    const mine = await createOrganization(server, 'Display Base');
+    await seedApprovedPartnerOrganization({
+      name: 'Registered Pvt Ltd',
+      slug: `registered-${++keySeq}`,
+      settings: { partnerProfile: { displayName: 'Moonlight Zebra' } },
+    });
+    const response = await server.inject({
+      method: 'GET',
+      url: `/organizations/${mine}/discover-partners?q=moonlight%20zebra`,
+      headers: read(mine),
+    });
+    expect(response.json().items.map((item: { name: string }) => item.name)).toEqual([
+      'Moonlight Zebra',
+    ]);
+    await server.close();
+  });
+
+  it('sorts, filters by city and returns numbered pages', async () => {
+    const server = await buildServer();
+    const mine = await createOrganization(server, 'Paging Base');
+    for (const [name, city] of [
+      ['Pagetest Bravo', 'Pune'],
+      ['pagetest alpha', 'Pune'],
+      ['Pagetest Delta', 'Mumbai'],
+      ['Pagetest Charlie', 'Pune'],
+    ] as const) {
+      await seedApprovedPartnerOrganization({
+        name,
+        slug: `pagetest-${++keySeq}`,
+        settings: { partnerProfile: { city } },
+      });
+    }
+    const list = async (params: string) => {
+      const response = await server.inject({
+        method: 'GET',
+        url: `/organizations/${mine}/discover-partners?type=host&q=pagetest&${params}`,
+        headers: read(mine),
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      const body = response.json();
+      return {
+        names: body.items.map((item: { name: string }) => item.name),
+        pageInfo: body.pageInfo,
+      };
+    };
+    expect(await list('sort=name_asc&city=pune&limit=2&page=1')).toEqual({
+      names: ['pagetest alpha', 'Pagetest Bravo'],
+      pageInfo: { page: 1, pageSize: 2, total: 3, hasNextPage: true },
+    });
+    expect(await list('sort=name_asc&city=pune&limit=2&page=2')).toEqual({
+      names: ['Pagetest Charlie'],
+      pageInfo: { page: 2, pageSize: 2, total: 3, hasNextPage: false },
+    });
+    expect((await list('sort=name_desc&limit=1')).names).toEqual(['Pagetest Delta']);
+    expect((await list('page=9')).names).toEqual([]);
+    await server.close();
+  });
+
+  it.each(['sort=popular', 'page=0'])('422s on %s', async (params) => {
+    const server = await buildServer();
+    const mine = await createOrganization(server, 'Invalid Query Org');
+    const response = await server.inject({
+      method: 'GET',
+      url: `/organizations/${mine}/discover-partners?${params}`,
+      headers: read(mine),
+    });
+    expect(response.statusCode).toBe(422);
+    await server.close();
+  });
+
   it('refuses to browse for an organization the caller is not in', async () => {
     const server = await buildServer();
     const mine = await createOrganization(server, 'My Org');

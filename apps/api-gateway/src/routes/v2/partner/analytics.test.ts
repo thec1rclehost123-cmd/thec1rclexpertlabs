@@ -15,11 +15,14 @@ import type { MemoryAnalyticsReadModelRepository } from '@c1rcle/core/infrastruc
 import { createV2Services } from '../../../lib/v2-services.js';
 import { seedApprovedPartnerOrganization } from '../../../test-utils/approved-partner-organization.js';
 import { buildPartnerTestServer } from '../../../test-utils/partner-test-server.js';
+import { pinClock } from '../../../test-utils/pinned-clock.js';
 
 import partnerAnalyticsRoutes from './analytics.js';
 import partnerEventRoutes from './events.js';
 import partnerOrganizationRoutes from './organizations.js';
 import partnerVenueRoutes from './venues.js';
+
+pinClock();
 
 /**
  * ─── Partner analytics over HTTP (Phase 1) ───────────────────────────────────

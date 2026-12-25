@@ -223,7 +223,7 @@ async function seedPublishedEvent(
       summary: 'A music night at Sky Bar.',
       description: 'Live music and dancing at Sky Bar for the acceptance scenario.',
       venueId,
-      startAt: new Date(Date.now() - 60_000).toISOString(),
+      startAt: new Date(Date.now() + 60 * 60_000).toISOString(),
     },
   });
   expect(event.statusCode, JSON.stringify(event.json())).toBe(201);
@@ -252,6 +252,17 @@ async function seedPublishedEvent(
   });
   expect(publish.statusCode, JSON.stringify(publish.json())).toBe(200);
   expect(publish.json().isPublic).toBe(true);
+
+  // Events can't be created in the past, so let the start time "arrive" here:
+  // door check-in only opens once the event has begun.
+  const events = services.repos().events;
+  const stored = await events.getById(eventId);
+  if (!stored) throw new Error('Expected the published event');
+  await events.save({
+    ...stored,
+    startAt: new Date(Date.now() - 60_000).toISOString(),
+    version: stored.version + 1,
+  });
 
   return { eventId, tierId, venueId };
 }

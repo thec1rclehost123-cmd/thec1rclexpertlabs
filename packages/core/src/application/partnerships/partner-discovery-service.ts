@@ -25,9 +25,17 @@ import type { ActorContext, ServiceDeps } from '../context.js';
 
 export type DiscoverPartnerKind = 'host' | 'venue' | 'promoter';
 
+export type DiscoverPartnersSort = 'name_asc' | 'name_desc' | 'newest';
+
 export interface DiscoverPartnersQuery {
   type?: DiscoverPartnerKind;
   q?: string;
+  /** Exact city, ignoring case. */
+  city?: string;
+  /** Omitted keeps the storage order. */
+  sort?: DiscoverPartnersSort;
+  /** 1-based page number. Takes priority over `cursor`. */
+  page?: number;
   cursor?: string | null;
   /** 1–100; enforced again by the route schema. */
   limit: number;
@@ -110,12 +118,16 @@ export class PartnerDiscoveryService {
     }
 
     const needle = query.q?.trim().toLowerCase() ?? null;
-    const matchesQ = (name: string): boolean =>
-      needle === null || name.toLowerCase().includes(needle);
+    const matchesQ = (...names: string[]): boolean =>
+      needle === null || names.some((name) => name.toLowerCase().includes(needle));
+    const wantedCity = query.city?.trim().toLowerCase() ?? '';
+    const matchesCity = (city: string | null): boolean =>
+      wantedCity === '' || city?.trim().toLowerCase() === wantedCity;
     const wants = (kind: DiscoverPartnerKind): boolean =>
       query.type === undefined || query.type === kind;
 
     const items: DiscoveredPartner[] = [];
+    const createdAtById = new Map<EntityId, string>();
 
     if (wants('host') || wants('promoter')) {
       for (const org of orgs) {
@@ -130,17 +142,23 @@ export class PartnerDiscoveryService {
         let kind: DiscoverPartnerKind | null = null;
         if (wants('host') && capabilities.has('host')) kind = 'host';
         else if (wants('promoter') && capabilities.has('promoter')) kind = 'promoter';
-        if (kind === null || !matchesQ(org.name)) continue;
+        if (kind === null) continue;
         if (org.settings.partnerPrivacy?.profileVisible === false) continue;
         const profile = org.settings.partnerProfile ?? {};
+        // The card shows the display name, so search must match it too.
+        const name = profile.displayName ?? org.name;
+        if (!matchesQ(name, org.name)) continue;
         // A cleared city is stored as '' and means "no city".
-        const city = profile.city?.trim() ?? '';
+        const trimmedCity = profile.city?.trim() ?? '';
+        const city = trimmedCity === '' ? null : trimmedCity;
+        if (!matchesCity(city)) continue;
+        createdAtById.set(org.id, org.createdAt);
         items.push({
           id: org.id,
           kind,
-          name: profile.displayName ?? org.name,
+          name,
           slug: org.slug,
-          city: city === '' ? null : city,
+          city,
           verified: false,
           organizationId: org.id,
           venueId: null,
@@ -169,6 +187,8 @@ export class PartnerDiscoveryService {
         )
           continue;
         if (!matchesQ(venue.public.name)) continue;
+        if (!matchesCity(venue.public.address?.city ?? null)) continue;
+        createdAtById.set(venue.id, venue.createdAt);
         items.push({
           id: venue.id,
           kind: 'venue',
@@ -195,10 +215,29 @@ export class PartnerDiscoveryService {
       }
     }
 
-    // Id-offset cursor over the filtered list (bounded arrays only).
+    if (query.sort) {
+      const { sort } = query;
+      items.sort((a, b) => {
+        const byName = a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
+        const order =
+          sort === 'newest'
+            ? (createdAtById.get(b.id) ?? '').localeCompare(createdAtById.get(a.id) ?? '')
+            : sort === 'name_desc'
+              ? -byName
+              : byName;
+        // The id settles ties, so a partner can't appear on two pages.
+        return order || a.id.localeCompare(b.id);
+      });
+    }
+
+    // Page number, or id-offset cursor, over the filtered list (bounded arrays only).
     const total = items.length;
     const start =
-      query.cursor != null ? items.findIndex((item) => item.id === query.cursor) + 1 : 0;
+      query.page !== undefined
+        ? (query.page - 1) * query.limit
+        : query.cursor != null
+          ? items.findIndex((item) => item.id === query.cursor) + 1
+          : 0;
     const slice = items.slice(start, start + query.limit);
     const last = slice[slice.length - 1];
     const nextCursor = start + query.limit < total && last ? last.id : null;

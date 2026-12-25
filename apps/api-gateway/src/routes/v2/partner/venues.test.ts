@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { createV2Services } from '../../../lib/v2-services.js';
 import { buildPartnerTestServer } from '../../../test-utils/partner-test-server.js';
+import { pinClock } from '../../../test-utils/pinned-clock.js';
 
 import partnerEventRoutes from './events.js';
 import partnerPartnershipRoutes from './partnerships.js';
 import partnerVenueRoutes from './venues.js';
+
+pinClock();
 
 const buildServer = () =>
   buildPartnerTestServer({ routes: [partnerVenueRoutes, partnerPartnershipRoutes] });
@@ -592,6 +595,27 @@ describe('V2 partners venues slice — profile, calendar, menu, availability', (
     expect(calendar.json()).toContainEqual(
       expect.objectContaining({ id: response.json().id, status: 'blocked' }),
     );
+    await server.close();
+  });
+
+  it('refuses to block a time that is over, but allows one that has begun', async () => {
+    const server = await buildServer();
+    const { id } = await createVenue(server);
+    const block = (startTime: string, endTime: string) =>
+      server.inject({
+        method: 'POST',
+        url: `/venues/${id}/calendar/blocks`,
+        headers: { ...READ_HEADERS, 'idempotency-key': nextVenueKey() },
+        payload: { label: 'Private event', startTime, endTime },
+      });
+    // The clock is TEST_NOW, 1 Jul 2026 00:00 UTC.
+    const past = await block('2026-06-30T13:30:00.000Z', '2026-06-30T17:30:00.000Z');
+    expect(past.statusCode).toBe(400);
+    expect(past.json().fieldErrors).toEqual({
+      startTime: ["This date and time has passed, so it can't be blocked."],
+    });
+    const begun = await block('2026-06-30T22:00:00.000Z', '2026-07-01T02:00:00.000Z');
+    expect(begun.statusCode, begun.body).toBe(201);
     await server.close();
   });
 

@@ -3,8 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 import { createV2Services } from '../../../lib/v2-services.js';
 import { buildPartnerTestServer } from '../../../test-utils/partner-test-server.js';
+import { pinClock } from '../../../test-utils/pinned-clock.js';
 
 import partnerEventRoutes, { eventToDto } from './events.js';
+
+pinClock();
 
 const buildServer = () => buildPartnerTestServer({ routes: [partnerEventRoutes] });
 

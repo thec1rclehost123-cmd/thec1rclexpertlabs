@@ -324,8 +324,14 @@ export function createVenueBlock(input: {
   endTime: string;
   now?: Date;
 }): VenueSlot {
+  const now = input.now ?? new Date();
   if (new Date(input.endTime) <= new Date(input.startTime)) {
     throw new InvalidOperationError('The end time must be after the start time.');
+  }
+  // Compared with the end, so a venue can still block time that has already begun.
+  if (new Date(input.endTime) <= now) {
+    const message = "This date and time has passed, so it can't be blocked.";
+    throw new InvalidOperationError(message, { startTime: [message] });
   }
   return {
     id: input.id,
@@ -336,7 +342,7 @@ export function createVenueBlock(input: {
     recurring: false,
     status: 'blocked',
     capacityFor: null,
-    ...newVersionedEntity(input.now ?? new Date()),
+    ...newVersionedEntity(now),
   };
 }
 

@@ -395,6 +395,7 @@ describe('notification consumer — producer mapping', () => {
       type: 'event.published',
       title: expect.stringContaining('Sky Night'),
       action: null,
+      data: { eventId: expect.any(String), eventTitle: 'Sky Night' },
     });
   });
 

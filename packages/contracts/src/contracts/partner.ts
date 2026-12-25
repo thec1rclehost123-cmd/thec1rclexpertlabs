@@ -663,9 +663,16 @@ export const discoverPartnerDtoSchema = z.object({
 });
 export type DiscoverPartnerDto = z.infer<typeof discoverPartnerDtoSchema>;
 
+export const discoverPartnersSortSchema = z.enum(['name_asc', 'name_desc', 'newest']);
+export type DiscoverPartnersSort = z.infer<typeof discoverPartnersSortSchema>;
+
 export const discoverPartnersQuerySchema = z.object({
   type: discoverPartnerKindSchema.optional(),
   q: z.string().min(1).max(200).optional(),
+  city: z.string().trim().min(1).max(100).optional(),
+  sort: discoverPartnersSortSchema.optional(),
+  /** 1-based page number. Takes priority over `cursor`. */
+  page: z.coerce.number().int().min(1).max(1000).optional(),
   cursor: z.string().min(1).max(256).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });

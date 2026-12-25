@@ -3,8 +3,11 @@ import { UnauthorizedError } from '@c1rcle/core/domain';
 import { describe, expect, it } from 'vitest';
 
 import { getGatewayConfig } from '../config/index.js';
+import { pinClock } from '../test-utils/pinned-clock.js';
 
 import { actorFromRequest, createV2Services } from './v2-services.js';
+
+pinClock();
 
 function silentLogger() {
   return createLogger({
