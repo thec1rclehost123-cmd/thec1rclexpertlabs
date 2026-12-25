@@ -24,7 +24,7 @@ import { z } from 'zod';
 import type { ScanResult, TicketResolution } from '@c1rcle/core/application';
 import type { ScanLedger } from '@c1rcle/core/domain';
 
-import { runIdempotent } from '../../../lib/v2-idempotency.js';
+import { isRefusal, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
 import { mapDomainError } from '../partner/events.js';
@@ -100,6 +100,9 @@ export default async function phase5ScannerRoutes(fastify: FastifyInstance) {
         commandName: 'door.session.open',
         context: { path: {}, body },
         ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        // The phone is registered before the code is checked. That is safe to
+        // repeat: it registers the same phone again, and a wrong code opens no shift.
+        nothingWasWritten: isRefusal,
         run: async () => {
           // One call starts the whole shift: bind the handset, mint the
           // session, and return the event, its sellable tiers, the gate and

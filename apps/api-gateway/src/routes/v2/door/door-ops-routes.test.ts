@@ -807,6 +807,28 @@ describe('device re-authorization', () => {
     expect(response.json()).toMatchObject({ status: 'active', unboundReason: null });
   });
 
+  it('starts the shift with the right door code after a wrong one, using one key', async () => {
+    const start = (code: string) =>
+      server.inject({
+        method: 'POST',
+        url: '/door/sessions',
+        headers: { ...HEADERS, 'idempotency-key': 'door-code-retry' },
+        payload: {
+          eventId: EVENT_ID,
+          code,
+          deviceId: DEVICE_ID,
+          deviceName: 'Gate iPad',
+          sessionType: 'staff',
+        },
+      });
+    const code = await createDoorCode();
+    expect((await start('C1R-WRONGONE')).statusCode).toBe(404);
+    const opened = await start(code);
+    expect(opened.statusCode, opened.body).toBe(201);
+    // A repeat replays the same shift instead of opening a second one.
+    expect((await start(code)).json().sessionId).toBe(opened.json().sessionId);
+  });
+
   it('starting a shift on an unbound handset is refused, not silently re-bound', async () => {
     await startShift();
     await server.inject({

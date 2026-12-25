@@ -43,7 +43,7 @@ import {
   WRONG_ORGANIZATION_MESSAGE,
   userMessageOf,
 } from '../../../lib/user-messages.js';
-import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
+import { isIdempotencyConflict, isRefusal, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
 
@@ -637,6 +637,7 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
         commandName: 'event.create',
         idempotencyKey: v2Headers['idempotency-key'],
         context: { path: {}, body },
+        nothingWasWritten: isRefusal,
         run: async () => {
           const event = await services.events.create(actor, {
             venueId: body.venueId ?? null,
@@ -862,6 +863,8 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
           commandName: `event.${action}`,
           idempotencyKey: v2Headers['idempotency-key'],
           context: { path: { eventId }, body: {} },
+          // Both check the event first and save it once, as their last step.
+          ...(action === 'review' || action === 'publish' ? { nothingWasWritten: isRefusal } : {}),
           run: async () => {
             const event = await run(actor, eventId);
             const statusCode = action === 'duplicate' ? 201 : 200;

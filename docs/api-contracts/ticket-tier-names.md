@@ -43,8 +43,10 @@ Tier create:
 ## Idempotency-Key
 
 - Retrying a successful create with the same key and body returns the original 201 and tier.
-- After a duplicate-name error, **send a new key** with the corrected name. A key belongs to one exact
-  request, so reusing it returns a 409 without `fieldErrors`.
+- After a duplicate-name error, send the corrected name with **the same key or a new one**. Nothing was
+  saved, so the refused request does not use up its key.
+- Once a create succeeds, its key belongs to that exact request. Reusing it with other details returns
+  a 409 without `fieldErrors`.
 
 ## Existing duplicates
 

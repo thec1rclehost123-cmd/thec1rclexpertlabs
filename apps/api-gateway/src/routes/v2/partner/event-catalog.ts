@@ -34,7 +34,7 @@ import { z } from 'zod';
 
 import type { PromoCode, PromoterAssignment, TablePackage, TicketTier } from '@c1rcle/core/domain';
 
-import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
+import { isIdempotencyConflict, isRefusal, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
 
@@ -456,6 +456,7 @@ export default async function partnerEventCatalogRoutes(fastify: FastifyInstance
         commandName: 'event-ticket-tiers.create',
         idempotencyKey: v2Headers['idempotency-key'],
         context: { path: { eventId }, body },
+        nothingWasWritten: isRefusal,
         run: async () => {
           const tier = await services.catalog.createTier(actor, { eventId, ...body });
           const validated = validateV2Response(
@@ -671,6 +672,7 @@ export default async function partnerEventCatalogRoutes(fastify: FastifyInstance
         commandName: 'event-promo-codes.create',
         idempotencyKey: v2Headers['idempotency-key'],
         context: { path: { eventId }, body },
+        nothingWasWritten: isRefusal,
         run: async () => {
           const promo = await services.catalog.createPromotion(actor, { eventId, ...body });
           const validated = validateV2Response(
@@ -828,6 +830,7 @@ export default async function partnerEventCatalogRoutes(fastify: FastifyInstance
         commandName: 'event-promoter-assignments.create',
         idempotencyKey: v2Headers['idempotency-key'],
         context: { path: { eventId }, body },
+        nothingWasWritten: isRefusal,
         run: async () => {
           const assignment = await services.catalog.assignPromoter(actor, {
             eventId,
