@@ -461,7 +461,14 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
                 <h2>Public profile</h2>
                 <p>This is what partners see when they view your profile.</p>
               </div>
-              {studio === 'venue' && venue ? <VenueIdCard venueId={venue.id} /> : null}
+              {studio === 'venue' && organizationId ? (
+                <IdCard
+                  label="Organization ID"
+                  value={organizationId}
+                  hint="Use this ID when you log in to the Scanner app."
+                />
+              ) : null}
+              {studio === 'venue' && venue ? <IdCard label="Venue ID" value={venue.id} /> : null}
               <div className={styles['mediaRow']}>
                 <label>
                   Profile photo
@@ -728,12 +735,20 @@ export function PartnerWorkspaceSettings({ studio }: { readonly studio: StudioRo
   );
 }
 
-function VenueIdCard({ venueId }: { readonly venueId: string }) {
+function IdCard({
+  label,
+  value,
+  hint,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly hint?: string;
+}) {
   const [copyMessage, setCopyMessage] = useState('');
-  const copyVenueId = async () => {
+  const copyId = async () => {
     try {
-      await navigator.clipboard.writeText(venueId);
-      setCopyMessage('Venue ID copied.');
+      await navigator.clipboard.writeText(value);
+      setCopyMessage(`${label} copied.`);
     } catch {
       setCopyMessage('Copy is unavailable. Select and copy the ID manually.');
     }
@@ -741,10 +756,11 @@ function VenueIdCard({ venueId }: { readonly venueId: string }) {
   return (
     <div className={styles['venueIdCard']}>
       <div className={styles['venueIdValue']}>
-        <span>Venue ID</span>
-        <code>{venueId}</code>
+        <span>{label}</span>
+        <code>{value}</code>
+        {hint ? <small>{hint}</small> : null}
       </div>
-      <button type="button" onClick={() => void copyVenueId()}>
+      <button type="button" aria-label={`Copy ${label}`} onClick={() => void copyId()}>
         Copy
       </button>
       <p role="status" className={styles['venueIdStatus']}>

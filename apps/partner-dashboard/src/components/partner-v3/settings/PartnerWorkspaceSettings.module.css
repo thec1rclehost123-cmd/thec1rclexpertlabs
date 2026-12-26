@@ -470,6 +470,10 @@
   overflow-wrap: anywhere;
   user-select: all;
 }
+.venueIdValue small {
+  color: #bbb;
+  font-size: 12px;
+}
 .venueIdCard button {
   min-height: 38px;
   border: 1px solid #f27035;
