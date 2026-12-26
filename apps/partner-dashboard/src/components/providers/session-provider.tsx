@@ -12,6 +12,7 @@ import {
   setSession,
   useSessionStore,
 } from '@c1rcle/auth';
+import { getClientEnv } from '@c1rcle/config';
 
 import type { User } from '@c1rcle/contracts';
 
@@ -29,6 +30,21 @@ const FOCUS_REFRESH_WINDOW_MS = 5 * 60_000;
  * every full page load when the BFF refresh keeps being rejected (403).
  */
 const BOOTSTRAP_GUARD_KEY = 'c1rcle.session.bootstrap';
+
+/**
+ * True when this app's double-submit CSRF cookie is already present. The
+ * `/api/auth/session` read inside `hydrateSession()` exists only to mint that
+ * cookie (for a session that arrived from another C1RCLE app on the same
+ * host). When login already set it, that read is a redundant serial round
+ * trip in front of `refresh()` on every full page load.
+ */
+function hasAppCsrfCookie(): boolean {
+  if (typeof document === 'undefined') {
+    return false;
+  }
+  const name = `${getClientEnv().NEXT_PUBLIC_APP_ID}.c1rcle.csrf`;
+  return document.cookie.split(';').some((part) => part.trim().startsWith(`${name}=`));
+}
 
 /** Read whether this tab already attempted (and settled) a bootstrap refresh. */
 function bootstrapGuardValue(): string | null {
@@ -78,7 +94,12 @@ export function SessionProvider({ initialUser, children }: SessionProviderProps)
        * the refresh cookie for an in-memory access token.
        */
       setSession(initialUser, null, 0);
-      void hydrateSession().then((recovered) => {
+      // The server already validated the session cookie for `initialUser`, so
+      // when the CSRF cookie exists go straight to the token exchange.
+      // `refresh()` shares one in-flight request, so StrictMode's double
+      // effect does not duplicate it either.
+      const bootstrap = hasAppCsrfCookie() ? refresh() : hydrateSession();
+      void bootstrap.then((recovered) => {
         if (!recovered) {
           markAnonymous();
         }

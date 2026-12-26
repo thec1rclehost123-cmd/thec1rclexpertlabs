@@ -17,6 +17,23 @@ export type WorkspaceType = PartnerAccessDto['partnerType'];
  */
 
 /**
+ * `/access` reads that `filterOrgsByPartnerType` just made, kept only long
+ * enough for the immediately following `resolveLandingPath` call to reuse
+ * instead of repeating the same round trip before the post-login redirect.
+ * Each entry is consumed once and expires quickly; it is a routing hint only,
+ * never an authorization cache (the destination page re-reads `/access`).
+ */
+const RECENT_ACCESS_TTL_MS = 10_000;
+const recentAccess = new Map<string, { access: PartnerAccessDto; at: number }>();
+
+function takeRecentAccess(orgId: string): PartnerAccessDto | null {
+  const entry = recentAccess.get(orgId);
+  recentAccess.delete(orgId);
+  if (!entry || Date.now() - entry.at > RECENT_ACCESS_TTL_MS) return null;
+  return entry.access;
+}
+
+/**
  * Resolves every org's `partnerType` (via the same per-org `/access` endpoint
  * `resolveOrgOverviewPath` uses) and keeps only the ones matching `partnerType` —
  * for a login-time workspace picker to validate its selection against. An org the
@@ -31,6 +48,7 @@ export async function filterOrgsByPartnerType(
     orgs.map(async (org) => {
       try {
         const access = await getPartnerAccess(org.id);
+        recentAccess.set(org.id, { access, at: Date.now() });
         return access.partnerType === partnerType ? org : null;
       } catch {
         return null;
@@ -70,7 +88,7 @@ export async function routeAfterAuth(router: ReturnType<typeof useRouter>): Prom
  */
 export async function resolveLandingPath(orgId: string): Promise<string> {
   try {
-    const access = await getPartnerAccess(orgId);
+    const access = takeRecentAccess(orgId) ?? (await getPartnerAccess(orgId));
     const studio =
       access.partnerType === 'host'
         ? 'host'

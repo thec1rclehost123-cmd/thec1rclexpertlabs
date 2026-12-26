@@ -274,9 +274,14 @@ export function DashboardAuthProvider({ children }: { children: ReactNode }) {
     [orgAccess],
   );
 
+  // A resolved `/access` read for the active org is a server-authorized proof
+  // of the session (the BFF forwards the httpOnly cookie), so the shell does
+  // not also need to wait for the in-memory token exchange to settle. Data
+  // hooks that need the bearer token still gate on `hydrated` themselves and
+  // show their own skeletons; a failed refresh still clears the session.
   const loading =
     session.isLoading ||
-    !session.isHydrated ||
+    (!session.isHydrated && !hasActiveOrganizationAccess) ||
     (session.isAuthenticated &&
       (orgAccess.isLoading || (dataLoading && !hasActiveOrganizationAccess)));
 

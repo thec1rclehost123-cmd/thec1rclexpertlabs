@@ -477,10 +477,18 @@
 }
 .requestNameRow {
   justify-content: flex-start;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  min-width: 0;
 }
-.requestNameRow .badge {
-  transform: scale(0.82);
-  transform-origin: left center;
+.requestNameRow h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Badge comes from the shared module, so target it structurally. */
+.requestNameRow > :not(h3) {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .requestActions {
   display: flex;
@@ -574,29 +582,43 @@
   border-radius: 12px;
   background: var(--partner-v3-surface);
 }
-.revokedAccess > summary {
+.revokedAccessToggle {
   display: flex;
+  width: 100%;
   align-items: center;
   gap: 10px;
   padding: 14px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
   color: var(--partner-v3-ink-muted);
   cursor: pointer;
+  font: inherit;
   font-size: 14px;
   font-weight: 650;
-  list-style: none;
+  text-align: left;
+  transition: color 160ms ease;
 }
-.revokedAccess > summary::-webkit-details-marker {
-  display: none;
+.revokedAccessToggle:hover {
+  color: var(--partner-v3-ink);
 }
-.revokedAccess > summary::before {
+.revokedAccessToggle:focus-visible {
+  outline: 2px solid var(--partner-v3-ink-muted);
+  outline-offset: 2px;
+}
+.revokedAccessToggle::before {
   content: '›';
+  display: inline-block;
+  width: 12px;
   font-size: 20px;
-  transition: transform 160ms ease;
+  line-height: 1;
+  text-align: center;
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.revokedAccess[open] > summary::before {
+.revokedAccess[data-open='true'] .revokedAccessToggle::before {
   transform: rotate(90deg);
 }
-.revokedAccess > summary span {
+.revokedAccessToggle span {
   display: inline-grid;
   min-width: 22px;
   height: 22px;
@@ -605,6 +627,28 @@
   background: var(--partner-v3-surface-muted);
   color: var(--partner-v3-ink);
   font-size: 12px;
+}
+.revokedAccessPanel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 200ms ease;
+}
+.revokedAccessPanel > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.revokedAccess[data-open='true'] .revokedAccessPanel {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .revokedAccessToggle::before,
+  .revokedAccessPanel {
+    transition: none;
+  }
 }
 .revokedAccess .requestList {
   padding: 0 12px 12px;
@@ -1852,7 +1896,7 @@
   white-space: nowrap;
 }
 
-/* Staff card details: aligned label/value rows, long emails truncate. */
+/* Staff card details: aligned label/value rows, long emails wrap in full. */
 .staffCard .staffDetails {
   gap: 10px;
   padding-top: 16px;
@@ -1877,9 +1921,7 @@
 }
 .staffDetailValue {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .staffCard .staffCardActions {
   margin-top: 0;

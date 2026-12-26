@@ -3,6 +3,11 @@
 import { motion, useMotionValue, useSpring } from 'framer-motion';
 import { useEffect, useRef } from 'react';
 
+// Max magnetic offset in px. Keep MAX_PULL_X + hover-scale growth below the
+// gap between sibling buttons so neighbours never overlap.
+const MAX_PULL_X = 6;
+const MAX_PULL_Y = 4;
+
 interface MagneticButtonProps {
   children: React.ReactNode;
   className?: string;
@@ -26,15 +31,18 @@ export function MagneticButton({ children, className = '', href, onClick }: Magn
     const handleMouseMove = (e: Event) => {
       const me = e as MouseEvent;
       const rect = button.getBoundingClientRect();
-      const x = me.clientX - rect.left - rect.width / 2;
-      const y = me.clientY - rect.top - rect.height / 2;
+      const halfW = rect.width / 2;
+      const halfH = rect.height / 2;
+      if (halfW === 0 || halfH === 0) return;
 
-      // Only apply magnetic effect if cursor is within 100px
-      const distance = Math.sqrt(x * x + y * y);
-      if (distance < 100) {
-        motionX.set(x * 0.3);
-        motionY.set(y * 0.3);
-      }
+      // Normalise the cursor offset to -1..1 so wide buttons don't drift
+      // further than narrow ones, then cap the pull. An uncapped pull
+      // (30% of the raw offset) moved a ~260px button ~35px, which is far
+      // more than the 12px gap between adjacent CTAs, so it overlapped them.
+      const nx = Math.max(-1, Math.min(1, (me.clientX - rect.left - halfW) / halfW));
+      const ny = Math.max(-1, Math.min(1, (me.clientY - rect.top - halfH) / halfH));
+      motionX.set(nx * MAX_PULL_X);
+      motionY.set(ny * MAX_PULL_Y);
     };
 
     const handleMouseLeave = () => {

@@ -3,10 +3,98 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const COIN_COUNT = 22; // reduced for perf
+
+// Two materials with the same signature render identically, so meshes using
+// them can share one merged draw call.
+const colorKey = (value: unknown) => (value instanceof THREE.Color ? value.getHexString() : '');
+const materialKey = (material: THREE.Material) => {
+  const props = material as unknown as {
+    color?: unknown;
+    emissive?: unknown;
+    specular?: unknown;
+    emissiveIntensity?: unknown;
+    roughness?: unknown;
+    metalness?: unknown;
+    shininess?: unknown;
+    envMap?: unknown;
+  };
+  const envMap = props.envMap;
+  return [
+    material.type,
+    colorKey(props.color),
+    colorKey(props.emissive),
+    colorKey(props.specular),
+    props.emissiveIntensity,
+    props.roughness,
+    props.metalness,
+    props.shininess,
+    material.side,
+    material.opacity,
+    envMap instanceof THREE.Texture ? envMap.uuid : '',
+  ].join('|');
+};
+
+const isMesh = (object: THREE.Object3D): object is THREE.Mesh => object instanceof THREE.Mesh;
+const materialsOf = (mesh: THREE.Mesh): THREE.Material[] =>
+  Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+// Materials with a shader patch (onBeforeCompile replaced) are not merged.
+const isPatchedMaterial = (material: THREE.Material) =>
+  Object.prototype.hasOwnProperty.call(material, 'onBeforeCompile');
+
+// Lays down scene depth with a colour-less material before the lit pass. The
+// lit pass (RenderPass with clear = false) then shades each visible pixel once
+// instead of shading every hidden surface too — with ~25 lights per fragment,
+// that overdraw was most of the GPU time. The polygon offset nudges pre-pass
+// depth back slightly so the same surface always passes the lit pass's
+// LESS_EQUAL test. Output is identical; only hidden work is skipped.
+class DepthPrepass extends Pass {
+  readonly hidden: THREE.Object3D[] = [];
+  private readonly material = new THREE.MeshDepthMaterial({
+    colorWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
+  });
+
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly camera: THREE.Camera,
+  ) {
+    super();
+    this.needsSwap = false;
+  }
+
+  override render(
+    renderer: THREE.WebGLRenderer,
+    _writeBuffer: THREE.WebGLRenderTarget,
+    readBuffer: THREE.WebGLRenderTarget,
+  ) {
+    const autoClear = renderer.autoClear;
+    const overrideMaterial = this.scene.overrideMaterial;
+    renderer.autoClear = true; // clears to the scene background colour + depth
+    this.scene.overrideMaterial = this.material;
+    this.hidden.forEach((object) => {
+      object.visible = false;
+    });
+    renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
+    renderer.render(this.scene, this.camera);
+    this.hidden.forEach((object) => {
+      object.visible = true;
+    });
+    this.scene.overrideMaterial = overrideMaterial;
+    renderer.autoClear = autoClear;
+  }
+
+  override dispose() {
+    this.material.dispose();
+  }
+}
 
 // ── Component ──────────────────────────────────────────────────────
 export function NightclubScene() {
@@ -17,13 +105,19 @@ export function NightclubScene() {
     if (!container) return;
 
     // ── Renderer ──────────────────────────────────────────────────────
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    // antialias is off because the scene is drawn into the bloom composer's
+    // non-multisampled target: canvas MSAA only cost GPU bandwidth here.
+    const renderer = new THREE.WebGLRenderer({
+      antialias: false,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0)); // cap at 1× — biggest perf win
     renderer.shadowMap.enabled = false; // shadows off — not visible at this scale, saves GPU
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.85;
-    container.appendChild(renderer.domElement);
+    // The canvas is attached only after shaders finish compiling (see start()).
 
     // ── Scene & Camera ────────────────────────────────────────────────
     const scene = new THREE.Scene();
@@ -43,7 +137,11 @@ export function NightclubScene() {
 
     // ── Bloom composer ────────────────────────────────────────────────
     const composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
+    const depthPrepass = new DepthPrepass(scene, camera);
+    composer.addPass(depthPrepass);
+    const renderPass = new RenderPass(scene, camera);
+    renderPass.clear = false; // keep the pre-pass depth and background
+    composer.addPass(renderPass);
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(container.clientWidth, container.clientHeight),
       0.38, // strength — reduced, was 0.85
@@ -350,7 +448,9 @@ export function NightclubScene() {
     const beamR = addBeam(4, -7, -0.15);
 
     // ── Disco ball — CubeCamera real reflections ──────────────────────
-    const cubeRT = new THREE.WebGLCubeRenderTarget(256);
+    // 128px faces are already sharper than the ball's on-screen size, and the
+    // PMREM rebuild that follows every cube update scales with this size.
+    const cubeRT = new THREE.WebGLCubeRenderTarget(128);
     (cubeRT.texture as THREE.Texture).type = THREE.HalfFloatType;
     const cubeCamera = new THREE.CubeCamera(0.1, 50, cubeRT);
     cubeCamera.position.set(0, 5.5, -3.5);
@@ -631,22 +731,40 @@ export function NightclubScene() {
       LED_ROWS = 10;
     const ledW = 6.4 / LED_COLS,
       ledH = 4.0 / LED_ROWS;
+    // One instanced draw call instead of 180 meshes. Each pixel used to have
+    //   color    = (0.35, 0.05 + 0.06t, 0)
+    //   emissive = (1, 0.12 + 0.14t, 0.02) × 2.8
+    // The instance colour carries the emissive tint; the shader patch below
+    // applies it to the emissive term, and the base colour is chosen so that
+    // base × instance colour reproduces the original diffuse colour.
     const ledGeo = new THREE.PlaneGeometry(ledW * 0.76, ledH * 0.76);
+    const ledMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(0.35, 0.05 / 0.12, 0.0),
+      emissive: new THREE.Color(1, 1, 1),
+      emissiveIntensity: 2.8,
+    });
+    ledMat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= vColor.rgb;',
+      );
+    };
+    const ledWall = new THREE.InstancedMesh(ledGeo, ledMat, LED_COLS * LED_ROWS);
+    const ledTint = new THREE.Color();
+    const dummyLed = new THREE.Object3D();
     for (let row = 0; row < LED_ROWS; row++) {
       for (let col = 0; col < LED_COLS; col++) {
         const t = col / (LED_COLS - 1);
-        const mat = new THREE.MeshStandardMaterial({
-          color: new THREE.Color(0.35, 0.05 + t * 0.06, 0.0),
-          emissive: new THREE.Color(1.0, 0.12 + t * 0.14, 0.02),
-          emissiveIntensity: 2.8,
-        });
         const px = (col / (LED_COLS - 1) - 0.5) * 6.4;
         const py = 4.2 + (0.5 - row / (LED_ROWS - 1)) * 4.0;
-        const led = new THREE.Mesh(ledGeo, mat);
-        led.position.set(px, py, WALL_Z + 0.12);
-        scene.add(led);
+        const index = row * LED_COLS + col;
+        dummyLed.position.set(px, py, WALL_Z + 0.12);
+        dummyLed.updateMatrix();
+        ledWall.setMatrixAt(index, dummyLed.matrix);
+        ledWall.setColorAt(index, ledTint.setRGB(1.0, 0.12 + t * 0.14, 0.02));
       }
     }
+    scene.add(ledWall);
     // Screen glow
     addPoint(0, 4.5, WALL_Z + 1.5, '#FF5500', 40, 6);
 
@@ -804,22 +922,175 @@ export function NightclubScene() {
       addCrowdPerson(px, pz, depthScale, armUp, i * 0.63);
     });
 
+    // ── Merge static meshes ───────────────────────────────────────────
+    // Walls, truss, fixtures, booth, strips and crowd bodies never move. Baking
+    // them into one mesh per material cuts several hundred draw calls (each one
+    // repeated six times whenever the disco-ball cube camera updates) without
+    // changing what is drawn. Anything animated or transparent is left alone.
+    const animatedMeshes = new Set<THREE.Object3D>([
+      lblL,
+      lblR,
+      discoBall,
+      beamL,
+      beamR,
+      ...curtainPanels,
+      ...crowdFigures.flatMap((fig) => [fig.lArm, fig.rArm]),
+    ]);
+    {
+      scene.updateMatrixWorld(true);
+      const groups = new Map<string, { material: THREE.Material; meshes: THREE.Mesh[] }>();
+      for (const child of scene.children) {
+        if (!isMesh(child) || child instanceof THREE.InstancedMesh) continue;
+        if (animatedMeshes.has(child) || Array.isArray(child.material)) continue;
+        const material = child.material;
+        if (material.transparent || isPatchedMaterial(material)) continue;
+        const key = materialKey(material);
+        const group = groups.get(key);
+        if (group) group.meshes.push(child);
+        else groups.set(key, { material, meshes: [child] });
+      }
+
+      const replacedGeometries = new Set<THREE.BufferGeometry>();
+      const replacedMaterials = new Set<THREE.Material>();
+      groups.forEach(({ material, meshes }) => {
+        if (meshes.length < 2) return;
+        const indexed = meshes.every((mesh) => mesh.geometry.index !== null);
+        const parts = meshes.map((mesh) => {
+          const part = indexed ? mesh.geometry.clone() : mesh.geometry.toNonIndexed();
+          part.applyMatrix4(mesh.matrixWorld);
+          return part;
+        });
+        // Returns null (and logs) if the parts' attributes do not line up.
+        const merged = mergeGeometries(parts, false) as THREE.BufferGeometry | null;
+        parts.forEach((part) => {
+          part.dispose();
+        });
+        if (!merged) return;
+
+        scene.add(new THREE.Mesh(merged, material));
+        meshes.forEach((mesh) => {
+          scene.remove(mesh);
+          replacedGeometries.add(mesh.geometry);
+          materialsOf(mesh).forEach((m) => replacedMaterials.add(m));
+        });
+      });
+
+      // Free whatever the merged-away meshes owned and nothing else still uses.
+      scene.traverse((object) => {
+        if (!isMesh(object)) return;
+        replacedGeometries.delete(object.geometry);
+        materialsOf(object).forEach((m) => replacedMaterials.delete(m));
+      });
+      replacedGeometries.forEach((geometry) => {
+        geometry.dispose();
+      });
+      replacedMaterials.forEach((material) => {
+        material.dispose();
+      });
+    }
+
+    // Transparent meshes must not write depth in the pre-pass, or they would
+    // hide what is behind them.
+    scene.traverse((object) => {
+      if (isMesh(object) && materialsOf(object).some((m) => m.transparent)) {
+        depthPrepass.hidden.push(object);
+      }
+    });
+
     // ── Animation loop ────────────────────────────────────────────────
     const timer = new THREE.Timer();
     let animId = 0;
     let frameCount = 0;
-    let running = true;
+    // Stays false until shaders are compiled and the canvas is attached.
+    let ready = false;
+    let running = false;
     let pageVisible = document.visibilityState === 'visible';
     let sceneVisible = true;
     let lastRenderedAt = 0;
 
+    // ── Adaptive quality ──────────────────────────────────────────────
+    // ~25 lights per fragment make this scene fill-rate bound. On a GPU that
+    // keeps up, nothing below ever triggers and the scene looks exactly as
+    // designed. When the browser's frame rate collapses (the GPU queue is
+    // saturated, which also starves the OS compositor and lags the whole
+    // machine), quality drops one step at a time: first the canvas render
+    // scale (CSS stretches it back; the HTML headline and buttons stay sharp),
+    // then the 30fps cap is applied to the intro too. It never steps back up,
+    // so it cannot oscillate.
+    const basePixelRatio = Math.min(window.devicePixelRatio, 1.0);
+    const QUALITY_STEPS = [
+      { scale: 1, capIntro: false },
+      { scale: 0.85, capIntro: false },
+      { scale: 0.75, capIntro: false },
+      { scale: 0.75, capIntro: true },
+      { scale: 0.6, capIntro: true },
+    ];
+    const SLOW_FRAME_MS = 28; // averaged browser frame interval (< ~36fps)
+    const SAMPLE_WINDOW_MS = 1500;
+    // Remember the step a device settled on, so the next visit starts there
+    // instead of stuttering through the first seconds again.
+    const QUALITY_STORAGE_KEY = 'c1rcle:landing-scene-quality';
+    let qualityIndex = 0;
+    let capIntro = false;
+    let sampleStart = -1;
+    let sampleFrames = 0;
+    let settleUntil = 0;
+
+    const applyQuality = (index: number) => {
+      const step = QUALITY_STEPS[index];
+      if (!step) return;
+      qualityIndex = index;
+      capIntro = step.capIntro;
+      const ratio = basePixelRatio * step.scale;
+      if (renderer.getPixelRatio() !== ratio) {
+        renderer.setPixelRatio(ratio);
+        composer.setPixelRatio(ratio);
+      }
+    };
+
+    try {
+      const saved = Number(window.localStorage.getItem(QUALITY_STORAGE_KEY));
+      if (Number.isInteger(saved) && saved > 0)
+        applyQuality(Math.min(saved, QUALITY_STEPS.length - 1));
+    } catch {
+      // Storage can be unavailable (privacy modes); start at full quality.
+    }
+
+    const trackFrameRate = (frameTime: number) => {
+      // sampleStart is reset to -1 whenever the loop (re)starts. After a step
+      // down, wait for frames already queued on the GPU to drain before
+      // judging the new setting.
+      if (sampleStart < 0 || frameTime < settleUntil) {
+        sampleStart = frameTime;
+        sampleFrames = 0;
+        return;
+      }
+      sampleFrames++;
+      const span = frameTime - sampleStart;
+      if (span < SAMPLE_WINDOW_MS) return;
+
+      const averageInterval = span / sampleFrames;
+      sampleStart = frameTime;
+      sampleFrames = 0;
+      if (averageInterval <= SLOW_FRAME_MS || qualityIndex >= QUALITY_STEPS.length - 1) return;
+
+      applyQuality(qualityIndex + 1);
+      settleUntil = frameTime + 1000;
+      try {
+        window.localStorage.setItem(QUALITY_STORAGE_KEY, String(qualityIndex));
+      } catch {
+        // Not persisted; the scene still adapts on each visit.
+      }
+    };
+
     const animate = (frameTime: number) => {
       if (!running) return;
       animId = requestAnimationFrame(animate);
+      trackFrameRate(frameTime);
 
       // Once the nine-second camera reveal is complete, 30fps keeps the
       // ambience alive while cutting long-session main-thread/GPU work.
-      if (timer.getElapsed() >= 9 && frameTime - lastRenderedAt < 32) return;
+      if ((capIntro || timer.getElapsed() >= 9) && frameTime - lastRenderedAt < 32) return;
       lastRenderedAt = frameTime;
       timer.update(frameTime);
 
@@ -970,7 +1241,7 @@ export function NightclubScene() {
       composer.render();
     };
     const syncAnimation = () => {
-      const shouldRun = pageVisible && sceneVisible;
+      const shouldRun = ready && pageVisible && sceneVisible;
       if (shouldRun === running) return;
 
       running = shouldRun;
@@ -981,6 +1252,7 @@ export function NightclubScene() {
         timer.setTimescale(0);
         timer.update();
         timer.setTimescale(1);
+        sampleStart = -1;
         animId = requestAnimationFrame(animate);
       } else {
         cancelAnimationFrame(animId);
@@ -1002,7 +1274,60 @@ export function NightclubScene() {
 
     document.addEventListener('visibilitychange', onVisibilityChange);
     visibilityObserver.observe(container);
-    animId = requestAnimationFrame(animate);
+
+    // ── Start once shaders are compiled ───────────────────────────────
+    // Compiling ~30 lit shader programs synchronously on the first frames used
+    // to freeze the page for up to a second mid-reveal. compileAsync uses
+    // KHR_parallel_shader_compile so the GPU driver compiles in the background.
+    // The canvas stays detached meanwhile, so the CSS gradient behind it shows
+    // and the reveal still starts from its first frame.
+    let disposed = false;
+    let compiling = true;
+
+    const disposeAll = () => {
+      scene.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        const mesh = object as THREE.Mesh;
+        mesh.geometry.dispose();
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        materials.forEach((material) => {
+          Object.values(material).forEach((value: unknown) => {
+            if (value instanceof THREE.Texture && value !== cubeRT.texture) value.dispose();
+          });
+          material.dispose();
+        });
+      });
+      depthPrepass.dispose();
+      bloomPass.dispose();
+      composer.dispose();
+      renderer.dispose();
+      cubeRT.dispose();
+      if (container.contains(renderer.domElement)) container.removeChild(renderer.domElement);
+    };
+
+    const start = () => {
+      compiling = false;
+      renderer.setRenderTarget(null);
+      if (disposed) {
+        disposeAll();
+        return;
+      }
+      // Warm-up while still hidden: builds the disco-ball reflection and its
+      // PMREM, and compiles the bloom passes, before the first visible frame.
+      discoBall.visible = false;
+      cubeCamera.update(renderer, scene);
+      discoBall.visible = true;
+      composer.render();
+
+      container.appendChild(renderer.domElement);
+      ready = true;
+      syncAnimation();
+    };
+
+    // The scene renders into the composer's target, not the screen, so compile
+    // against it: tone-mapping and colour-space defines must match.
+    renderer.setRenderTarget(composer.readBuffer);
+    renderer.compileAsync(scene, camera).then(start, start);
 
     // ── Resize ────────────────────────────────────────────────────────
     const onResize = () => {
@@ -1016,27 +1341,16 @@ export function NightclubScene() {
     resizeObserver.observe(container);
 
     return () => {
+      disposed = true;
+      ready = false;
       running = false;
       cancelAnimationFrame(animId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       visibilityObserver.disconnect();
       resizeObserver.disconnect();
-      scene.traverse((object) => {
-        if (!(object instanceof THREE.Mesh)) return;
-        const mesh = object as THREE.Mesh;
-        mesh.geometry.dispose();
-        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        materials.forEach((material) => {
-          Object.values(material).forEach((value: unknown) => {
-            if (value instanceof THREE.Texture && value !== cubeRT.texture) value.dispose();
-          });
-          material.dispose();
-        });
-      });
-      composer.dispose();
-      renderer.dispose();
-      cubeRT.dispose();
-      if (container.contains(renderer.domElement)) container.removeChild(renderer.domElement);
+      // compileAsync polls the programs it is waiting on; freeing them now
+      // would make that poll throw, so let start() dispose when it settles.
+      if (!compiling) disposeAll();
     };
   }, []);
 

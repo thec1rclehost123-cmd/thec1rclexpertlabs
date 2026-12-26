@@ -469,6 +469,10 @@
 }
 
 .content {
+  /* Containing block for absolutely positioned descendants (e.g. sr-only
+     labels) so they stay inside this scroller instead of stretching the
+     document and exposing an empty area below the 100dvh shell. */
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -1406,6 +1410,7 @@
   border: 0;
   background: rgb(16 17 19 / 58%);
   cursor: pointer;
+  animation: partner-v3-fade-in 260ms ease-out both;
 }
 
 .drawer {
@@ -1420,6 +1425,50 @@
   background: var(--partner-v3-sidebar);
   color: var(--partner-v3-sidebar-ink);
   box-shadow: 12px 0 30px rgb(0 0 0 / 20%);
+  will-change: transform;
+  animation: partner-v3-drawer-left-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.overlayRoot[data-state='closed'] {
+  pointer-events: none;
+}
+.overlayRoot[data-state='closed'] .overlayScrim {
+  animation: partner-v3-fade-out 220ms ease-in both;
+}
+.overlayRoot[data-state='closed'] .drawer {
+  animation: partner-v3-drawer-left-out 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes partner-v3-drawer-left-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes partner-v3-drawer-left-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes partner-v3-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .overlayScrim,
+  .drawer,
+  .overlayRoot[data-state='closed'] .overlayScrim,
+  .overlayRoot[data-state='closed'] .drawer {
+    animation: none;
+  }
 }
 
 .drawerHeader {

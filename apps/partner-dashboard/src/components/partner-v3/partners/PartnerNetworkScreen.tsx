@@ -317,6 +317,7 @@ function StaffList({
   const [revokingMemberCandidate, setRevokingMemberCandidate] = useState<StaffMember | null>(null);
   const [reinvitingCandidate, setReinvitingCandidate] = useState<StaffInvite | null>(null);
   const [revokingInviteCandidate, setRevokingInviteCandidate] = useState<StaffInvite | null>(null);
+  const [revokedOpen, setRevokedOpen] = useState(false);
   // Resend is self-contained here: one call, one short notice per invite.
   const [resendingInviteId, setResendingInviteId] = useState<string | null>(null);
   const [resendNotice, setResendNotice] = useState<{
@@ -569,45 +570,59 @@ function StaffList({
         />
       ) : null}
       {revokedStaff.length > 0 ? (
-        <details className={styles['revokedAccess']}>
-          <summary>
+        <div className={styles['revokedAccess']} data-open={revokedOpen ? 'true' : 'false'}>
+          <button
+            type="button"
+            className={styles['revokedAccessToggle']}
+            aria-expanded={revokedOpen}
+            aria-controls="revoked-access-panel"
+            onClick={() => {
+              setRevokedOpen((open) => !open);
+            }}
+          >
             Revoked access <span>{revokedStaff.length}</span>
-          </summary>
-          <div className={styles['requestList']}>
-            {revokedStaff.map((item) => (
-              <article className={styles['requestCard']} key={item.id}>
-                <div className={styles['partnerIdentity']}>
-                  <Avatar name={item.email} />
-                  <div>
-                    <div className={styles['requestNameRow']}>
-                      <h3>{item.email}</h3>
-                      <Badge tone="warning">Revoked</Badge>
+          </button>
+          <div
+            id="revoked-access-panel"
+            className={styles['revokedAccessPanel']}
+            inert={!revokedOpen}
+          >
+            <div className={styles['requestList']}>
+              {revokedStaff.map((item) => (
+                <article className={styles['requestCard']} key={item.id}>
+                  <div className={styles['partnerIdentity']}>
+                    <Avatar name={item.email} />
+                    <div>
+                      <div className={styles['requestNameRow']}>
+                        <h3>{item.email}</h3>
+                        <Badge tone="warning">Revoked</Badge>
+                      </div>
+                      <p>
+                        {ROLE_LABELS_DTO[item.role]}
+                        {item.capabilities.length > 0
+                          ? ` · ${formatCapabilities(item.capabilities)}`
+                          : ''}
+                      </p>
                     </div>
-                    <p>
-                      {ROLE_LABELS_DTO[item.role]}
-                      {item.capabilities.length > 0
-                        ? ` · ${formatCapabilities(item.capabilities)}`
-                        : ''}
-                    </p>
                   </div>
-                </div>
-                {canManage ? (
-                  <div className={styles['requestActions']}>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => {
-                        setReinvitingCandidate(item);
-                      }}
-                    >
-                      Add again
-                    </Button>
-                  </div>
-                ) : null}
-              </article>
-            ))}
+                  {canManage ? (
+                    <div className={styles['requestActions']}>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => {
+                          setReinvitingCandidate(item);
+                        }}
+                      >
+                        Add again
+                      </Button>
+                    </div>
+                  ) : null}
+                </article>
+              ))}
+            </div>
           </div>
-        </details>
+        </div>
       ) : null}
       {!canManage ? (
         <p className={styles['dialogNotice']}>

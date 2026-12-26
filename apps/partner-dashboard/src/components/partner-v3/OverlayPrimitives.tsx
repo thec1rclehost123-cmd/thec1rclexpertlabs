@@ -1,9 +1,11 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { CloseIcon } from '@c1rcle/icons';
 
 import { IconButton } from './IconButton';
 import styles from './partner-v3.module.css';
+
+const DRAWER_EXIT_MS = 220;
 
 export function Drawer({
   open,
@@ -20,15 +22,30 @@ export function Drawer({
   readonly children: ReactNode;
 }) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  // Keep the drawer mounted while it animates out, then unmount.
+  const [mounted, setMounted] = useState(open);
 
   useEffect(() => {
-    if (open) closeButtonRef.current?.focus();
+    if (open) {
+      setMounted(true);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setMounted(false), DRAWER_EXIT_MS);
+    return () => window.clearTimeout(timer);
   }, [open]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (open && mounted) closeButtonRef.current?.focus();
+  }, [open, mounted]);
+
+  if (!open && !mounted) return null;
 
   return (
-    <div className={styles['overlayRoot']} role="presentation">
+    <div
+      className={styles['overlayRoot']}
+      role="presentation"
+      data-state={open ? 'open' : 'closed'}
+    >
       <button
         type="button"
         className={styles['overlayScrim']}

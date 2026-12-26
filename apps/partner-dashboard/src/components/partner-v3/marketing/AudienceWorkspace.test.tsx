@@ -4,6 +4,9 @@ import { beforeAll, expect, it, vi } from 'vitest';
 import { AudienceWorkspace } from './AudienceWorkspace';
 import { previewMessage, safePreviewLink } from './BlastComposer';
 
+const push = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
     this.setAttribute('open', '');
@@ -59,6 +62,16 @@ it('filters by event and ticket type through API-backed query controls', () => {
   expect(screen.getByRole('option', { name: 'Night' })).toBeInTheDocument();
   fireEvent.click(tierSelect);
   expect(screen.getByRole('option', { name: 'VIP · Night' })).toBeInTheDocument();
+});
+it('applies filters with client navigation instead of a full page reload', () => {
+  push.mockClear();
+  render(<AudienceWorkspace data={data} studio="host" />);
+  fireEvent.change(screen.getByPlaceholderText('Search attendees by name…'), {
+    target: { value: '  Aisha ' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+  expect(push).toHaveBeenCalledWith('/partner/host/marketing?search=Aisha', { scroll: false });
 });
 it('selects all visible recipients with the compact action', () => {
   render(<AudienceWorkspace data={data} studio="host" />);

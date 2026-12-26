@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState, useTransition } from 'react';
 
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 
@@ -8,6 +10,7 @@ import styles from './audience.module.css';
 import { BlastComposer } from './BlastComposer';
 
 import type { MarketingAudience } from '@c1rcle/contracts/partner-marketing';
+import type { SubmitEvent } from 'react';
 
 const money = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -34,6 +37,21 @@ export function AudienceWorkspace({
   const [composing, setComposing] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(Boolean(search || eventId || tierId));
   const [ticketSegment, setTicketSegment] = useState<'all' | 'single' | 'group'>('all');
+  const router = useRouter();
+  // Navigate client-side so applying filters doesn't reload the whole dashboard
+  // (a full reload re-runs the auth gate and flashes "Authorizing Access").
+  const [applying, startApplying] = useTransition();
+  const applyFilters = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const params = new URLSearchParams();
+    new FormData(event.currentTarget).forEach((value, key) => {
+      if (typeof value === 'string' && value.trim()) params.set(key, value.trim());
+    });
+    const query = params.toString();
+    startApplying(() => {
+      router.push(`/partner/${studio}/marketing${query ? `?${query}` : ''}`, { scroll: false });
+    });
+  };
   const selectVisible = useRef<HTMLInputElement>(null);
   const rows = data.rows.filter((row) => selected.has(row.id));
   const visibleRows = data.rows.filter((row) =>
@@ -66,6 +84,11 @@ export function AudienceWorkspace({
       return next;
     });
   };
+  const activeEvent = eventId ? data.events.find((event) => event.id === eventId) : undefined;
+  const activeTier = tierId ? data.tiers.find((tier) => tier.id === tierId) : undefined;
+  const hasActiveFilters = Boolean(search || eventId || tierId);
+  const holderLabel = data.total === 1 ? 'ticket holder' : 'ticket holders';
+  const clearFiltersHref = `/partner/${studio}/marketing`;
   const nextQuery = new URLSearchParams({
     search,
     eventId,
@@ -90,7 +113,13 @@ export function AudienceWorkspace({
           Compose message
         </button>
       </header>
-      <form className={styles['filters']} method="get" action={`/partner/${studio}/marketing`}>
+      <form
+        className={styles['filters']}
+        method="get"
+        action={`/partner/${studio}/marketing`}
+        aria-busy={applying}
+        onSubmit={applyFilters}
+      >
         <label className={styles['search']}>
           <span>Search attendees by name</span>
           <input
@@ -145,10 +174,66 @@ export function AudienceWorkspace({
                 ]}
               />
             </label>
-            <button type="submit">Apply filters</button>
+            <button
+              className={styles['applyFilters']}
+              type="submit"
+              disabled={applying}
+              data-pending={applying || undefined}
+            >
+              {applying ? (
+                <>
+                  <span className={styles['spinner']} aria-hidden="true" />
+                  Applying…
+                </>
+              ) : (
+                'Apply filters'
+              )}
+            </button>
+            <span className={styles['srOnly']} role="status" aria-live="polite">
+              {applying ? 'Applying filters, loading attendees…' : ''}
+            </span>
           </div>
         ) : null}
       </form>
+      <section className={styles['resultBar']} aria-label="Filter results">
+        <p role="status">
+          {hasActiveFilters ? (
+            <>
+              Showing <strong>{data.total}</strong> current {holderLabel} for
+            </>
+          ) : (
+            <>
+              Showing all <strong>{data.total}</strong> current {holderLabel} across your events
+            </>
+          )}
+        </p>
+        {hasActiveFilters ? (
+          <ul className={styles['activeFilters']}>
+            {activeEvent || eventId ? (
+              <li>
+                <span>Event</span>
+                {activeEvent?.name ?? 'Selected event'}
+              </li>
+            ) : null}
+            {activeTier || tierId ? (
+              <li>
+                <span>Ticket</span>
+                {activeTier?.name ?? 'Selected ticket type'}
+              </li>
+            ) : null}
+            {search ? (
+              <li>
+                <span>Name</span>“{search}”
+              </li>
+            ) : null}
+          </ul>
+        ) : null}
+        {hasActiveFilters ? (
+          <Link className={styles['clearFilters']} href={clearFiltersHref} scroll={false}>
+            Clear filters
+          </Link>
+        ) : null}
+      </section>
       <nav className={styles['segments']} aria-label="Ticket count filter">
         {(
           [
@@ -172,7 +257,13 @@ export function AudienceWorkspace({
       </nav>
       <div className={styles['selection']}>
         <span>
-          <strong>{selected.size} selected</strong> · {data.total} matching current holders
+          {selected.size ? (
+            <>
+              <strong>{selected.size} selected</strong> to message
+            </>
+          ) : (
+            'Select attendees below to send them a message'
+          )}
         </span>
         <div>
           <button type="button" disabled={!visibleRows.length} onClick={toggleVisible}>
@@ -189,12 +280,13 @@ export function AudienceWorkspace({
           </button>
         </div>
       </div>
+      <p className={styles['dataNote']}>
+        <span aria-hidden="true">i</span>
+        Only names and purchase totals are shown here. Phone, email, and demographic details are not
+        available. &ldquo;Select all visible&rdquo; selects attendees on this page only.
+      </p>
       <div className={styles['tableWrap']}>
         <table aria-label="Current event ticket holders">
-          <caption>
-            Names and purchase totals only. This audience endpoint does not provide phone, email, or
-            demographic details. Selection applies to the visible page.
-          </caption>
           <thead>
             <tr>
               <th scope="col" className={styles['selectColumn']}>
@@ -250,7 +342,25 @@ export function AudienceWorkspace({
           </tbody>
         </table>
         {!visibleRows.length ? (
-          <p className={styles['empty']}>No current attendees match these filters.</p>
+          <div className={styles['empty']}>
+            <strong>
+              {hasActiveFilters
+                ? 'No ticket holders match these filters'
+                : 'No current ticket holders yet'}
+            </strong>
+            <p>
+              {hasActiveFilters
+                ? ticketSegment !== 'all' && data.rows.length
+                  ? 'Try the “All” tab, or change the event or ticket type above.'
+                  : 'Try a different event or ticket type, or clear the filters to see everyone.'
+                : 'Attendees appear here once people buy tickets to your events.'}
+            </p>
+            {hasActiveFilters ? (
+              <Link className={styles['clearFilters']} href={clearFiltersHref} scroll={false}>
+                Clear filters
+              </Link>
+            ) : null}
+          </div>
         ) : null}
       </div>
       <div className={styles['pagination']}>
@@ -265,13 +375,13 @@ export function AudienceWorkspace({
           </span>
         )}
         {offset > 0 ? (
-          <a
-            href={`?${new URLSearchParams({ search, eventId, tierId, offset: String(Math.max(0, offset - 50)) })}`}
+          <Link
+            href={`${clearFiltersHref}?${new URLSearchParams({ search, eventId, tierId, offset: String(Math.max(0, offset - 50)) })}`}
           >
             Previous page
-          </a>
+          </Link>
         ) : null}
-        {data.nextOffset !== null ? <a href={`?${nextQuery}`}>Next page</a> : null}
+        {data.nextOffset !== null ? <Link href={`${clearFiltersHref}?${nextQuery}`}>Next page</Link> : null}
       </div>
       {composing ? (
         <BlastComposer
