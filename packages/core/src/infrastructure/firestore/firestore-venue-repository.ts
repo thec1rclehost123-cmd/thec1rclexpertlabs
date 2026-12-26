@@ -4,6 +4,7 @@ import { paginateQuery } from './pagination.js';
 import type { EntityId } from '../../domain/identity.js';
 import type { Venue } from '../../domain/models/venue.js';
 import type {
+  LookupCandidate,
   VenueRepository,
   Page,
   PaginationQuery,
@@ -74,6 +75,22 @@ export class FirestoreVenueRepository implements VenueRepository {
 
   async listAll(query: PaginationQuery): Promise<Page<Venue>> {
     return paginateQuery(this.collection, query, toVenue);
+  }
+
+  async listLookupCandidates(limit: number): Promise<LookupCandidate[]> {
+    const snap = await this.collection
+      .select('public.name', 'public.slug', 'public.address.city')
+      .limit(limit)
+      .get();
+    return snap.docs.map((doc) => {
+      const profile = (doc.data().public ?? {}) as Partial<Venue['public']>;
+      const name = profile.name ?? '';
+      return {
+        id: doc.id,
+        label: name,
+        searchText: [name, profile.slug ?? '', profile.address?.city ?? ''],
+      };
+    });
   }
 
   async save(venue: Venue, _tx?: TxContext | null): Promise<void> {

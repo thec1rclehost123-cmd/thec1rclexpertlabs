@@ -460,6 +460,65 @@ describe('GET /admin/lookup', () => {
     expect(response.json().items).toEqual([{ type: 'user', id: user.id, label: user.email }]);
   });
 
+  it.each(['Sky Bar', 'sky', 'BAR sky', 'skybar', 'sky-bar', 'sky bar mumbai', '  Ský Bar '])(
+    'finds a venue by typing %j',
+    async (q) => {
+      await seedAdmin('admin_a', 'ops');
+      const venue = await seedVenue();
+
+      const response = await server.inject({
+        method: 'GET',
+        url: `/admin/lookup?q=${encodeURIComponent(q)}`,
+        headers: { 'x-user-id': 'admin_a' },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        items: [{ type: 'venue', id: venue.id, label: 'Sky Bar' }],
+      });
+    },
+  );
+
+  it('finds hosts and users by name, and a user by email in any case', async () => {
+    await seedAdmin('admin_a', 'ops');
+    const venue = await seedVenue();
+    const user = seedUser('usr_priya', 'guest');
+    user.name = 'Priya Shah';
+    const lookup = async (q: string) =>
+      (
+        await server.inject({
+          method: 'GET',
+          url: `/admin/lookup?q=${encodeURIComponent(q)}`,
+          headers: { 'x-user-id': 'admin_a' },
+        })
+      ).json().items;
+
+    const org = await services.repos().organizations.getById(venue.organizationId);
+    expect(await lookup(org?.name ?? '')).toEqual([
+      { type: 'organization', id: org?.id, label: org?.name },
+    ]);
+    const userItem = { type: 'user', id: user.id, label: user.email };
+    expect(await lookup('priya')).toEqual([userItem]);
+    expect(await lookup(user.email.toUpperCase())).toEqual([userItem]);
+  });
+
+  it('says what to type when nothing matches', async () => {
+    await seedAdmin('admin_a', 'ops');
+    await seedVenue();
+
+    for (const q of ['no such place', 'AC/DC', '---', 'ab']) {
+      const response = await server.inject({
+        method: 'GET',
+        url: `/admin/lookup?q=${encodeURIComponent(q)}`,
+        headers: { 'x-user-id': 'admin_a' },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        items: [],
+        hint: expect.stringContaining('e.g. "sky bar"'),
+      });
+    }
+  });
+
   it('returns no results for an id that matches nothing', async () => {
     await seedAdmin('admin_a', 'ops');
 

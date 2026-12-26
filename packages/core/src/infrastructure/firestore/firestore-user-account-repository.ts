@@ -1,6 +1,7 @@
 import type { EntityId } from '../../domain/identity.js';
 import type { PlatformUser } from '../../domain/models/platform-user.js';
 import type {
+  LookupCandidate,
   Page,
   PaginationQuery,
   UserAccountRepository,
@@ -42,6 +43,15 @@ export class FirestoreUserAccountRepository implements UserAccountRepository {
     const items = pageSnap.docs.map((doc) => toPlatformUser(doc.id, doc.data()));
     const nextCursor = start + items.length < total ? String(start + items.length) : null;
     return { items, total, nextCursor };
+  }
+
+  async listLookupCandidates(limit: number): Promise<LookupCandidate[]> {
+    const snap = await this.collection.select('name', 'email').limit(limit).get();
+    return snap.docs.map((doc) => {
+      const data = doc.data() as Partial<Pick<PlatformUser, 'name' | 'email'>>;
+      const email = data.email ?? '';
+      return { id: doc.id, label: email, searchText: [data.name ?? '', email] };
+    });
   }
 
   async getById(userId: EntityId): Promise<PlatformUser | null> {

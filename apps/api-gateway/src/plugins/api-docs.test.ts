@@ -212,6 +212,24 @@ describe('API reference (/docs)', () => {
     await app.close();
   });
 
+  it('shows what to type in the admin lookup', async () => {
+    const app = await buildApp({ config: testConfig() });
+    const doc = (await app.inject('/docs/admin/openapi.json')).json<{
+      paths: Record<string, Record<string, OpenApiOperation & { description?: string }>>;
+    }>();
+    const lookup = doc.paths['/api/v2/admin/lookup']?.get;
+    expect(lookup?.description).toContain('sky bar');
+    expect(lookup?.parameters).toContainEqual(
+      expect.objectContaining({
+        name: 'q',
+        in: 'query',
+        description: expect.stringContaining('at least 3 characters'),
+        schema: expect.objectContaining({ examples: expect.arrayContaining(['sky bar']) }),
+      }),
+    );
+    await app.close();
+  });
+
   it('rejects unknown categories and is off in production unless enabled', async () => {
     const app = await buildApp({ config: testConfig() });
     expect((await app.inject('/docs/nope')).statusCode).toBe(404);

@@ -1,6 +1,7 @@
 import type { EntityId } from '../../domain/identity.js';
 import type { PlatformUser } from '../../domain/models/platform-user.js';
 import type {
+  LookupCandidate,
   Page,
   PaginationQuery,
   UserAccountRepository,
@@ -28,6 +29,14 @@ export class MemoryUserAccountRepository implements UserAccountRepository {
 
   async listAll(query: PaginationQuery): Promise<Page<PlatformUser>> {
     return serializeSlice([...this.users.values()], query);
+  }
+
+  async listLookupCandidates(limit: number): Promise<LookupCandidate[]> {
+    return [...this.users.values()].slice(0, limit).map((user) => ({
+      id: user.id,
+      label: user.email,
+      searchText: [user.name, user.email],
+    }));
   }
 
   async getById(userId: EntityId): Promise<PlatformUser | null> {

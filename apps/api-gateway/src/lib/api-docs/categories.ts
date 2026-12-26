@@ -286,6 +286,11 @@ const GUEST_ONLY =
 
 /** Hand-written notes for routes whose behaviour the request schema alone cannot convey. */
 const ROUTE_NOTES: Record<string, ApiDocsRouteNote> = {
+  'GET /admin/lookup': {
+    summary: 'Find a venue, event, host, user or order',
+    description:
+      'Type part of a name: `sky bar` finds the venue "Sky Bar Mumbai". Capitals, accents, punctuation and word order do not matter, and adding the city narrows venues (`sky bar mumbai`). Users are also found by email (`guest@example.com`). Orders need the full booking reference (`C1-1A2B3-C4D5E-6F7A8-B9C0D`) or the order ID. An exact record ID finds any type. Up to 20 matches per type are returned; `hint` says what to type when nothing was found or more matches may exist.',
+  },
   'POST /auth/guest/signup/check': {
     summary: 'Check that registration details are free (guest)',
     description: `${GUEST_ONLY} Step 1 of passwordless guest registration. \`{email, phoneNumber}\` (both required) answers 200 when neither has an account. It sends nothing: the client then has Firebase phone sign-in (GCP Identity Platform) text and check the code.`,

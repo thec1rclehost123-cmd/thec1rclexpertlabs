@@ -112,10 +112,13 @@ flowchart TD
         E5
     end
     subgraph Lk["Global lookup (omnibox)"]
-        L1["POST /admin/lookup?q=… (≥ 3 chars)"]
-        L2["parallel O(1) doc-id fetches: venues · events · organizations · users"]
-        L3["return {type, id, label}[]"]
-        L1 --> L2 --> L3
+        L1["GET /admin/lookup?q=… (≥ 3 chars)"]
+        L2["exact: id · user email · booking reference"]
+        L3["name search: venues · events · organizations · users<br/>max 1000 records read per collection"]
+        L4["return {items: {type, id, label}[], hint?}"]
+        L1 --> L2
+        L2 -->|match| L4
+        L2 -->|no match| L3 --> L4
     end
 ```
 
@@ -154,6 +157,20 @@ flowchart TD
     **same email redaction rule** as `exportUsers` (only super/finance may
     resolve a `platform_user` email) — closes v1's "CSV redacts but audit
     doesn't" hole.
+- **What to type in the lookup** (`globalLookup`):
+
+  | To find | Type | Example |
+  |---|---|---|
+  | Venue | part of the name, optionally the city | `sky bar`, `sky bar mumbai` |
+  | Event / host | part of the title or name | `new year`, `blue room` |
+  | User | part of the name, or the email | `priya`, `guest@example.com` |
+  | Order | full booking reference | `C1-1A2B3-C4D5E-6F7A8-B9C0D` |
+  | Any of these | exact record ID | `onboarding_venue_…` |
+
+  Capitals, accents, punctuation and word order do not matter. `hint` is set
+  when nothing was found, or when more matches may exist (over 20 per type, or
+  a collection larger than the 1000 records read). A venue still waiting for
+  onboarding approval has no venue record yet, so lookup cannot return it.
 
 ---
 
@@ -172,7 +189,7 @@ flowchart TD
 | `getAnalyticsSummary` | 1 | — | — | bounded scan 1000 · `truncated` flag |
 | `exportUsers` | 1 | — | `ADMIN_EXPORT` | PII redaction super/finance only |
 | `exportAudit` | 1 | — | `ADMIN_EXPORT` | self-auditing |
-| `globalLookup` | 1 | — | — | ≥3 chars · parallel doc-id fetch |
+| `globalLookup` | 1 | — | — | ≥3 chars · exact id/email/booking reference, else name search |
 | `resolveTargetNames` | 1 | — | — | PII-aware |
 
 **Route table** (all under `/api/v2`):
@@ -181,7 +198,7 @@ flowchart TD
 |---|---|---|
 | GET | `/admin/venues` · `/admin/events` · `/admin/hosts` · `/admin/users` | directory pages |
 | GET | `/admin/orders` · `/admin/tickets` · `/admin/promotions` · `/admin/promoters` | money/entitlement/catalog reads |
-| GET/POST | `/admin/lookup` | global omnibox |
+| GET | `/admin/lookup` | global omnibox |
 | POST | `/admin/venues/:venueId/suspend` · `/reinstate` | venue actions |
 | POST | `/admin/organizations/:organizationId/suspend` · `/reinstate` | org actions |
 | POST | `/admin/events/:eventId/pause` · `/resume` · `/force-complete` | event actions |

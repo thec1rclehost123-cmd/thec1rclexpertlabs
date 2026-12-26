@@ -521,5 +521,7 @@ export type AdminLookupResultItem = z.infer<typeof adminLookupResultItemSchema>;
 
 export const adminLookupResponseSchema = z.object({
   items: z.array(adminLookupResultItemSchema),
+  /** What to type instead; present when nothing was found or matches may be missing. */
+  hint: z.string().optional(),
 });
 export type AdminLookupResponse = z.infer<typeof adminLookupResponseSchema>;

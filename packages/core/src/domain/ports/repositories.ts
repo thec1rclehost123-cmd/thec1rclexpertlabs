@@ -153,6 +153,15 @@ export interface PaginationQuery {
   limit: number;
 }
 
+/** One record as the admin name search sees it. */
+export interface LookupCandidate {
+  id: EntityId;
+  /** What the result list shows. */
+  label: string;
+  /** Text the search matches against; the first entry is the record's name. */
+  searchText: string[];
+}
+
 // ─── Organization ────────────────────────────────────────────────────────────
 
 export interface OrganizationRepository {
@@ -180,6 +189,8 @@ export interface OrganizationRepository {
   listForMember(userId: EntityId, query: PaginationQuery): Promise<Page<Organization>>;
   /** Platform-wide org directory (admin hosts view) — global, not org-scoped. */
   listAll(query: PaginationQuery): Promise<Page<Organization>>;
+  /** At most `limit` organizations of any status, for the admin name search. */
+  listLookupCandidates(limit: number): Promise<LookupCandidate[]>;
   listMembers(organizationId: EntityId, query: PaginationQuery): Promise<Page<OrganizationMember>>;
   getMember(organizationId: EntityId, userId: EntityId): Promise<OrganizationMember | null>;
   save(org: Organization, tx?: TxContext | null): Promise<void>;
@@ -194,6 +205,8 @@ export interface OrganizationRepository {
 export interface UserAccountRepository {
   /** Platform-wide user directory — global, not org-scoped. */
   listAll(query: PaginationQuery): Promise<Page<PlatformUser>>;
+  /** At most `limit` users for the admin name search. */
+  listLookupCandidates(limit: number): Promise<LookupCandidate[]>;
   getById(userId: EntityId): Promise<PlatformUser | null>;
   /** Exact-match lookup by email — the admin global-lookup's second key besides id. */
   getByEmail(email: string): Promise<PlatformUser | null>;
@@ -318,6 +331,8 @@ export interface VenueRepository {
   listByOrganization(organizationId: EntityId, query: PaginationQuery): Promise<Page<Venue>>;
   /** Platform-wide venue directory (admin venues view) — global, not org-scoped. */
   listAll(query: PaginationQuery): Promise<Page<Venue>>;
+  /** At most `limit` venues of any status, for the admin name search. */
+  listLookupCandidates(limit: number): Promise<LookupCandidate[]>;
   save(venue: Venue, tx?: TxContext | null): Promise<void>;
 }
 
@@ -391,6 +406,8 @@ export interface EventRepository {
   listByVenue(venueId: EntityId, query: PaginationQuery): Promise<Page<Event>>;
   /** Platform-wide event directory (admin events view) — global, includes non-public. */
   listAll(query: PaginationQuery): Promise<Page<Event>>;
+  /** At most `limit` events of any status, for the admin name search. */
+  listLookupCandidates(limit: number): Promise<LookupCandidate[]>;
   listPublic(query: PaginationQuery, includeHistorical?: boolean): Promise<Page<Event>>;
   /** Upcoming public events, ordered by start time and bounded at the query. */
   listUpcomingPublic(startAtOrAfter: string, limit: number): Promise<Event[]>;

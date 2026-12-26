@@ -76,6 +76,7 @@ import type {
   AdmissionClaim,
   ClaimAdmissionOptions,
   EventRepository,
+  LookupCandidate,
   OrganizationRepository,
   VenueRepository,
   SlotRequestRepository,
@@ -178,6 +179,14 @@ export class MemoryEventRepository implements EventRepository {
     return serializeSlice([...this.events.values()], query);
   }
 
+  async listLookupCandidates(limit: number): Promise<LookupCandidate[]> {
+    return [...this.events.values()].slice(0, limit).map((event) => ({
+      id: event.id,
+      label: event.title,
+      searchText: [event.title, event.slug],
+    }));
+  }
+
   async listUpcomingPublic(startAtOrAfter: string, limit: number): Promise<Event[]> {
     const all = [...this.events.values()]
       .filter((e) => e.isPublic && e.startAt >= startAtOrAfter)
@@ -238,6 +247,14 @@ export class MemoryOrganizationRepository implements OrganizationRepository {
 
   async listAll(query: PaginationQuery): Promise<Page<Organization>> {
     return serializeSlice([...this.organizations.values()], query);
+  }
+
+  async listLookupCandidates(limit: number): Promise<LookupCandidate[]> {
+    return [...this.organizations.values()].slice(0, limit).map((org) => ({
+      id: org.id,
+      label: org.name,
+      searchText: [org.name, org.settings.partnerProfile?.displayName ?? '', org.slug],
+    }));
   }
 
   async listMembers(
@@ -311,6 +328,14 @@ export class MemoryVenueRepository implements VenueRepository {
 
   async listAll(query: PaginationQuery): Promise<Page<Venue>> {
     return serializeSlice([...this.venues.values()], query);
+  }
+
+  async listLookupCandidates(limit: number): Promise<LookupCandidate[]> {
+    return [...this.venues.values()].slice(0, limit).map((venue) => ({
+      id: venue.id,
+      label: venue.public.name,
+      searchText: [venue.public.name, venue.public.slug, venue.public.address.city ?? ''],
+    }));
   }
 
   async save(venue: Venue, _tx?: TxContext | null): Promise<void> {

@@ -25,7 +25,7 @@
 | Event pause/resume admin override | `event-actions.ts` (2 POST) | `/events` | TIER1, any admin, `adminOverride` flag |
 | User ban/unban | `user-actions.ts` (2 POST) | `/users` | TIER2, separate `UserBan` aggregate |
 | Admin provisioning + role update | proposal execute endpoints | `/admins` | ADMIN_PROVISION = TIER3; ROLE_UPDATE = TIER3 |
-| Global lookup (omnibox) | `directory.ts` GET /admin/lookup | `/lookup` | O(1) parallel fetch, ≥3 chars |
+| Global lookup (omnibox) | `directory.ts` GET /admin/lookup | `/lookup` | Exact id/email/booking reference, else name search, ≥3 chars |
 | Audit trail + CSV export | `directory.ts` + authority service | `/audit` | target-name resolved at read time |
 | Overview dashboard | aggregate reads | `/` | summary cards, pending queues |
 

@@ -4,6 +4,7 @@ import { sliceArray, paginateQuery } from './pagination.js';
 import type { EntityId } from '../../domain/identity.js';
 import type { Organization, OrganizationMember } from '../../domain/models/organization.js';
 import type {
+  LookupCandidate,
   OrganizationRepository,
   Page,
   PaginationQuery,
@@ -71,6 +72,19 @@ export class FirestoreOrganizationRepository implements OrganizationRepository {
 
   async listAll(query: PaginationQuery): Promise<Page<Organization>> {
     return paginateQuery(this.collection, query, toOrganization);
+  }
+
+  async listLookupCandidates(limit: number): Promise<LookupCandidate[]> {
+    const snap = await this.collection
+      .select('name', 'slug', 'settings.partnerProfile.displayName')
+      .limit(limit)
+      .get();
+    return snap.docs.map((doc) => {
+      const data = doc.data() as Partial<Pick<Organization, 'name' | 'slug' | 'settings'>>;
+      const name = data.name ?? '';
+      const displayName = data.settings?.partnerProfile?.displayName ?? '';
+      return { id: doc.id, label: name, searchText: [name, displayName, data.slug ?? ''] };
+    });
   }
 
   async listMembers(

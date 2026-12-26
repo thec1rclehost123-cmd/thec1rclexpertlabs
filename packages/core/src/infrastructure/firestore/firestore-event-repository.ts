@@ -10,6 +10,7 @@ import type { DomainEvent } from '../../domain/events.js';
 import type { EntityId } from '../../domain/identity.js';
 import type { Event } from '../../domain/models/event.js';
 import type {
+  LookupCandidate,
   EventRepository,
   Page,
   PaginationQuery,
@@ -57,6 +58,15 @@ export class FirestoreEventRepository implements EventRepository {
 
   async listAll(query: PaginationQuery): Promise<Page<Event>> {
     return paginateQuery(this.collection, query, toEvent);
+  }
+
+  async listLookupCandidates(limit: number): Promise<LookupCandidate[]> {
+    const snap = await this.collection.select('title', 'slug').limit(limit).get();
+    return snap.docs.map((doc) => {
+      const data = doc.data() as Partial<Pick<Event, 'title' | 'slug'>>;
+      const title = data.title ?? '';
+      return { id: doc.id, label: title, searchText: [title, data.slug ?? ''] };
+    });
   }
 
   async listPublic(query: PaginationQuery, includeHistorical = false): Promise<Page<Event>> {

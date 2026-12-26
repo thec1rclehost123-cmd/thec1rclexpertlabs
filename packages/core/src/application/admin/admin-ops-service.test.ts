@@ -8,6 +8,7 @@ import { createEventCoverAccount } from '../../domain/models/event-cover.js';
 import { createOrder } from '../../domain/models/order.js';
 import { createOrganization } from '../../domain/models/organization.js';
 import { calculatePricing } from '../../domain/models/pricing.js';
+import { createVenue, suspendVenue } from '../../domain/models/venue.js';
 import { LoggingEmailSender } from '../../domain/ports/email-sender.js';
 import { EchoObjectStorage } from '../../domain/ports/object-storage.js';
 import { MemoryPaymentProvider } from '../../domain/ports/payment-provider.js';
@@ -328,10 +329,42 @@ describe('AdminOperationsService — promoter & settings authority', () => {
     const ops = new AdminOperationsService(deps, authority);
 
     const byId = await ops.globalLookup('admin_ops', 'user_1');
-    expect(byId).toContainEqual({ type: 'user', id: 'user_1', label: 'guest@c1rcle.test' });
+    expect(byId.items).toContainEqual({ type: 'user', id: 'user_1', label: 'guest@c1rcle.test' });
 
     const byEmail = await ops.globalLookup('admin_ops', 'guest@c1rcle.test');
-    expect(byEmail).toContainEqual({ type: 'user', id: 'user_1', label: 'guest@c1rcle.test' });
+    expect(byEmail.items).toContainEqual({
+      type: 'user',
+      id: 'user_1',
+      label: 'guest@c1rcle.test',
+    });
+  });
+
+  it('globalLookup finds a suspended venue beyond the first page, and says when the search was cut short', async () => {
+    const { deps, repositories } = makeDeps();
+    await seedAdmin(repositories.platformAdmins, 'admin_ops', 'ops');
+    const saveVenue = (id: string, name: string) =>
+      repositories.venues.save(
+        createVenue({ id, organizationId: 'org_1', ownerId: 'owner_1', name, slug: id }),
+      );
+    for (let n = 0; n < 150; n += 1) await saveVenue(`filler_${n}`, `Filler ${n}`);
+    await saveVenue('v_last', 'Moonlight Terrace');
+    const lastVenue = await repositories.venues.getById('v_last');
+    if (!lastVenue) throw new Error('Expected the venue to be saved');
+    await repositories.venues.save(suspendVenue(lastVenue));
+    const ops = new AdminOperationsService(deps, new AdminAuthorityService(deps));
+
+    await expect(ops.globalLookup('admin_ops', 'moonlight')).resolves.toEqual({
+      items: [{ type: 'venue', id: 'v_last', label: 'Moonlight Terrace' }],
+    });
+
+    const tooMany = await ops.globalLookup('admin_ops', 'filler');
+    expect(tooMany.items).toHaveLength(20);
+    expect(tooMany.hint).toContain('may be more matches');
+
+    for (let n = 150; n < 1001; n += 1) await saveVenue(`filler_${n}`, `Filler ${n}`);
+    const cutShort = await ops.globalLookup('admin_ops', 'no such place');
+    expect(cutShort.items).toEqual([]);
+    expect(cutShort.hint).toContain('may be more matches');
   });
 
   it('globalLookup finds an order by its guest-safe booking reference', async () => {
@@ -370,11 +403,10 @@ describe('AdminOperationsService — promoter & settings authority', () => {
     const ops = new AdminOperationsService(deps, authority);
 
     if (!order.bookingReference) throw new Error('Expected a booking reference');
-    await expect(ops.globalLookup('admin_ops', order.bookingReference)).resolves.toContainEqual({
-      type: 'order',
-      id: order.id,
-      label: order.bookingReference,
-    });
+    const byReference = await ops.globalLookup('admin_ops', order.bookingReference);
+    expect(byReference.items).toEqual([
+      { type: 'order', id: order.id, label: order.bookingReference },
+    ]);
   });
 
   it('reverses one cover redemption only behind approval and writes one reasoned audit record', async () => {

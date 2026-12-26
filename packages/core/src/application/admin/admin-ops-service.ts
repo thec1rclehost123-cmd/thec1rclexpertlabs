@@ -30,6 +30,15 @@ import { deactivateReferralLink } from '../../domain/models/referral-link.js';
 import { banUser, unbanUser } from '../../domain/models/user-ban.js';
 import { reinstateVenue, suspendVenue } from '../../domain/models/venue.js';
 
+import {
+  canBeDocumentId,
+  LOOKUP_EXAMPLES,
+  LOOKUP_MAX_PER_TYPE,
+  LOOKUP_MIN_CHARS,
+  LOOKUP_SCAN_LIMIT,
+  searchCandidates,
+} from './lookup-search.js';
+
 import type { AdminAuthorityService } from './admin-authority-service.js';
 import type { EntityId } from '../../domain/identity.js';
 import type { Entitlement } from '../../domain/models/entitlement.js';
@@ -55,6 +64,18 @@ export type PlatformUserWithBanStatus = PlatformUser & { isBanned: boolean };
 
 /** Caller context (IP / User-Agent) captured at the route and forwarded into the audit record. */
 export type AdminRequestMeta = AuditRequestMeta;
+
+export interface AdminLookupItem {
+  type: 'venue' | 'event' | 'organization' | 'user' | 'order';
+  id: EntityId;
+  label: string;
+}
+
+export interface AdminLookupResult {
+  items: AdminLookupItem[];
+  /** What to type instead; set when nothing was found or matches may be missing. */
+  hint?: string;
+}
 
 /** Bound on the per-collection scan `getAnalyticsSummary` does — see its doc comment. */
 const ANALYTICS_SCAN_LIMIT = 1000;
@@ -1366,43 +1387,78 @@ export class AdminOperationsService {
   }
 
   /**
-   * Global entity lookup (the "omnibox"). Ported from v1's `lookup/route.js`:
-   * parallel O(1) doc-id fetches across known collections rather than a
-   * scan. Read-only, any admin. Below 3 characters returns no results —
-   * a 1-2 char id lookup is never meaningful, so there is nothing to save
-   * by even issuing the reads.
+   * Global entity lookup (the "omnibox"). Read-only, any admin.
+   *
+   * An exact id, email or booking reference identifies one record, so those
+   * indexed reads run first and win outright. Otherwise the query is treated
+   * as a name and matched against venues, events, organizations and users.
+   * Firestore has no substring query, so that step reads a bounded set per
+   * collection and filters in code; `hint` says so when the bound was hit.
    */
-  async globalLookup(
-    adminUserId: EntityId,
-    query: string,
-  ): Promise<
-    { type: 'venue' | 'event' | 'organization' | 'user' | 'order'; id: EntityId; label: string }[]
-  > {
+  async globalLookup(adminUserId: EntityId, query: string): Promise<AdminLookupResult> {
     await this.authority.requireAdmin(adminUserId);
     const q = query.trim();
-    if (q.length < 3) return [];
+    if (q.length < LOOKUP_MIN_CHARS) {
+      return {
+        items: [],
+        hint: `Type at least ${LOOKUP_MIN_CHARS} characters. ${LOOKUP_EXAMPLES}`,
+      };
+    }
 
-    // An email can never collide with an opaque entity id, so both lookups
-    // run unconditionally rather than branching on `q`'s shape — cheap
-    // (single-field-indexed) and matches v1's parallel by-id + by-email search.
+    const exact = await this.lookupExact(q);
+    if (exact.length > 0) return { items: exact };
+
+    const sources = [
+      { type: 'venue', repo: this.venues },
+      { type: 'event', repo: this.events },
+      { type: 'organization', repo: this.organizations },
+      { type: 'user', repo: this.users },
+    ] as const;
+    const found = await Promise.all(
+      sources.map(async ({ type, repo }) => {
+        // One extra row tells "exactly at the limit" apart from "more exist".
+        const candidates = await repo.listLookupCandidates(LOOKUP_SCAN_LIMIT + 1);
+        const matches = searchCandidates(candidates.slice(0, LOOKUP_SCAN_LIMIT), q);
+        return {
+          items: matches
+            .slice(0, LOOKUP_MAX_PER_TYPE)
+            .map(({ id, label }): AdminLookupItem => ({ type, id, label })),
+          incomplete: candidates.length > LOOKUP_SCAN_LIMIT || matches.length > LOOKUP_MAX_PER_TYPE,
+        };
+      }),
+    );
+
+    const items = found.flatMap((result) => result.items);
+    if (found.some((result) => result.incomplete)) {
+      return {
+        items,
+        hint: `There may be more matches than shown. Type more of the name, or an exact email, booking reference or record ID. ${LOOKUP_EXAMPLES}`,
+      };
+    }
+    return items.length > 0 ? { items } : { items, hint: `No record found. ${LOOKUP_EXAMPLES}` };
+  }
+
+  private async lookupExact(q: string): Promise<AdminLookupItem[]> {
+    const byId = canBeDocumentId(q);
+    const lowerCaseEmail = q.toLowerCase();
     const [venue, event, organization, userById, userByEmail, orderById, orderByReference] =
       await Promise.all([
-        this.venues.getById(q),
-        this.events.getById(q),
-        this.organizations.getById(q),
-        this.users.getById(q),
-        this.users.getByEmail(q),
-        this.orders.getById(q),
+        byId ? this.venues.getById(q) : null,
+        byId ? this.events.getById(q) : null,
+        byId ? this.organizations.getById(q) : null,
+        byId ? this.users.getById(q) : null,
+        this.users
+          .getByEmail(q)
+          .then((user) =>
+            user === null && lowerCaseEmail !== q ? this.users.getByEmail(lowerCaseEmail) : user,
+          ),
+        byId ? this.orders.getById(q) : null,
         this.orders.getByBookingReference(q),
       ]);
     const user = userById ?? userByEmail;
     const order = orderById ?? orderByReference;
 
-    const results: {
-      type: 'venue' | 'event' | 'organization' | 'user' | 'order';
-      id: EntityId;
-      label: string;
-    }[] = [];
+    const results: AdminLookupItem[] = [];
     if (venue) results.push({ type: 'venue', id: venue.id, label: venue.public.name });
     if (event) results.push({ type: 'event', id: event.id, label: event.title });
     if (organization)

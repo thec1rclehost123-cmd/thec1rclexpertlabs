@@ -36,7 +36,16 @@ import type { FastifyInstance } from 'fastify';
 const services = createV2Services();
 
 const directoryQuerySchema = paginationQuerySchema;
-const lookupQuerySchema = z.object({ q: z.string().min(1).max(200) });
+const lookupQuerySchema = z.object({
+  q: z
+    .string()
+    .min(1, 'Type a name, email, booking reference or record ID, e.g. "sky bar"')
+    .max(200)
+    .describe(
+      'What to look for (at least 3 characters): part of a venue, event, host or user name, a user email, a full booking reference, or an exact record ID.',
+    )
+    .meta({ examples: ['sky bar', 'guest@example.com', 'C1-1A2B3-C4D5E-6F7A8-B9C0D'] }),
+});
 
 function listResponse<T>(items: T[], total: number, limit: number, nextCursor: string | null) {
   return {
@@ -248,12 +257,12 @@ export default async function adminDirectoryRoutes(fastify: FastifyInstance) {
       if (userId === undefined) return reply;
       const query = request.query as z.infer<typeof lookupQuerySchema>;
 
-      const items = await services.adminOps
+      const result = await services.adminOps
         .globalLookup(userId, query.q)
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
-      if (items === undefined) return reply;
+      if (result === undefined) return reply;
 
-      const validated = validateV2Response(reply, request, adminLookupResponseSchema, { items });
+      const validated = validateV2Response(reply, request, adminLookupResponseSchema, result);
       if (validated === undefined) return reply;
       return reply.send(validated);
     },
