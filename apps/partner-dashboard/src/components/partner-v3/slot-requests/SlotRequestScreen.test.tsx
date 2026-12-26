@@ -123,6 +123,51 @@ describe('SlotRequestScreen', () => {
     expect(await screen.findByText(/Request declined with a reason/)).toBeInTheDocument();
   });
 
+  it.each(['pending', 'all'] as const)(
+    'says no request has come in when a Venue has none (%s tab)',
+    async (view) => {
+      const data = await fixturePartnerDataSource.getVenueSlotRequests();
+      loadSlotRequestsData.mockResolvedValue({ ...data, requests: [] });
+      render(<SlotRequestScreen direction="incoming" initialView={view} />);
+
+      expect(
+        await screen.findByRole('heading', { name: 'No slot requests yet' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/have been reviewed/)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ['incoming', 'All event slot requests have been reviewed.'],
+    ['outgoing', 'None of your slot requests is waiting for an answer.'],
+  ] as const)(
+    'says nothing is pending when every %s request is answered',
+    async (direction, body) => {
+      const data =
+        direction === 'incoming'
+          ? await fixturePartnerDataSource.getVenueSlotRequests()
+          : await fixturePartnerDataSource.getHostSlotRequests();
+      loadSlotRequestsData.mockResolvedValue({
+        ...data,
+        requests: data.requests.map((request) => ({ ...request, status: 'approved' as const })),
+      });
+      render(<SlotRequestScreen direction={direction} initialView="pending" />);
+
+      expect(
+        await screen.findByRole('heading', { name: 'No pending requests' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(body)).toBeInTheDocument();
+    },
+  );
+
+  it('tells a Host with no requests that none has been sent', async () => {
+    const data = await fixturePartnerDataSource.getHostSlotRequests();
+    loadSlotRequestsData.mockResolvedValue({ ...data, requests: [] });
+    render(<SlotRequestScreen direction="outgoing" initialView="all" />);
+
+    expect(await screen.findByRole('heading', { name: 'No requests sent' })).toBeInTheDocument();
+  });
+
   it('copies the connected Venue public profile link from the empty state', async () => {
     const user = userEvent.setup();
     const data = await fixturePartnerDataSource.getVenueSlotRequests();
