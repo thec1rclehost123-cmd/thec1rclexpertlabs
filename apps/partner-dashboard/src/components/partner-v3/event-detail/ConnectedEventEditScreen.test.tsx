@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiClientError } from '@c1rcle/api-client';
 import { eventOperationsDtoSchema } from '@c1rcle/contracts';
 
 import { ConnectedEventEditScreen } from './ConnectedEventEditScreen';
@@ -33,6 +34,13 @@ vi.mock('@/lib/events/venue-event-repository', () => ({
   updatePartnerEventTicketLimit: updateTierLimit,
   resubmitExternalVenue,
   loadExternalVenueContact,
+}));
+
+const isEventNotEditableError = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/events/event-not-editable-error', () => ({
+  EVENT_NOT_EDITABLE_FALLBACK:
+    'This event was cancelled or archived, so it can no longer be changed.',
+  isEventNotEditableError,
 }));
 
 vi.mock('@/lib/slot-requests/slot-request-repository', () => ({
@@ -89,9 +97,61 @@ beforeEach(() => {
   loadSlotRequests.mockResolvedValue({ requests: [] });
   router.push.mockReset();
   router.refresh.mockReset();
+  isEventNotEditableError.mockReset();
+  isEventNotEditableError.mockResolvedValue(false);
 });
 
 describe('ConnectedEventEditScreen', () => {
+  it('closes edit mode with the backend message when the event was cancelled meanwhile', async () => {
+    const cancelled = new ApiClientError({
+      code: 'conflict',
+      message: 'This event was cancelled and can no longer be edited.',
+      status: 409,
+      requestId: undefined,
+      fieldErrors: undefined,
+    });
+    updateEvent.mockRejectedValueOnce(cancelled);
+    isEventNotEditableError.mockResolvedValueOnce(true);
+
+    render(<ConnectedEventEditScreen event={event} organizationId="org_m3" studio="host" />);
+    fireEvent.change(screen.getByLabelText('Event title'), {
+      target: { value: 'Late change' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This event was cancelled and can no longer be edited.',
+    );
+    expect(isEventNotEditableError).toHaveBeenCalledWith(cancelled, 'org_m3', 'evt_m3');
+    expect(screen.getByRole('heading', { name: "This event can't be edited" })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Event title')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save details' })).not.toBeInTheDocument();
+    expect(updateEvent).toHaveBeenCalledOnce();
+    expect(router.refresh).toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('keeps the editor open for an ordinary save conflict', async () => {
+    updateEvent.mockRejectedValueOnce(
+      new ApiClientError({
+        code: 'conflict',
+        message: 'This was changed somewhere else.',
+        status: 409,
+        requestId: undefined,
+        fieldErrors: undefined,
+      }),
+    );
+
+    render(<ConnectedEventEditScreen event={event} organizationId="org_m3" studio="host" />);
+    fireEvent.change(screen.getByLabelText('Event title'), {
+      target: { value: 'Late change' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This was changed somewhere else.');
+    expect(screen.getByLabelText('Event title')).toBeInTheDocument();
+  });
+
   it('loads and saves Free RSVP and paid limits through the Host editor', async () => {
     const rsvp: TicketTierDto = {
       id: 'tier_rsvp',

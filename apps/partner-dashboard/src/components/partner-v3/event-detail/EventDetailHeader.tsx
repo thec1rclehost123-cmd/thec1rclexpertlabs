@@ -24,11 +24,14 @@ export function EventDetailHeader({
   editHref,
   doorHref,
   accent = 'orange',
+  editable = true,
 }: {
   readonly data: PartnerEventDetailData;
   readonly editHref: string;
   readonly doorHref: string;
   readonly accent?: 'orange' | 'lavender';
+  /** `false` hides Edit for cancelled or archived events. */
+  readonly editable?: boolean;
 }) {
   const metricIcons = [
     <TicketIcon key="tickets" size={14} aria-hidden="true" />,
@@ -69,10 +72,12 @@ export function EventDetailHeader({
             <FixtureBadge dataStatus={data.dataStatus} />
           </div>
           <div className={styles['detailActions']}>
-            <Link className={styles['detailActionSecondary']} href={editHref}>
-              <EditIcon size={14} aria-hidden="true" />
-              Edit
-            </Link>
+            {editable ? (
+              <Link className={styles['detailActionSecondary']} href={editHref}>
+                <EditIcon size={14} aria-hidden="true" />
+                Edit
+              </Link>
+            ) : null}
             <Link className={styles['detailActionPrimary']} href={doorHref}>
               <DoorModeIcon size={15} aria-hidden="true" />
               Door Mode

@@ -1,6 +1,7 @@
 import { CancelEventControl } from '@/components/partner-v3/event-detail/CancelEventControl';
 import { isCancellable } from '@/components/partner-v3/event-detail/event-cancellable';
 import { EventLifecycleActions } from '@/components/partner-v3/event-detail/EventLifecycleActions';
+import { EventPublicationControls } from '@/components/partner-v3/event-detail/EventPublicationControls';
 
 import styles from './VenueLiveEventSummaryScreen.module.css';
 
@@ -131,6 +132,11 @@ export function VenueLiveEventSummaryScreen({
             event={ownedEvent}
             organizationId={ownedEvent.organizationId}
             studio="venue"
+          />
+          <EventPublicationControls
+            event={ownedEvent}
+            organizationId={ownedEvent.organizationId}
+            eventsHref="/partner/venue/events"
           />
           <CancelEventControl event={ownedEvent} organizationId={ownedEvent.organizationId} />
         </section>

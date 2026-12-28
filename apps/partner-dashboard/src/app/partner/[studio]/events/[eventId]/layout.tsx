@@ -7,6 +7,7 @@ import {
 } from '@/components/partner-v3/event-detail/event-workspace-pricing';
 import { EventWorkspaceChrome } from '@/components/partner-v3/event-detail/EventWorkspaceChrome';
 import { VenueEventDetailLayout } from '@/components/venue/event-detail/VenueAssociatedEventLayout';
+import { isEventLocked } from '@/lib/events/event-editability';
 import { formatProductDateTime } from '@/lib/events/event-time';
 import { loadPartnerEvent } from '@/lib/events/load-partner-event';
 import { loadPromoterEvents } from '@/lib/events/load-promoter-events';
@@ -118,6 +119,7 @@ async function EventWorkspaceFrame({
   const event = await loadPartnerEvent(eventId);
   const workspaceEvent: EventWorkspaceModel = {
     id: event.id,
+    editable: !isEventLocked(event),
     title: event.title,
     venue: event.venueName ?? (event.venueId ? 'Venue name unavailable' : 'Venue not specified'),
     dateTime:

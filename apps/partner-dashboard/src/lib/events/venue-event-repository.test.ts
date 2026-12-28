@@ -16,7 +16,9 @@ import {
   eventEndAtFromDraft,
   eventStartAtFromDraft,
   cancelPartnerEvent,
+  deletePartnerEvent,
   publishVenueEvent,
+  unpublishPartnerEvent,
   updatePartnerEventDetails,
   updatePartnerEventTicketLimit,
 } from './venue-event-repository';
@@ -35,9 +37,12 @@ interface PatchOptions extends PostOptions {
 const mocks = vi.hoisted(() => ({
   post: vi.fn<(options: PostOptions) => Promise<unknown>>(),
   patch: vi.fn<(options: PatchOptions) => Promise<unknown>>(),
+  delete: vi.fn<(options: PostOptions) => Promise<unknown>>(),
 }));
 
-vi.mock('@/lib/api/client', () => ({ apiClient: { post: mocks.post, patch: mocks.patch } }));
+vi.mock('@/lib/api/client', () => ({
+  apiClient: { post: mocks.post, patch: mocks.patch, delete: mocks.delete },
+}));
 vi.mock('@/lib/onboarding/uploadToSignedUrl', () => ({
   uploadToSignedUrl: vi.fn((): Promise<string> => Promise.resolve('https://uploads.invalid/mock')),
 }));
@@ -822,5 +827,53 @@ describe('cancelPartnerEvent', () => {
       cancelPartnerEvent('org_m3', 'evt_m3', '   ', 'cancel-intent-m3'),
     ).rejects.toThrow();
     expect(mocks.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('unpublishPartnerEvent', () => {
+  it('sends the tenant-scoped unpublish with its intent key', async () => {
+    mocks.post.mockReset();
+    mocks.post.mockResolvedValueOnce({ id: 'evt_u', status: 'draft' });
+
+    await unpublishPartnerEvent('org_u', 'evt_u/unsafe', 'unpublish-intent');
+
+    const options = mocks.post.mock.calls[0]?.[0];
+    expect(options?.path).toBe('/api/v2/events/evt_u%2Funsafe/unpublish');
+    expect(options?.body).toBeUndefined();
+    expect(options?.headers).toEqual({
+      'x-organization-id': 'org_u',
+      'Idempotency-Key': 'unpublish-intent',
+    });
+  });
+});
+
+describe('deletePartnerEvent', () => {
+  it('sends the tenant-scoped DELETE with its intent key', async () => {
+    mocks.delete.mockReset();
+    mocks.delete.mockResolvedValueOnce(undefined);
+
+    await deletePartnerEvent('org_d', 'evt_d/unsafe', 'delete-intent');
+
+    const options = mocks.delete.mock.calls[0]?.[0];
+    expect(options?.path).toBe('/api/v2/events/evt_d%2Funsafe');
+    expect(options?.headers).toEqual({
+      'x-organization-id': 'org_d',
+      'Idempotency-Key': 'delete-intent',
+    });
+  });
+});
+
+describe('publishVenueEvent onEventCreated', () => {
+  it('reports the created event before a later step fails', async () => {
+    mocks.post.mockReset();
+    mocks.post
+      .mockResolvedValueOnce({ id: 'evt_half', status: 'draft', version: 1 })
+      .mockRejectedValue(new Error('tier failed'));
+    const onEventCreated = vi.fn();
+
+    await expect(
+      publishVenueEvent('org_v', draft, 'workflow-half', { onEventCreated }),
+    ).rejects.toThrow('tier failed');
+    expect(onEventCreated).toHaveBeenCalledWith('evt_half');
   });
 });

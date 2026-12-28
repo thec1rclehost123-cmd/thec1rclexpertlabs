@@ -99,3 +99,32 @@ it('keeps the edit action for an event the Venue organization owns', () => {
   );
   expect(screen.queryByRole('link', { name: 'Door Mode' })).not.toBeInTheDocument();
 });
+
+it.each(['host', 'venue'] as const)(
+  'hides Edit in %s Studio when the event can no longer be edited',
+  (studio) => {
+    const props = {
+      id: 'event-a',
+      ownerType: studio,
+      title: 'Cancelled night',
+      venue: 'Test Venue',
+      dateTime: 'Sun, Nov 29 · 6:00 PM IST',
+      statusLabel: 'Cancelled',
+      artwork: { type: 'gradient', value: 'placeholder' },
+      metrics: [],
+    } as const;
+    const { rerender } = render(
+      <EventWorkspaceChrome studio={studio} event={props} tabs={[]}>
+        <p>Content</p>
+      </EventWorkspaceChrome>,
+    );
+    expect(screen.getByRole('link', { name: 'Edit' })).toBeInTheDocument();
+
+    rerender(
+      <EventWorkspaceChrome studio={studio} event={{ ...props, editable: false }} tabs={[]}>
+        <p>Content</p>
+      </EventWorkspaceChrome>,
+    );
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument();
+  },
+);

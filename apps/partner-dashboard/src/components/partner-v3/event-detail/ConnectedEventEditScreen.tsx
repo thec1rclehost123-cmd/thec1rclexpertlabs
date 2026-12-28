@@ -11,6 +11,10 @@ import { CloseIcon } from '@c1rcle/icons';
 import { ThemedSelect } from '@/components/partner-v3/ThemedSelect';
 import { describeApiError } from '@/lib/api/describe-error';
 import {
+  EVENT_NOT_EDITABLE_FALLBACK,
+  isEventNotEditableError,
+} from '@/lib/events/event-not-editable-error';
+import {
   isoInstantToProductLocalInput,
   productLocalInputToIsoInstant,
 } from '@/lib/events/event-time';
@@ -132,6 +136,8 @@ export function ConnectedEventEditScreen({
   const [externalContact, setExternalContact] = useState({ managerName: '', phone: '', email: '' });
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Set when the event was cancelled or archived while this editor was open. */
+  const [lockedMessage, setLockedMessage] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   const router = useRouter();
@@ -140,6 +146,20 @@ export function ConnectedEventEditScreen({
   const close = useCallback(() => {
     router.push(detailHref);
   }, [router, detailHref]);
+
+  /**
+   * Returns true when the failure means the event can no longer be edited. In
+   * that case edit mode closes, the backend's message is shown, and the route
+   * reloads the event. The save is never retried.
+   */
+  const lockIfNotEditable = async (caught: unknown): Promise<boolean> => {
+    if (!(await isEventNotEditableError(caught, organizationId, event.id))) return false;
+    setLockedMessage(describeApiError(caught, EVENT_NOT_EDITABLE_FALLBACK));
+    setError(null);
+    setMessage(null);
+    router.refresh();
+    return true;
+  };
 
   // Render into <body> once on the client so the workspace's blur layers
   // cannot become the dialog's containing block.
@@ -293,6 +313,7 @@ export function ConnectedEventEditScreen({
       close();
       router.refresh();
     } catch (caught) {
+      if (await lockIfNotEditable(caught)) return;
       setError(describeApiError(caught, 'The event details could not be saved.'));
     } finally {
       setSaving(false);
@@ -323,6 +344,7 @@ export function ConnectedEventEditScreen({
       setVersion(updated.version);
       setMessage('External venue details resubmitted for C1RCLE review.');
     } catch (caught) {
+      if (await lockIfNotEditable(caught)) return;
       setError(describeApiError(caught, 'The external venue request could not be resubmitted.'));
     } finally {
       setResubmittingLocation(false);
@@ -404,6 +426,7 @@ export function ConnectedEventEditScreen({
           : `${tier.name} per-order limit saved.`,
       );
     } catch (caught) {
+      if (await lockIfNotEditable(caught)) return;
       setTierLimitErrors((current) => ({
         ...current,
         [tier.id]: describeApiError(caught, 'The ticket limit could not be saved.'),
@@ -421,6 +444,60 @@ export function ConnectedEventEditScreen({
         : 'Anyone can find this event in C1RCLE discovery.';
 
   if (!mounted) return null;
+
+  if (lockedMessage !== null) {
+    return createPortal(
+      <div className={styles['root']} role="presentation">
+        <button
+          type="button"
+          tabIndex={-1}
+          className={styles['scrim']}
+          aria-label="Close edit event details"
+          onClick={close}
+        />
+        <section
+          ref={panelRef}
+          tabIndex={-1}
+          className={styles['panel']}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="event-edit-title"
+        >
+          <header className={styles['header']}>
+            <div className={styles['headerText']}>
+              <span className={styles['kicker']}>Edit event</span>
+              <h1 id="event-edit-title" className={styles['title']}>
+                This event can&apos;t be edited
+              </h1>
+              <p className={styles['subtitle']}>{savedDraft.title}</p>
+            </div>
+            <button
+              type="button"
+              className={styles['closeButton']}
+              aria-label="Close edit event details"
+              onClick={close}
+            >
+              <CloseIcon size={16} aria-hidden="true" />
+            </button>
+          </header>
+          <div className={styles['body']}>
+            <p role="alert" className={styles['error']}>
+              {lockedMessage}
+            </p>
+          </div>
+          <footer className={styles['footer']}>
+            <div className={styles['footerStatus']}>Your unsaved changes were not applied.</div>
+            <div className={styles['footerActions']}>
+              <Link href={detailHref} className={styles['primaryButton']}>
+                Back to event
+              </Link>
+            </div>
+          </footer>
+        </section>
+      </div>,
+      document.body,
+    );
+  }
 
   return createPortal(
     <div className={styles['root']} role="presentation">
@@ -1087,8 +1164,8 @@ export function ConnectedEventEditScreen({
               'You have unsaved changes.'
             ) : isCancellable(event.status) ? (
               <>
-                To cancel or postpone this event, <Link href={detailHref}>open the event page</Link>
-                .
+                To cancel, postpone or unpublish this event,{' '}
+                <Link href={detailHref}>open the event page</Link>.
               </>
             ) : null}
           </div>

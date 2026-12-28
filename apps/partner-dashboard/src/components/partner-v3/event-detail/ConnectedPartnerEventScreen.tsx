@@ -10,6 +10,7 @@ import { continueApprovedExternalEvent } from '@/lib/events/venue-event-reposito
 import { CancelEventControl } from './CancelEventControl';
 import { ConnectedEventSummary } from './ConnectedEventSummary';
 import { EventLifecycleActions } from './EventLifecycleActions';
+import { EventPublicationControls } from './EventPublicationControls';
 
 import type { EventAnalyticsDto, EventOperationsDto, TicketTierDto } from '@c1rcle/contracts';
 
@@ -160,6 +161,11 @@ export function ConnectedPartnerEventScreen({
             event={event}
             organizationId={organizationId}
             studio={studio === 'venue' ? 'venue' : 'host'}
+          />
+          <EventPublicationControls
+            event={event}
+            organizationId={organizationId}
+            eventsHref={`/partner/${studio === 'venue' ? 'venue' : 'host'}/events`}
           />
           <CancelEventControl event={event} organizationId={organizationId} />
         </section>

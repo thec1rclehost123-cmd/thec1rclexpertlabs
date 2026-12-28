@@ -8,7 +8,7 @@ import { useVenueCalendar } from '@/lib/calendar/use-venue-calendar';
 import { currentMonthKey } from '@/lib/calendar/venue-calendar-repository';
 import { clearDraftPoster } from '@/lib/events/draft-poster-store';
 import { discardHostEventDraft } from '@/lib/events/event-draft-repository';
-import { publishVenueEvent } from '@/lib/events/venue-event-repository';
+import { deletePartnerEvent, publishVenueEvent } from '@/lib/events/venue-event-repository';
 import { useConnectedPromoters } from '@/lib/partner/use-connected-promoters';
 
 import { canSelectEventDate, isPastEventDate } from './event-date-selection';
@@ -124,7 +124,27 @@ export function VenueEventEditorRoute({
       : undefined;
   const publishEvent = async (draft: EventEditorDraft) => {
     workflowKeyRef.current ??= crypto.randomUUID();
-    await publishVenueEvent(organizationId, draft, workflowKeyRef.current);
+    const created: { eventId: string | null } = { eventId: null };
+    try {
+      await publishVenueEvent(organizationId, draft, workflowKeyRef.current, {
+        onEventCreated: (eventId) => {
+          created.eventId = eventId;
+        },
+      });
+    } catch (cause: unknown) {
+      // The event was created but a later step failed. Remove the half-made event; once it is
+      // gone, a new key lets the user submit again (possibly with changed details) instead of
+      // replaying the old one and getting "already sent with different details". If the delete
+      // fails, keep the key so a retry replays the same event rather than making a second one.
+      if (created.eventId) {
+        const deleted = await deletePartnerEvent(organizationId, created.eventId).then(
+          () => true,
+          () => false,
+        );
+        if (deleted) workflowKeyRef.current = null;
+      }
+      throw cause;
+    }
     workflowKeyRef.current = null;
     // The event is already live, so a failed cleanup must not look like a failed publish.
     await Promise.allSettled([

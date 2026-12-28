@@ -66,6 +66,7 @@ export function PartnerEventDetailFrame({
           data={data}
           accent={config.accent}
           editHref={`${baseHref}/edit`}
+          editable={data.event.status !== 'Cancelled' && data.event.status !== 'Archived'}
           doorHref={config.doorHref}
         />
         {activeDetailTab === 'sales' ? (

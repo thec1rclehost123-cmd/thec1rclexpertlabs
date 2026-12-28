@@ -25,6 +25,8 @@ export interface EventWorkspaceTab {
 export interface EventWorkspaceModel {
   readonly id: string;
   readonly ownerType?: 'host' | 'venue';
+  /** `false` hides Edit for cancelled or archived events. */
+  readonly editable?: boolean;
   readonly title: string;
   readonly venue: string;
   readonly dateTime: string;
@@ -49,6 +51,7 @@ export function EventWorkspaceChrome({
   readonly children: ReactNode;
 }) {
   const baseHref = `/partner/${studio}/events/${encodeURIComponent(event.id)}`;
+  const canEdit = event.editable !== false;
 
   return (
     <div className={styles['workspacePage']}>
@@ -89,14 +92,16 @@ export function EventWorkspaceChrome({
                   actions
                 ) : studio === 'host' ? (
                   <div className={styles['actions']}>
-                    <Link href={`${baseHref}/edit`}>
-                      <EditIcon size={14} aria-hidden="true" /> Edit
-                    </Link>
+                    {canEdit ? (
+                      <Link href={`${baseHref}/edit`}>
+                        <EditIcon size={14} aria-hidden="true" /> Edit
+                      </Link>
+                    ) : null}
                     <Link className={styles['primaryAction']} href={`${baseHref}/door`}>
                       <DoorModeIcon size={14} aria-hidden="true" /> Door Mode
                     </Link>
                   </div>
-                ) : studio === 'venue' && event.ownerType === 'venue' ? (
+                ) : studio === 'venue' && event.ownerType === 'venue' && canEdit ? (
                   <div className={styles['actions']}>
                     <Link href={`${baseHref}/edit`}>
                       <EditIcon size={14} aria-hidden="true" /> Edit

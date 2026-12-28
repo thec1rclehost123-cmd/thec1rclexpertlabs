@@ -112,6 +112,7 @@ function build(
     network?: Parameters<typeof toOverviewData>[0]['network'];
     activity?: Parameters<typeof toOverviewData>[0]['activity'];
     recentOrders?: Parameters<typeof toOverviewData>[0]['recentOrders'];
+    studio?: 'host' | 'venue';
   } = {},
 ) {
   return toOverviewData({
@@ -127,6 +128,7 @@ function build(
     activity: over.activity ?? [],
     recentOrders: over.recentOrders === undefined ? [] : over.recentOrders,
     now: NOW,
+    ...(over.studio ? { studio: over.studio } : {}),
   });
 }
 
@@ -195,6 +197,14 @@ describe('toOverviewData', () => {
     });
     expect(data.nextEvent.dateLabel).toBe('16 Nov');
     expect(data.nextEvent.timeLabel).toMatch(/7:00\s*pm/i);
+  });
+
+  it('links event cards to the studio event detail route', () => {
+    const venue = build({ cards: cards([card({ eventId: 'evt 1' })]) });
+    expect(venue.nextEvent.href).toBe('/partner/venue/events/evt%201');
+
+    const host = build({ cards: cards([card({ eventId: 'evt_2' })]), studio: 'host' });
+    expect(host.nextEvent.href).toBe('/partner/host/events/evt_2');
   });
 
   it('marks the data as API-backed, never fixture', () => {

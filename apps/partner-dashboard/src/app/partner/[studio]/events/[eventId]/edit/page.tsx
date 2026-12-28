@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 
 import { ConnectedEventEditScreen } from '@/components/partner-v3/event-detail/ConnectedEventEditScreen';
 import { VenueEventReadOnlySection } from '@/components/venue/event-detail/VenueEventReadOnlySection';
+import { isEventLocked } from '@/lib/events/event-editability';
 import { loadPartnerEvent } from '@/lib/events/load-partner-event';
 import { loadPartnerEventTiers } from '@/lib/events/load-partner-event-tiers';
 import { loadVenueEventDetail } from '@/lib/events/load-venue-event-detail';
@@ -34,6 +35,15 @@ export default async function StudioEventEditPage({
     studio === 'host' ? loadPartnerEventTiers(eventId) : Promise.resolve([]),
   ]);
   if (!organizationId) notFound();
+  // Covers the intercepted edit dialog too, which re-exports this page.
+  if (isEventLocked(event)) {
+    return (
+      <VenueEventReadOnlySection
+        title="This event can't be edited"
+        description="This event was cancelled or archived, so it can't be changed."
+      />
+    );
+  }
   return (
     <ConnectedEventEditScreen
       event={event}

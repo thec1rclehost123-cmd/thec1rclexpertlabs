@@ -35,6 +35,9 @@ export async function VenueEventDetailLayout({
   const workspaceEvent: EventWorkspaceModel = {
     id: event.id,
     ownerType: event.ownerType,
+    // The venue-events response carries no `editable` flag; archived events are
+    // not listed there, so a cancelled status is the only locked state.
+    editable: event.status !== 'cancelled',
     title: event.title,
     venue: event.venueName,
     dateTime: `${dateTime.format(new Date(event.startAt))}${event.endAt ? ` – ${dateTime.format(new Date(event.endAt))}` : ''} IST`,

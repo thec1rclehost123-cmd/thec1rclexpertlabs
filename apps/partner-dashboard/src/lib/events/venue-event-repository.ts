@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import {
   assignPromoterSchema,
   cancelEventSchema,
@@ -178,6 +180,10 @@ export async function publishVenueEvent(
         readonly endAt: string;
       }
     | string,
+  options: {
+    /** Called once the event row exists, so a caller can remove it if a later step fails. */
+    readonly onEventCreated?: (eventId: string) => void;
+  } = {},
 ): Promise<EventDto> {
   const promoRequests = promoRequestsFromDraft(draft);
   const mediaErrors = validateEventMedia(draft);
@@ -270,6 +276,7 @@ export async function publishVenueEvent(
     schema: eventDtoSchema,
     headers: commandHeaders('event'),
   });
+  options.onEventCreated?.(event.id);
 
   const serverTierIds = new Map<string, string>();
   for (const [index, tier] of draft.ticketTiers.entries()) {
@@ -490,6 +497,41 @@ export async function cancelPartnerEvent(
     path: `/api/v2/events/${encodeURIComponent(eventId)}/cancel`,
     body: cancelEventSchema.parse({ reason: reason.trim() }),
     schema: eventDtoSchema,
+    headers: {
+      'x-organization-id': organizationId,
+      'Idempotency-Key': idempotencyKey,
+    },
+  });
+}
+
+/**
+ * Takes a published or sales-paused event off sale and back to draft. The
+ * server refuses when guests already hold tickets; that event must be cancelled.
+ */
+export async function unpublishPartnerEvent(
+  organizationId: string,
+  eventId: string,
+  idempotencyKey = crypto.randomUUID(),
+): Promise<EventDto> {
+  return apiClient.post({
+    path: `/api/v2/events/${encodeURIComponent(eventId)}/unpublish`,
+    schema: eventDtoSchema,
+    headers: {
+      'x-organization-id': organizationId,
+      'Idempotency-Key': idempotencyKey,
+    },
+  });
+}
+
+/** Deletes a draft or in-review event. The server returns no body or the deleted event. */
+export async function deletePartnerEvent(
+  organizationId: string,
+  eventId: string,
+  idempotencyKey = crypto.randomUUID(),
+): Promise<void> {
+  await apiClient.delete({
+    path: `/api/v2/events/${encodeURIComponent(eventId)}`,
+    schema: z.unknown(),
     headers: {
       'x-organization-id': organizationId,
       'Idempotency-Key': idempotencyKey,

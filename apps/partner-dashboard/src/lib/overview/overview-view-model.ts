@@ -131,7 +131,8 @@ export function toOverviewData(input: OverviewViewModelInput): OverviewData {
   const today = toDayKey(now);
 
   const eligibleCards = input.cards.items.filter((card) => isUpcomingEvent(card, now));
-  const events = eligibleCards.map((card) => toEvent(card));
+  const studio = input.studio ?? 'venue';
+  const events = eligibleCards.map((card) => toEvent(card, studio));
   const [nextEvent, ...rest] = events;
 
   return {
@@ -144,7 +145,7 @@ export function toOverviewData(input: OverviewViewModelInput): OverviewData {
       nextEvent ??
       placeholderEvent(
         input.cards.items.some((card) => toEventStatus(card.status) === 'draft'),
-        input.studio ?? 'venue',
+        studio,
       ),
     trends: buildTrends(input),
     recentActivity: buildActivity(input.activity),
@@ -198,7 +199,7 @@ export function formatRelativeOrderTime(value: string, now: Date): string {
 
 // ─── Events ──────────────────────────────────────────────────────────────────
 
-function toEvent(card: OrganizationEventCardDto): OverviewEvent {
+function toEvent(card: OrganizationEventCardDto, studio: 'host' | 'venue'): OverviewEvent {
   return {
     id: card.eventId,
     startAt: card.startAt,
@@ -208,7 +209,7 @@ function toEvent(card: OrganizationEventCardDto): OverviewEvent {
     venue: card.venueName ?? 'Venue to be announced',
     dateLabel: formatDayLabel(card.startAt),
     timeLabel: formatTimeLabel(card.startAt),
-    href: `/events/${encodeURIComponent(card.eventId)}`,
+    href: `/partner/${studio}/events/${encodeURIComponent(card.eventId)}`,
     ...(card.imageUrl ? { imageSrc: card.imageUrl, imageAlt: card.title } : {}),
     status: toEventStatus(card.status),
     sold: card.ticketsSold,
