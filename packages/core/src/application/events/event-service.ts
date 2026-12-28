@@ -15,6 +15,7 @@ import {
   isMaterialEventChange,
 } from '../../domain/models/event-policy.js';
 import {
+  assertEventEditable,
   createEvent,
   transitionEvent,
   transitionEventStatus,
@@ -848,7 +849,7 @@ export class EventService {
   }
 
   async update(actor: ActorContext, command: UpdateEventCommand): Promise<Event> {
-    const event = await this.fetchOwned(actor, command.eventId);
+    const event = await this.fetchEditable(actor, command.eventId);
     if (Object.hasOwn(command.changes, 'imageUrl')) {
       assertGuestReachablePosterUrl(command.changes.imageUrl);
     }
@@ -978,7 +979,7 @@ export class EventService {
 
   /** Request a review pass: allowed only from `draft`/`review` (FSM-guarded). */
   async review(actor: ActorContext, eventId: EntityId): Promise<Event> {
-    const event = await this.fetchOwned(actor, eventId);
+    const event = await this.fetchEditable(actor, eventId);
     if (event.externalLocation && event.externalLocation.review.status !== 'approved')
       throw new InvalidOperationError(
         'C1RCLE must approve the venue before you can send this event for review.',
@@ -1000,7 +1001,7 @@ export class EventService {
    * `scheduled` step only runs from `review`.
    */
   async publish(actor: ActorContext, eventId: EntityId): Promise<Event> {
-    const event = await this.fetchOwned(actor, eventId);
+    const event = await this.fetchEditable(actor, eventId);
     if (event.externalLocation && event.externalLocation.review.status !== 'approved')
       throw new InvalidOperationError(
         'C1RCLE must approve the venue before you can publish this event.',
@@ -1123,7 +1124,7 @@ export class EventService {
     eventId: EntityId,
     submission: Omit<NonNullable<Event['externalLocation']>, 'review'>,
   ): Promise<Event> {
-    const event = await this.fetchOwned(actor, eventId);
+    const event = await this.fetchEditable(actor, eventId);
     if (!actor.capabilities.includes('host'))
       throw new InvalidOperationError('Only the Host can send the venue for review again.');
     const updated = resubmitExternalLocation(event, submission, this.deps.config.clock.now());
@@ -1132,7 +1133,7 @@ export class EventService {
   }
 
   async pauseSales(actor: ActorContext, eventId: EntityId): Promise<Event> {
-    const event = await this.fetchOwned(actor, eventId);
+    const event = await this.fetchEditable(actor, eventId);
     const updated = transitionEvent(event, 'sales_paused', this.deps.config.clock.now());
     if (updated === event) return event;
     await this.repo.save(updated);
@@ -1143,7 +1144,7 @@ export class EventService {
   }
 
   async resumeSales(actor: ActorContext, eventId: EntityId): Promise<Event> {
-    const event = await this.fetchOwned(actor, eventId);
+    const event = await this.fetchEditable(actor, eventId);
     if (event.externalLocation && event.externalLocation.review.status !== 'approved')
       throw new InvalidOperationError(
         'C1RCLE must approve the venue before ticket sales can start again.',
@@ -1444,6 +1445,13 @@ export class EventService {
     if (updated === event) return event;
     await this.repo.save(updated);
     return updated;
+  }
+
+  /** For commands that change the event: checked first, before any other rule or side effect. */
+  private async fetchEditable(actor: ActorContext, eventId: EntityId): Promise<Event> {
+    const event = await this.fetchOwned(actor, eventId);
+    assertEventEditable(event);
+    return event;
   }
 
   private async fetchOwned(actor: ActorContext, eventId: EntityId): Promise<Event> {

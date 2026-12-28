@@ -120,6 +120,13 @@ export class EventNotOnSaleError extends DomainError {
   }
 }
 
+/** A cancelled or archived event is final, so nothing that belongs to it can be changed. */
+export class EventNotEditableError extends DomainError {
+  constructor(status: string) {
+    super(`This event was ${status}, so it can't be changed.`, 'event_not_editable');
+  }
+}
+
 export class TicketTierNotFoundError extends DomainError {
   constructor(tierId: string) {
     super(

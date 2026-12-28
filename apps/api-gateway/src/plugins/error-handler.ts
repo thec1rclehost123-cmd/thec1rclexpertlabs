@@ -3,6 +3,7 @@ import {
   DomainError,
   OrganizationNotFoundError,
   VenueNotFoundError,
+  EventNotEditableError,
   EventNotFoundError,
   SlotRequestNotFoundError,
   TicketTierNotFoundError,
@@ -45,6 +46,7 @@ export function mapDomainError(error: DomainError): {
   ) {
     return { status: 404, code: 'not_found' };
   }
+  if (error instanceof EventNotEditableError) return { status: 409, code: 'event_not_editable' };
   if (error instanceof StateTransitionError) return { status: 409, code: 'conflict' };
   if (error instanceof ConflictError) return { status: 409, code: 'conflict' };
   if (error instanceof InvalidOperationError) return { status: 400, code: 'validation' };

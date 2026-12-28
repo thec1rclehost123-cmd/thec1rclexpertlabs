@@ -44,8 +44,9 @@ Lists are `{ items, pageInfo }` (page-based):
 ~~~
 
 `ApiErrorCode` (the only values that ever appear in `code`):
-`validation | unauthorized | forbidden | not_found | conflict | rate_limited |
-server | network | timeout | aborted | parse | unknown`.
+`validation | unauthorized | forbidden | not_found | conflict |
+event_not_on_sale | event_not_editable | rate_limited | server | network |
+timeout | aborted | parse | unknown`.
 (`network`/`timeout`/`aborted`/`parse`/`unknown` are produced client-side by
 `@c1rcle/api-client`, never sent by the gateway.)
 
@@ -58,6 +59,7 @@ server | network | timeout | aborted | parse | unknown`.
 | 403 | `forbidden` | Permission-denied state — **identical whether or not the resource exists** (IDOR-safe) | No |
 | 404 | `not_found` | Not-found state | No |
 | 409 | `conflict` | Version conflict → refetch + resubmit with the new `version`; idempotency conflict → treat as already-done | No automatic mutation retry |
+| 409 | `event_not_editable` | The event is `cancelled` or `archived`, so every write on it is refused. Show the message and leave edit mode; hide Edit when the event has `editable: false` | No |
 | 429 | `rate_limited` | Honor `Retry-After` (seconds); bounded delayed retry | Bounded, idempotent only |
 | ≥500 | `server` | Generic "something went wrong" + request ID; internals are already stripped server-side | Reads only, bounded |
 

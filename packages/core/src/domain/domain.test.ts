@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { InvalidOperationError, StateTransitionError } from './errors.js';
+import { EventNotEditableError, InvalidOperationError, StateTransitionError } from './errors.js';
 import { transitionStatus } from './fsm.js';
 import { bumpVersion, newVersionedEntity } from './identity.js';
 import {
@@ -147,7 +147,7 @@ describe('event — status machine', () => {
     expect(cancelled.status).toBe('cancelled');
     expect(cancelled.isPublic).toBe(false);
     expect(cancelled.cancellationReason).toBe('venue flooded');
-    expect(() => transitionEvent(cancelled, 'published', LATER)).toThrow(InvalidOperationError);
+    expect(() => transitionEvent(cancelled, 'published', LATER)).toThrow(EventNotEditableError);
   });
 
   it('cancels idempotently', () => {
@@ -178,7 +178,7 @@ describe('event — status machine', () => {
   it('refuses attribute updates once the event is terminal', () => {
     const cancelled = cancelEvent(event, 'venue flooded', LATER);
     expect(() => updateEvent(cancelled, { title: 'Renamed' }, LATER)).toThrow(
-      InvalidOperationError,
+      EventNotEditableError,
     );
 
     let archived = event;
@@ -193,7 +193,9 @@ describe('event — status machine', () => {
       archived = transitionEvent(archived, next, LATER);
     }
     expect(archived.status).toBe('archived');
-    expect(() => updateEvent(archived, { title: 'Renamed' }, LATER)).toThrow(InvalidOperationError);
+    expect(() => updateEvent(archived, { title: 'Renamed' }, LATER)).toThrow(EventNotEditableError);
+    expect(() => transitionEvent(archived, 'published', LATER)).toThrow(EventNotEditableError);
+    expect(() => cancelEvent(archived, 'too late', LATER)).toThrow(EventNotEditableError);
   });
 });
 

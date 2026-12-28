@@ -29,6 +29,7 @@ import {
   type PromoterAssignment,
   type CommissionTerms,
 } from '../../domain/models/event-catalog.js';
+import { assertEventEditable } from '../../domain/models/event.js';
 import { promoterCommissionFitsDistributableValue } from '../../domain/models/ledger.js';
 import { hasCurrentPromoterAgreementAcceptance } from '../../domain/models/promoter-agreement.js';
 import { createTicketAddon } from '../../domain/models/ticket-addon.js';
@@ -230,16 +231,22 @@ export class EventCatalogService {
     return this.deps.repositories.catalog;
   }
 
-  private async assertEventOwned(actor: ActorContext, eventId: EntityId): Promise<void> {
+  private async assertEventOwned(actor: ActorContext, eventId: EntityId): Promise<Event> {
     const events = this.deps.repositories.events;
     const event = await events.getById(eventId);
     if (!event || event.organizationId !== actor.organizationId) {
       throw new EventNotFoundError(eventId);
     }
+    return event;
+  }
+
+  /** For every write. Reads use `assertEventOwned`, so a cancelled event can still be viewed. */
+  private async assertOwnedEventEditable(actor: ActorContext, eventId: EntityId): Promise<void> {
+    assertEventEditable(await this.assertEventOwned(actor, eventId));
   }
 
   async createTier(actor: ActorContext, command: CreateTierCommand): Promise<TicketTier> {
-    await this.assertEventOwned(actor, command.eventId);
+    await this.assertOwnedEventEditable(actor, command.eventId);
     if (command.audienceType === 'STUDENT' || command.audienceType === 'MEMBER')
       throw new InvalidOperationError("This ticket type isn't available yet.");
     // Not in the shared contract: that also validates stored slot requests on read.
@@ -309,7 +316,7 @@ export class EventCatalogService {
       priceInPaise?: number;
     },
   ): Promise<TicketTier> {
-    await this.assertEventOwned(actor, command.eventId);
+    await this.assertOwnedEventEditable(actor, command.eventId);
     const tier = await this.repo.getTierById(command.tierId);
     if (!tier || tier.eventId !== command.eventId || tier.organizationId !== actor.organizationId) {
       throw new EventNotFoundError(command.eventId);
@@ -371,7 +378,7 @@ export class EventCatalogService {
     actor: ActorContext,
     command: CreateTicketAddonCommand,
   ): Promise<TicketAddon> {
-    await this.assertEventOwned(actor, command.eventId);
+    await this.assertOwnedEventEditable(actor, command.eventId);
     const addon = createTicketAddon({
       id: this.deps.config.ids(),
       eventId: command.eventId,
@@ -396,7 +403,7 @@ export class EventCatalogService {
   }
 
   async createPromotion(actor: ActorContext, command: CreatePromotionCommand): Promise<PromoCode> {
-    if (command.eventId !== null) await this.assertEventOwned(actor, command.eventId);
+    if (command.eventId !== null) await this.assertOwnedEventEditable(actor, command.eventId);
     const promo = createPromoCode({
       id: this.deps.config.ids(),
       eventId: command.eventId,
@@ -436,7 +443,7 @@ export class EventCatalogService {
   }
 
   async createTable(actor: ActorContext, command: CreateTableCommand): Promise<TablePackage> {
-    await this.assertEventOwned(actor, command.eventId);
+    await this.assertOwnedEventEditable(actor, command.eventId);
     const table = createTablePackage({
       id: this.deps.config.ids(),
       eventId: command.eventId,
@@ -460,7 +467,7 @@ export class EventCatalogService {
     actor: ActorContext,
     command: AssignPromoterCommand,
   ): Promise<PromoterAssignment> {
-    await this.assertEventOwned(actor, command.eventId);
+    await this.assertOwnedEventEditable(actor, command.eventId);
     // Existing event assignment may target a Host or Venue owner. The Host
     // slot-request picker and approval path pass `host` explicitly instead.
     await this.assertPromoterAssignable(actor, command.promoterId, 'either');

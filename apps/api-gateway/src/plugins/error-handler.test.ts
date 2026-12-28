@@ -1,4 +1,5 @@
 import {
+  EventNotEditableError,
   InternalCheckError,
   InternalConflictError,
   InvalidOperationError,
@@ -71,6 +72,16 @@ describe('messages sent to users', () => {
       expect(response.statusCode).toBe(status);
       expect(response.json().message).toContain(expected);
       expect(response.body).not.toContain(error.message);
+    }
+  });
+
+  it('gives a final event its own code, so a client can tell it from other conflicts', async () => {
+    for (const response of await replies(new EventNotEditableError('cancelled'))) {
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({
+        code: 'event_not_editable',
+        message: "This event was cancelled, so it can't be changed.",
+      });
     }
   });
 

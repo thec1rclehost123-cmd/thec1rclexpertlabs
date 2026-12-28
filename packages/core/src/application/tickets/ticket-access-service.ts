@@ -10,6 +10,7 @@ import {
 } from '../../domain/errors.js';
 import { deterministicDomainEventId, domainEvent } from '../../domain/events.js';
 import { eventSalesUnavailableReason } from '../../domain/models/event-policy.js';
+import { assertEventEditable } from '../../domain/models/event.js';
 import { createTicketAccessCode } from '../../domain/models/ticket-access.js';
 import { requireOrgAccess } from '../context.js';
 
@@ -49,6 +50,7 @@ export class TicketAccessService {
     requireOrgAccess(actor, event.organizationId);
     const userId = actor.userId;
     if (!userId) throw new UnauthorizedError('Please sign in to create access codes.');
+    assertEventEditable(event);
 
     if (
       (command.scope ?? 'tiers') === 'event' &&
@@ -102,6 +104,7 @@ export class TicketAccessService {
     requireOrgAccess(actor, event.organizationId);
     const userId = actor.userId;
     if (!userId) throw new UnauthorizedError('Please sign in to create invitations.');
+    assertEventEditable(event);
     if ((command.scope ?? 'tiers') === 'event' && event.visibilityMode !== 'invited') {
       throw new TicketTierNotFoundError(command.eventId);
     }

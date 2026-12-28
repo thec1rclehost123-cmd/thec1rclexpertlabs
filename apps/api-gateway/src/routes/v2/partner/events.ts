@@ -28,6 +28,7 @@ import {
 import {
   EventNotFoundError,
   ForbiddenError,
+  isTerminalEventStatus,
   promoterAssignmentStatusAt,
 } from '@c1rcle/core/domain';
 import { z } from 'zod';
@@ -255,7 +256,7 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
             ...(body.mapUrl ? { mapUrl: body.mapUrl } : {}),
             contact: body.contact,
           });
-          return { statusCode: 200, body: eventToDto(event) };
+          return { statusCode: 200, body: ownedEventToDto(event) };
         },
       }).catch((error: unknown) => mapDomainError(reply, request, eventId, error));
       if (result === undefined) return reply;
@@ -554,7 +555,7 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
         cursor: query.cursor ?? null,
       });
       const items = page.items.map(({ event, ...operations }) => ({
-        ...eventToDto(event),
+        ...ownedEventToDto(event),
         ...operations,
         venueName: operations.venueName ?? event.externalLocation?.name ?? null,
       }));
@@ -598,7 +599,7 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
         });
       if (event === undefined) return reply;
       const validated = validateV2Response(reply, request, eventOperationsDtoSchema, {
-        ...eventToDto(event.event),
+        ...ownedEventToDto(event.event),
         capacity: event.capacity,
         venueName: event.venueName ?? event.event.externalLocation?.name ?? null,
         ticketsSold: event.ticketsSold,
@@ -678,7 +679,12 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
             visibilityMode: body.visibilityMode,
             addressDisclosure: body.addressDisclosure,
           });
-          const validated = validateV2Response(reply, request, eventDtoSchema, eventToDto(event));
+          const validated = validateV2Response(
+            reply,
+            request,
+            eventDtoSchema,
+            ownedEventToDto(event),
+          );
           if (validated === undefined) throw new Error('v2 response validation failed');
           return { statusCode: 201, body: validated };
         },
@@ -761,7 +767,12 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
             expectedVersion,
             changes: body,
           });
-          const validated = validateV2Response(reply, request, eventDtoSchema, eventToDto(event));
+          const validated = validateV2Response(
+            reply,
+            request,
+            eventDtoSchema,
+            ownedEventToDto(event),
+          );
           if (validated === undefined) throw new Error('v2 response validation failed');
           return { statusCode: 200, body: validated };
         },
@@ -802,7 +813,7 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
         );
       if (preview === undefined) return reply;
       const validated = validateV2Response(reply, request, eventPreviewDtoSchema, {
-        event: eventToDto(preview.event),
+        event: ownedEventToDto(preview.event),
         isPublic: preview.isPublic,
       });
       if (validated === undefined) return reply;
@@ -868,7 +879,12 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
           run: async () => {
             const event = await run(actor, eventId);
             const statusCode = action === 'duplicate' ? 201 : 200;
-            const validated = validateV2Response(reply, request, eventDtoSchema, eventToDto(event));
+            const validated = validateV2Response(
+              reply,
+              request,
+              eventDtoSchema,
+              ownedEventToDto(event),
+            );
             if (validated === undefined) throw new Error('v2 response validation failed');
             return { statusCode, body: validated };
           },
@@ -941,7 +957,12 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
                     ...(body.venueId ? { venueId: body.venueId } : {}),
                   },
                 });
-          const validated = validateV2Response(reply, request, eventDtoSchema, eventToDto(event));
+          const validated = validateV2Response(
+            reply,
+            request,
+            eventDtoSchema,
+            ownedEventToDto(event),
+          );
           if (validated === undefined) throw new Error('v2 response validation failed');
           return { statusCode: 200, body: validated };
         },
@@ -985,7 +1006,12 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
         context: { path: { eventId }, body },
         run: async () => {
           const event = await services.events.cancel(actor, eventId, body.reason);
-          const validated = validateV2Response(reply, request, eventDtoSchema, eventToDto(event));
+          const validated = validateV2Response(
+            reply,
+            request,
+            eventDtoSchema,
+            ownedEventToDto(event),
+          );
           if (validated === undefined) throw new Error('v2 response validation failed');
           return { statusCode: 200, body: validated };
         },
@@ -1001,6 +1027,11 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
       return reply.status(result.statusCode).send(result.body);
     },
   );
+}
+
+/** For the organization that owns the event: adds whether it can still be changed. */
+function ownedEventToDto(event: Event) {
+  return { ...eventToDto(event), editable: !isTerminalEventStatus(event.status) };
 }
 
 /** Converts the core domain Event to the canonical wire DTO. */
@@ -1140,6 +1171,17 @@ export function mapDomainError(
         status: 409,
         message: userMessageOf(request, error, "Tickets for this event aren't on sale right now."),
         code: 'event_not_on_sale',
+        requestId: request.id,
+      }),
+    );
+    return undefined;
+  }
+  if (known?.code === 'event_not_editable') {
+    reply.status(409).send(
+      buildV2ErrorResponse({
+        status: 409,
+        message: userMessageOf(request, error, "This event can't be changed."),
+        code: 'event_not_editable',
         requestId: request.id,
       }),
     );

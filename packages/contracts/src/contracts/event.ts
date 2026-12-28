@@ -207,6 +207,12 @@ export const eventDtoSchema = z.object({
       'temporarily_held',
     ])
     .optional(),
+  /**
+   * False once the event is cancelled or archived: every change is then refused
+   * with 409 `event_not_editable`. Sent only to the organization that owns the
+   * event; omitted from Guest, Promoter and Venue-booking reads.
+   */
+  editable: z.boolean().optional(),
   visibilityMode: eventVisibilityModeSchema,
   addressDisclosure: eventAddressDisclosureSchema.default('public'),
   isPublic: z.boolean(),

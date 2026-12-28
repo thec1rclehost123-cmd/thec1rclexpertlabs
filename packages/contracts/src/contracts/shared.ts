@@ -38,6 +38,7 @@ export type ApiErrorCode =
   | 'not_found'
   | 'conflict'
   | 'event_not_on_sale'
+  | 'event_not_editable'
   | 'rate_limited'
   | 'network'
   | 'timeout'

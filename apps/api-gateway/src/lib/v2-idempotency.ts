@@ -9,6 +9,7 @@ import { type IdempotencyService, type IdempotentResult } from '@c1rcle/core/app
 import {
   ConflictError,
   DeviceNotAuthorizedError,
+  EventNotEditableError,
   EventNotFoundError,
   ForbiddenError,
   IdempotencyConflictError,
@@ -102,6 +103,7 @@ export function stableStringify(value: unknown): string {
 const REFUSALS = [
   ConflictError,
   DeviceNotAuthorizedError,
+  EventNotEditableError,
   EventNotFoundError,
   ForbiddenError,
   InvalidOperationError,

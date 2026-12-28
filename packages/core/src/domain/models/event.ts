@@ -1,4 +1,4 @@
-import { InvalidOperationError } from '../errors.js';
+import { EventNotEditableError, InvalidOperationError } from '../errors.js';
 import { transitionStatus } from '../fsm.js';
 import { newVersionedEntity, bumpVersion } from '../identity.js';
 
@@ -68,14 +68,12 @@ export function isTerminalEventStatus(status: EventStatus): boolean {
 }
 
 /**
- * Rejects attribute updates on a terminal event. `EVENT_TRANSITIONS` already
- * freezes status changes, but `updateEvent` (title/pricing/promo/…) would
- * otherwise still rewrite a cancelled or archived event.
+ * Rejects every change to a terminal event. `EVENT_TRANSITIONS` only freezes
+ * the status; the event's details and the records stored beside it (tickets,
+ * promo codes, promoters, access codes) need this check before they are saved.
  */
-function assertEventMutable(event: Event): void {
-  if (isTerminalEventStatus(event.status)) {
-    throw new InvalidOperationError(`This event is ${event.status}, so it can't be changed.`);
-  }
+export function assertEventEditable(event: Pick<Event, 'status'>): void {
+  if (isTerminalEventStatus(event.status)) throw new EventNotEditableError(event.status);
 }
 
 export interface TicketTierRef {
@@ -390,7 +388,7 @@ interface EventChanges {
 
 /** Controlled attribute update (no status changes here). Bumps version. */
 export function updateEvent(event: Event, changes: EventChanges, now?: Date): Event {
-  assertEventMutable(event);
+  assertEventEditable(event);
   assertEventRefundPolicy(changes.refundPolicy);
   if (changes.entryRules?.reentryAllowed === true)
     throw new InvalidOperationError("Automatic re-entry isn't available yet.");
@@ -423,9 +421,7 @@ export function transitionEventStatus(from: EventStatus, to: EventStatus): Event
  */
 export function transitionEvent(event: Event, to: EventStatus, now?: Date): Event {
   if (event.status === to) return event;
-  if (event.status === 'cancelled') {
-    throw new InvalidOperationError("This event was cancelled, so it can't be changed.");
-  }
+  assertEventEditable(event);
   // Validate BEFORE mutating; StateTransitionError bubbles as a domain error.
   const next = transitionStatus(event.status, to, EVENT_TRANSITIONS);
   const stamped = bumpVersion(event, now ?? new Date());
@@ -442,6 +438,7 @@ export function transitionEvent(event: Event, to: EventStatus, now?: Date): Even
 
 export function cancelEvent(event: Event, reason: string, now?: Date): Event {
   if (event.status === 'cancelled') return event;
+  assertEventEditable(event);
   transitionStatus(event.status, 'cancelled', EVENT_TRANSITIONS);
   const stamped = bumpVersion(event, now ?? new Date());
   return { ...stamped, status: 'cancelled', isPublic: false, cancellationReason: reason };
@@ -483,6 +480,7 @@ export function resubmitExternalLocation(
   submission: Omit<ExternalEventLocation, 'review'>,
   now?: Date,
 ): Event {
+  assertEventEditable(event);
   const location = event.externalLocation;
   if (!location || location.review.status !== 'rejected')
     throw new InvalidOperationError('Only a rejected location can be sent for review again.');
