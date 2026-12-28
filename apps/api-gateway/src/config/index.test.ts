@@ -220,6 +220,21 @@ describe('strict Resend test-recipient configuration', () => {
       ),
     ).toThrow(/allows only the approved founder address/i);
   });
+
+  it('emails everyone from development only when that is switched on', async () => {
+    const load = async (env: NodeJS.ProcessEnv) => {
+      vi.resetModules();
+      return (await import('./index.js')).getGatewayConfig(env);
+    };
+    expect((await load({ NODE_ENV: 'development' })).RESEND_DEV_SEND_TO_ALL).toBe(false);
+    expect(
+      (await load({ NODE_ENV: 'development', RESEND_DEV_SEND_TO_ALL: 'true' }))
+        .RESEND_DEV_SEND_TO_ALL,
+    ).toBe(true);
+    await expect(load({ NODE_ENV: 'development', RESEND_DEV_SEND_TO_ALL: 'yes' })).rejects.toThrow(
+      /RESEND_DEV_SEND_TO_ALL/,
+    );
+  });
 });
 
 describe('allowedBrowserOrigins (CORS_ALLOWED_ORIGINS)', () => {

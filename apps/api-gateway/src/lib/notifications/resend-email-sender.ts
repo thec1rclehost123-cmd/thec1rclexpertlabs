@@ -52,6 +52,7 @@ export class ResendEmailSender implements EmailSender {
     private readonly fromEmail?: string,
     private readonly nonProductionTestRecipient?: string,
     private readonly enforceTestRecipientAllowlist = false,
+    private readonly sendToAllInDevelopment = false,
   ) {}
 
   async sendOtpEmail(recipient: string, code: string): Promise<void> {
@@ -276,6 +277,8 @@ Sign back in to update your application and resubmit.`,
     }
     if (!this.apiKey) return false;
     if (this.nodeEnv === 'production') return true;
+    // Never for `test`: an automated run must not be able to email real people.
+    if (this.nodeEnv === 'development' && this.sendToAllInDevelopment) return true;
     return (
       this.nonProductionTestRecipient !== undefined &&
       recipient.trim().toLowerCase() === this.nonProductionTestRecipient.trim().toLowerCase()

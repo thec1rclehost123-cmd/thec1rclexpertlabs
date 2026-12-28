@@ -365,3 +365,72 @@ describe('ResendEmailSender transactional delivery', () => {
     expect(body.text).not.toContain('door code');
   });
 });
+
+describe('RESEND_DEV_SEND_TO_ALL', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const PARTNER = 'any.partner@example.test';
+
+  function setup(options: {
+    nodeEnv: 'development' | 'test' | 'production';
+    sendToAll: boolean;
+    strict?: boolean;
+    apiKey?: string | undefined;
+  }) {
+    const fetchMock = vi.fn(
+      async (_input: string | URL | Request, _init?: RequestInit) =>
+        new Response(JSON.stringify({ id: 'email_1' }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const sender = new ResendEmailSender(
+      'apiKey' in options ? options.apiKey : 'test-key',
+      options.nodeEnv,
+      noopLogger,
+      'THE C1RCLE <test@example.test>',
+      'approved@example.test',
+      options.strict ?? false,
+      options.sendToAll,
+    );
+    return { sender, fetchMock };
+  }
+
+  it('sends the code to any partner from development when it is on', async () => {
+    const { sender, fetchMock } = setup({ nodeEnv: 'development', sendToAll: true });
+    await expect(sender.sendOtpEmail(PARTNER, '123456')).resolves.toBeUndefined();
+    const body = fetchMock.mock.calls[0]?.[1]?.body;
+    expect(JSON.parse(typeof body === 'string' ? body : '{}')).toMatchObject({ to: PARTNER });
+
+    await expect(
+      sender.sendTransactionalEmail({
+        to: PARTNER,
+        subject: 'Receipt',
+        html: '<p>Safe</p>',
+        idempotencyKey: 'receipt:1',
+      }),
+    ).resolves.toMatchObject({ outcome: 'accepted_by_provider' });
+  });
+
+  it.each([
+    ['it is off in development', { nodeEnv: 'development', sendToAll: false }],
+    ['an automated test run turns it on', { nodeEnv: 'test', sendToAll: true }],
+    ['the strict allowlist is also on', { nodeEnv: 'development', sendToAll: true, strict: true }],
+  ] as const)('still refuses other addresses when %s', async (_case, options) => {
+    const { sender, fetchMock } = setup(options);
+    await expect(sender.sendOtpEmail(PARTNER, '123456')).rejects.toBeInstanceOf(
+      PermanentEmailDeliveryError,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('still needs a Resend key', async () => {
+    const { sender, fetchMock } = setup({
+      nodeEnv: 'development',
+      sendToAll: true,
+      apiKey: undefined,
+    });
+    await expect(sender.sendOtpEmail(PARTNER, '123456')).rejects.toThrow(
+      'Email provider not configured',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

@@ -266,6 +266,14 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  /**
+   * Lets `NODE_ENV=development` email any address, not only the test recipient.
+   * Off by default, because a development run can then email real people.
+   */
+  RESEND_DEV_SEND_TO_ALL: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   EMAIL_OTP_SECRET: z.string().min(1).optional(),
   /** Fixed guest email code: local development, and sign-in only on staging (see `fixedGuestSignInCode`). */
   DEV_FIXED_OTP: z

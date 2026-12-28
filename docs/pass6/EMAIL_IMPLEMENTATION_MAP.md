@@ -44,7 +44,7 @@ The existing Admin communications route is read-only and role-protected. It expo
 
 ## Sender and links
 
-The server reads `RESEND_API_KEY` and the explicit `RESEND_FROM_EMAIL` setting. The sender address is not hardcoded in runtime provider requests. A provider request fails closed if credentials exist but no sender identity is configured. Development/test sends are captured by default even if a key exists; an exact `RESEND_NON_PROD_TEST_RECIPIENT` match is required to make an intentional non-production provider request. The checked-in `.env.example` documents these settings without supplying a real address or secret.
+The server reads `RESEND_API_KEY` and the explicit `RESEND_FROM_EMAIL` setting. The sender address is not hardcoded in runtime provider requests. A provider request fails closed if credentials exist but no sender identity is configured. Development/test sends are captured by default even if a key exists; an exact `RESEND_NON_PROD_TEST_RECIPIENT` match is required to make an intentional non-production provider request. `RESEND_DEV_SEND_TO_ALL=true` lifts that limit for `NODE_ENV=development` only, so a development server can email any address; it never applies to `test`, and the strict allowlist switch still wins. The checked-in `.env.example` documents these settings without supplying a real address or secret.
 
 Guest ticket, transfer, help, and terms links use the validated `GUEST_PORTAL_URL` origin. Partner application/workspace links use the configured Partner Dashboard URL, with a sign-in fallback when it is absent. Current frontend routes include `/tickets`, `/ticket-transfer/[transferId]`, `/help`, `/terms`, `/onboard`, and the partner workspace paths used by their templates.
 

@@ -533,6 +533,7 @@ function buildV2Services(logger?: Logger): PartnerV2Services {
     gwConfig.RESEND_FROM_EMAIL,
     gwConfig.RESEND_NON_PROD_TEST_RECIPIENT,
     gwConfig.RESEND_ENFORCE_TEST_RECIPIENT_ALLOWLIST,
+    gwConfig.RESEND_DEV_SEND_TO_ALL,
   );
   // No SMS provider yet — see lib/auth/sms-sender.ts. Used by Better Auth's
   // phone plugin; guest registration verifies through GCP Identity Platform.
