@@ -129,6 +129,30 @@ describe('EmailOtpService', () => {
     await expect(service.verify('foo@example.com', '000000')).resolves.toBeUndefined();
   });
 
+  it('uses the guest sender for guests only', async () => {
+    const { clock, emailOtp, emailSender, users } = build();
+    const guestEmailSender = new CapturingEmailSender();
+    const service = createEmailOtpService({
+      emailOtp,
+      users,
+      emailSender,
+      guestEmailSender,
+      config: { clock, emailOtpSecret: 'test-secret' } as never,
+    });
+    const account = await users.getById('account-foo');
+    if (!account) throw new Error('Expected account');
+    users.save({
+      ...account,
+      id: 'account-partner',
+      email: 'partner@example.com',
+      role: 'partner',
+    });
+    await service.send('foo@example.com');
+    await service.send('partner@example.com');
+    expect(guestEmailSender.sent.map(({ recipient }) => recipient)).toEqual(['foo@example.com']);
+    expect(emailSender.sent.map(({ recipient }) => recipient)).toEqual(['partner@example.com']);
+  });
+
   it('does not send codes for a missing account', async () => {
     const { service, emailSender } = build();
     await expect(service.send('missing@example.com')).rejects.toThrow();

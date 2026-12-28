@@ -135,6 +135,7 @@ import { LoggingSmsSender, type SmsSender } from './auth/sms-sender.js';
 import { BetterAuthStaffCredentialProvisioner } from './auth/staff-credential-provisioner.js';
 import {
   fixedGuestEmailCode,
+  guestEmailSender,
   LocalEmailSender,
   printsEmailCodes,
 } from './notifications/local-email-sender.js';
@@ -802,6 +803,7 @@ function buildV2Services(logger?: Logger): PartnerV2Services {
     emailOtp: repositories.emailOtp,
     users: repositories.users,
     emailSender,
+    guestEmailSender: guestEmailSender(gwConfig, emailSender, resolvedLogger),
     config: coreConfig,
     fixedGuestCode: fixedGuestEmailCode(gwConfig),
   });

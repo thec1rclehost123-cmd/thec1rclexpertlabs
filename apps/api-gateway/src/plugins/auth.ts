@@ -42,7 +42,7 @@ import {
   type GatewayConfig,
 } from '../config/index.js';
 import { LoggingSmsSender, type SmsSender } from '../lib/auth/sms-sender.js';
-import { fixedGuestSignInCode } from '../lib/notifications/local-email-sender.js';
+import { fixedGuestSignInCode, guestEmailSender } from '../lib/notifications/local-email-sender.js';
 import { ACCOUNT_BLOCKED_MESSAGE, ACCOUNT_UNAVAILABLE_MESSAGE } from '../lib/user-messages.js';
 
 import type { FastifyInstance } from 'fastify';
@@ -84,7 +84,10 @@ interface EmailOtpCallbackContext {
  * mailed to a staff account. Every other OTP type (email verification at
  * signup) is delivered for every role, exactly as before.
  */
-export function guestOnlyEmailOtpSender(emailSender: EmailSender) {
+export function guestOnlyEmailOtpSender(
+  emailSender: EmailSender,
+  signInSender: EmailSender = emailSender,
+) {
   return async (
     { email, otp, type }: { email: string; otp: string; type: string },
     ctx?: EmailOtpCallbackContext,
@@ -94,7 +97,7 @@ export function guestOnlyEmailOtpSender(emailSender: EmailSender) {
       const role = (found?.user as { role?: unknown } | undefined)?.role;
       if (role !== 'guest') return; // silent — no existence/role oracle
     }
-    await emailSender.sendOtpEmail(email, otp);
+    await (type === 'sign-in' ? signInSender : emailSender).sendOtpEmail(email, otp);
   };
 }
 
@@ -240,7 +243,10 @@ export function buildBetterAuth(
         storeOTP: 'hashed',
         // Undefined falls back to Better Auth's random code.
         generateOTP: ({ type }) => (type === 'sign-in' ? fixedGuestSignInCode(gw) : undefined),
-        sendVerificationOTP: guestOnlyEmailOtpSender(emailSender),
+        sendVerificationOTP: guestOnlyEmailOtpSender(
+          emailSender,
+          guestEmailSender(gw, emailSender, noopLogger),
+        ),
       }),
     ],
   });

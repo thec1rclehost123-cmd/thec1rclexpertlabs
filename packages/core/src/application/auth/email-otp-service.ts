@@ -28,6 +28,8 @@ export interface EmailOtpServiceDeps {
   emailOtp: EmailOtpRepository;
   users: UserAccountRepository;
   emailSender: EmailSender;
+  /** Delivers codes to guest accounts; defaults to `emailSender`. */
+  guestEmailSender?: EmailSender | undefined;
   config: ServiceDeps['config'];
   /** Local development only: guests get this code instead of a random one. */
   fixedGuestCode?: string | undefined;
@@ -40,6 +42,7 @@ export interface EmailOtpService {
 
 export function createEmailOtpService(deps: EmailOtpServiceDeps): EmailOtpService {
   const { emailOtp, users, emailSender, config, fixedGuestCode } = deps;
+  const guestEmailSender = deps.guestEmailSender ?? emailSender;
 
   async function send(recipient: string): Promise<void> {
     const normalized = normalizeEmailRecipient(recipient);
@@ -57,7 +60,8 @@ export function createEmailOtpService(deps: EmailOtpServiceDeps): EmailOtpServic
     });
     // Provider calls must never run inside a retryable transaction.
     try {
-      await emailSender.sendOtpEmail(normalized, code);
+      const sender = account.role === 'guest' ? guestEmailSender : emailSender;
+      await sender.sendOtpEmail(normalized, code);
     } catch (error) {
       // Do not strand the account behind an OTP that was never delivered. The
       // comparison prevents a late provider failure from deleting a newer code.

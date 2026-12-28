@@ -1,8 +1,11 @@
+import type { Logger } from '@c1rcle/core';
+import type { EmailSender } from '@c1rcle/core/domain';
+
 import { ResendEmailSender } from './resend-email-sender.js';
 
 import type { GatewayConfig } from '../../config/index.js';
 
-type EmailConfig = Pick<GatewayConfig, 'FIRESTORE_EMULATOR_HOST' | 'NODE_ENV' | 'RESEND_API_KEY'>;
+type EmailConfig = Pick<GatewayConfig, 'FIRESTORE_EMULATOR_HOST' | 'NODE_ENV'>;
 
 /**
  * True only for a developer's own database (`pnpm dev:local`). Config rejects a
@@ -10,27 +13,46 @@ type EmailConfig = Pick<GatewayConfig, 'FIRESTORE_EMULATOR_HOST' | 'NODE_ENV' | 
  * account can never end up in a log this way.
  */
 export function printsEmailCodes(config: EmailConfig): boolean {
-  return (
-    config.NODE_ENV === 'development' &&
-    Boolean(config.FIRESTORE_EMULATOR_HOST) &&
-    !config.RESEND_API_KEY
-  );
+  return config.NODE_ENV === 'development' && Boolean(config.FIRESTORE_EMULATOR_HOST);
 }
 
-/** The code every guest email gets in local development; undefined means a random code. */
+/**
+ * The code every guest email gets in local development; undefined means a random code. With
+ * `RESEND_API_KEY` set, guest codes are random and emailed (see `guestEmailSender`).
+ */
 export function fixedGuestEmailCode(
-  config: EmailConfig & Pick<GatewayConfig, 'DEV_FIXED_OTP'>,
+  config: EmailConfig & Pick<GatewayConfig, 'DEV_FIXED_OTP' | 'RESEND_API_KEY'>,
 ): string | undefined {
-  return printsEmailCodes(config) ? config.DEV_FIXED_OTP : undefined;
+  return printsEmailCodes(config) && !config.RESEND_API_KEY ? config.DEV_FIXED_OTP : undefined;
 }
 
 /** The fixed code for guest email sign-in: local development, plus staging when `DEV_FIXED_OTP` is set there. */
 export function fixedGuestSignInCode(
-  config: EmailConfig & Pick<GatewayConfig, 'DEPLOYMENT_ENVIRONMENT' | 'DEV_FIXED_OTP'>,
+  config: EmailConfig &
+    Pick<GatewayConfig, 'DEPLOYMENT_ENVIRONMENT' | 'DEV_FIXED_OTP' | 'RESEND_API_KEY'>,
 ): string | undefined {
   return config.DEPLOYMENT_ENVIRONMENT === 'staging'
     ? config.DEV_FIXED_OTP
     : fixedGuestEmailCode(config);
+}
+
+/**
+ * Who delivers guest email codes. On a local database with `RESEND_API_KEY` set they go to the
+ * guest's real inbox while every other email stays in the terminal; elsewhere nothing changes.
+ */
+export function guestEmailSender(
+  config: EmailConfig & Pick<GatewayConfig, 'RESEND_API_KEY' | 'RESEND_FROM_EMAIL'>,
+  emailSender: EmailSender,
+  logger: Logger,
+): EmailSender {
+  if (!printsEmailCodes(config) || !config.RESEND_API_KEY) return emailSender;
+  // 'production' delivery: outside it the sender only accepts one allowlisted recipient.
+  return new ResendEmailSender(
+    config.RESEND_API_KEY,
+    'production',
+    logger,
+    config.RESEND_FROM_EMAIL,
+  );
 }
 
 /**
