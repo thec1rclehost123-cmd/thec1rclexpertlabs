@@ -26,7 +26,8 @@ export class MemoryProviderPaymentRepository implements ProviderPaymentRepositor
     const all = [...this.payments.values()].sort((left, right) =>
       right.createdAt.localeCompare(left.createdAt),
     );
-    const start = query.cursor ? all.findIndex((item) => item.id === query.cursor) + 1 : 0;
+    const start =
+      query.offset ?? (query.cursor ? all.findIndex((item) => item.id === query.cursor) + 1 : 0);
     const items = all.slice(start, start + query.limit).map((item) => structuredClone(item));
     return {
       items,

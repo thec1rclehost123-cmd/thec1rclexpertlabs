@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
-import { opaqueIdSchema, paginatedSchema, paginationQuerySchema } from './shared.js';
+import {
+  adminListQuerySchema,
+  opaqueIdSchema,
+  paginatedSchema,
+  paginationQuerySchema,
+} from './shared.js';
 
 /**
  * ─── Phase 7: Trust & safety + admin desks Contracts ────────────────────────
@@ -203,6 +208,7 @@ export const mergeSupportTicketSchema = z
 export type MergeSupportTicketInput = z.infer<typeof mergeSupportTicketSchema>;
 
 export const supportTicketQuerySchema = paginationQuerySchema.extend({
+  page: adminListQuerySchema.shape.page,
   status: supportTicketStatusSchema.optional(),
   priority: supportTicketPrioritySchema.optional(),
   category: supportTicketCategorySchema.optional(),

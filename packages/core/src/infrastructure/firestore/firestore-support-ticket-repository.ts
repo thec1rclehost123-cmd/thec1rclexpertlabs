@@ -15,29 +15,19 @@ import type { DocumentData, Firestore, Query } from 'firebase-admin/firestore';
 const SUPPORT_TICKET_COLLECTION = 'v2_support_tickets';
 
 function matchesFilter(ticket: SupportTicket, query: SupportTicketQuery): boolean {
-  const primary: (keyof SupportTicketQuery)[] = ['status', 'priority', 'category'];
-  const applied = primary.map((key) => query[key]);
-  const remaining = Object.fromEntries(
-    Object.entries(query).filter(
-      ([key, value]) => !primary.includes(key as keyof SupportTicketQuery) && value !== undefined,
-    ),
-  ) as Partial<SupportTicketQuery>;
-  if (
-    remaining.assigneeUserId !== undefined &&
-    ticket.assignee?.userId !== remaining.assigneeUserId
-  )
+  if (query.status !== undefined && ticket.status !== query.status) return false;
+  if (query.priority !== undefined && ticket.priority !== query.priority) return false;
+  if (query.category !== undefined && ticket.category !== query.category) return false;
+  if (query.assigneeUserId !== undefined && ticket.assignee?.userId !== query.assigneeUserId)
     return false;
-  if (
-    remaining.requesterUserId !== undefined &&
-    ticket.requester.userId !== remaining.requesterUserId
-  )
+  if (query.requesterUserId !== undefined && ticket.requester.userId !== query.requesterUserId)
     return false;
-  if (!remaining.includeDeleted && ticket.deletedAt) return false;
-  if (remaining.search) {
+  if (!query.includeDeleted && ticket.deletedAt) return false;
+  if (query.search) {
     const haystack = `${ticket.subject} ${ticket.description}`.toLowerCase();
-    if (!haystack.includes(remaining.search.toLowerCase())) return false;
+    if (!haystack.includes(query.search.toLowerCase())) return false;
   }
-  return applied.every((value) => value === undefined);
+  return true;
 }
 
 export class FirestoreSupportTicketRepository implements SupportTicketRepository {

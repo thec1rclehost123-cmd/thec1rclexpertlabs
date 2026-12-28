@@ -41,9 +41,9 @@ Two surface kinds:
 
 ```mermaid
 flowchart TD
-    REQ["GET /api/v2/admin/hosts (or venues|events|users|orders|tickets|promotions|promoters)"] --> A["AdminOperationsService.listHosts(userId, {limit, cursor})"]
+    REQ["GET /api/v2/admin/hosts (or venues|events|users|orders|tickets|promotions|promoters)"] --> A["AdminOperationsService.listHosts(userId, {page, limit, q, ...filters})"]
     A --> B["requireAdmin(userId)"]
-    B --> C["repo.listAll(query) → Page<T>"]
+    B --> C["searchList → repo.listAll(query) → Page<T>"]
     C --> D["listUsers additionally joins userBans → {…user, isBanned}"]
     D --> R["bare {items, pageInfo}"]
 ```
@@ -141,7 +141,11 @@ flowchart TD
 ## 4. Code logic
 
 - **Read list pattern** (D1): one method shape for every list desk
-  (`listVenues` … `listPromoterAssignments`); `listUsers` joins
+  (`listVenues` … `listPromoterAssignments`), all taking `page`, `limit`, a
+  text search `q` and the list's own filters. Without a search or filter one
+  page is read from storage; with one, up to `LIST_SCAN_LIMIT` (1000) records
+  are read and matched in code, `pageInfo.total` counts the matches, and
+  `pageInfo.searchLimit` is set when there were more records than that; `listUsers` joins
   `userBans.getByUserId` → `{...user, isBanned}`.
 - **Direct command pattern** (D2): authorize → require → pure transition →
   save-if-changed → record. No-ops stay "success" but never rewrite and never

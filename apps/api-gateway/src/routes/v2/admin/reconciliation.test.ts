@@ -174,6 +174,18 @@ describe('admin reconciliation routes', () => {
       }),
     ]);
     expect(JSON.stringify(response.json())).not.toContain('email');
+
+    const totals = await Promise.all(
+      ['q=pay_chargeback_1', 'q=unknown', 'status=open', 'status=won'].map(async (query) => {
+        const filtered = await server.inject({
+          method: 'GET',
+          url: `/admin/chargebacks?${query}`,
+          headers: headers(),
+        });
+        return filtered.json().pageInfo.total as number;
+      }),
+    );
+    expect(totals).toEqual([1, 0, 1, 0]);
   });
 
   it('runs idempotently and exposes run status', async () => {

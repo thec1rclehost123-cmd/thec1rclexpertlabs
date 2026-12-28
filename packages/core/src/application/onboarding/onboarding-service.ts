@@ -27,6 +27,7 @@ import {
 import { createOrganization } from '../../domain/models/organization.js';
 import { recordPromoterAgreementAcceptance } from '../../domain/models/promoter-agreement.js';
 import { createVenue } from '../../domain/models/venue.js';
+import { searchList } from '../admin/list-search.js';
 import { createGuestProfileService } from '../guest-profile/guest-profile-service.js';
 
 import type { EntityId } from '../../domain/identity.js';
@@ -44,6 +45,7 @@ import type { UploadUrlGrant } from '../../domain/ports/object-storage.js';
 import type { PaginationQuery } from '../../domain/ports/repositories.js';
 import type { VerificationResult } from '../../domain/ports/verification.js';
 import type { AdminAuthorityService } from '../admin/admin-authority-service.js';
+import type { ListSearchQuery } from '../admin/list-search.js';
 import type { ServiceDeps } from '../context.js';
 
 /**
@@ -417,9 +419,20 @@ export class OnboardingService {
 
   /* ─── Admin side ─────────────────────────────────────────────────────────── */
 
-  async listQueue(adminUserId: EntityId, status: OnboardingStatus | null, query: PaginationQuery) {
+  async listQueue(adminUserId: EntityId, status: OnboardingStatus | null, query: ListSearchQuery) {
     await this.authority.requireAdmin(adminUserId);
-    return this.repo.listByStatus(status, query);
+    return searchList(
+      query,
+      (page) => this.repo.listByStatus(status, page),
+      ({ id, userId, profile }) => [
+        profile.legalName,
+        profile.contactPerson,
+        profile.phone,
+        profile.city,
+        id,
+        userId,
+      ],
+    );
   }
 
   async getForReview(adminUserId: EntityId, requestId: EntityId): Promise<OnboardingRequest> {

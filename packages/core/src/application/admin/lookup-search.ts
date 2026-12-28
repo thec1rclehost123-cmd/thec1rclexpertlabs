@@ -25,6 +25,14 @@ function searchWords(text: string): string[] {
     .filter((word) => word !== '');
 }
 
+/** True when the texts together contain every typed word, in any order. */
+export function matchesText(texts: readonly (string | null | undefined)[], query: string): boolean {
+  const words = searchWords(query);
+  if (words.length === 0) return false;
+  const haystack = texts.map((text) => searchWords(text ?? '').join(' ')).join(' ');
+  return words.every((word) => haystack.includes(word));
+}
+
 /**
  * Candidates containing every typed word, in any order, best match first:
  * exact name, then name starting with the query, then everything else.
@@ -39,8 +47,7 @@ export function searchCandidates(
 
   const matches: { candidate: LookupCandidate; name: string; rank: number }[] = [];
   for (const candidate of candidates) {
-    const haystack = candidate.searchText.map((text) => searchWords(text).join(' ')).join(' ');
-    if (!words.every((word) => haystack.includes(word))) continue;
+    if (!matchesText(candidate.searchText, query)) continue;
     const name = searchWords(candidate.searchText[0] ?? '').join(' ');
     const rank = name === phrase ? 0 : name.startsWith(phrase) ? 1 : 2;
     matches.push({ candidate, name, rank });

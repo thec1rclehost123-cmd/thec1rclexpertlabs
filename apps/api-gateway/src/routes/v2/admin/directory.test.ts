@@ -590,3 +590,101 @@ describe('GET /admin/audit/export.csv', () => {
     expect(records.some((record) => record.action === 'ADMIN_EXPORT')).toBe(true);
   });
 });
+
+describe('list search, filters and paging', () => {
+  async function get(
+    url: string,
+  ): Promise<{ items: { id: string }[]; pageInfo: Record<string, unknown> }> {
+    const response = await server.inject({
+      method: 'GET',
+      url,
+      headers: { 'x-user-id': 'admin_a' },
+    });
+    expect(response.statusCode, url).toBe(200);
+    return response.json();
+  }
+
+  beforeEach(async () => {
+    await seedAdmin('admin_a', 'super');
+  });
+
+  it('serves a different set of records on each page', async () => {
+    for (let index = 0; index < 5; index += 1) seedUser(`usr_${String(index)}`, 'guest');
+
+    const pages = await Promise.all(
+      [1, 2, 3].map((page) => get(`/admin/users?limit=2&page=${page}`)),
+    );
+
+    expect(pages.flatMap((page) => page.items.map((user) => user.id))).toEqual([
+      'usr_0',
+      'usr_1',
+      'usr_2',
+      'usr_3',
+      'usr_4',
+    ]);
+    expect(pages.map((page) => page.pageInfo)).toEqual([
+      { page: 1, pageSize: 2, total: 5, hasNextPage: true },
+      { page: 2, pageSize: 2, total: 5, hasNextPage: true },
+      { page: 3, pageSize: 2, total: 5, hasNextPage: false },
+    ]);
+  });
+
+  it('finds a user past the first page by part of the email, and totals only the matches', async () => {
+    for (let index = 0; index < 120; index += 1) seedUser(`usr_${String(index)}`, 'guest');
+    seedUser('zoya_khan', 'guest');
+
+    const body = await get('/admin/users?limit=20&q=ZOYA');
+
+    expect(body.items.map((user) => user.id)).toEqual(['zoya_khan']);
+    expect(body.pageInfo).toMatchObject({ page: 1, total: 1, hasNextPage: false });
+  });
+
+  it('combines user filters', async () => {
+    seedUser('usr_guest', 'guest');
+    seedUser('usr_banned', 'guest');
+    seedUser('usr_partner', 'partner').emailVerified = false;
+    await services.adminOps.banUser('admin_a', 'usr_banned', 'Spam');
+
+    const ids = async (query: string) =>
+      (await get(`/admin/users?${query}`)).items.map((user) => user.id);
+
+    expect(await ids('isBanned=true')).toEqual(['usr_banned']);
+    expect(await ids('role=guest&isBanned=false')).toEqual(['usr_guest']);
+    expect(await ids('emailVerified=false')).toEqual(['usr_partner']);
+  });
+
+  it('filters venues by status and searches them by city', async () => {
+    const venue = await seedVenue();
+    await seedVenue();
+    await services
+      .repos()
+      .venues.save({ ...venue, status: 'suspended', version: venue.version + 1 });
+
+    expect((await get('/admin/venues?status=suspended')).items.map((item) => item.id)).toEqual([
+      venue.id,
+    ]);
+    expect((await get('/admin/venues?q=mumbai')).pageInfo.total).toBe(2);
+    expect((await get('/admin/venues?q=delhi')).items).toEqual([]);
+  });
+
+  it('pages, totals and searches the audit log', async () => {
+    await services.adminOps.banUser('admin_a', 'usr_audited', 'Repeated spam');
+    await services.adminOps.unbanUser('admin_a', 'usr_audited');
+
+    const all = await get('/admin/audit?limit=1');
+    expect(all.items).toHaveLength(1);
+    expect(all.pageInfo.total).toBe(2);
+    const found = await get('/admin/audit?q=repeated');
+    expect(found.pageInfo.total).toBe(1);
+    expect((await get('/admin/audit?action=USER_UNBAN')).pageInfo.total).toBe(1);
+  });
+
+  it('rejects a filter value the list does not have', async () => {
+    const response = await server.inject({
+      method: 'GET',
+      url: '/admin/venues?status=closed',
+      headers: { 'x-user-id': 'admin_a' },
+    });
+    expect(response.statusCode).toBe(422);
+  });
+});

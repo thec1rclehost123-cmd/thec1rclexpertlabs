@@ -7,7 +7,9 @@ import {
   onboardingRequestDtoSchema,
   onboardingStatusSchema,
   opaqueIdSchema,
-  paginationQuerySchema,
+  adminListQuerySchema,
+  adminRoleSchema,
+  queryFlagSchema,
   paginatedSchema,
   platformAdminDtoSchema,
   proposalStatusSchema,
@@ -21,6 +23,7 @@ import { z } from 'zod';
 
 import type { AdminAuditRecord, PlatformAdmin, ProposedAction } from '@c1rcle/core/domain';
 
+import { listPageInfo, listSearchQuery, queryFlag } from '../../../lib/admin-list.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { requestMeta } from '../../../lib/v2-request-meta.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
@@ -55,21 +58,26 @@ const proposalIdParam = z.object({ proposalId: opaqueIdSchema });
 const adminIdParam = z.object({ adminId: opaqueIdSchema });
 const commandHeaders = z.looseObject({ 'idempotency-key': idempotencyKeySchema });
 
-const queueQuerySchema = paginationQuerySchema.extend({
+const queueQuerySchema = adminListQuerySchema.extend({
   status: onboardingStatusSchema.optional(),
 });
-const proposalQuerySchema = paginationQuerySchema.extend({
+const proposalQuerySchema = adminListQuerySchema.extend({
   status: proposalStatusSchema.optional(),
 });
-const auditQuerySchema = z.object({
+const adminsQuerySchema = adminListQuerySchema.extend({
+  role: adminRoleSchema.optional(),
+  isActive: queryFlagSchema.optional(),
+});
+const auditQuerySchema = adminListQuerySchema.extend({
   limit: z.coerce.number().int().min(1).max(200).default(50),
+  action: z.string().max(100).optional(),
   targetId: opaqueIdSchema.optional(),
 });
 
 const requestListSchema = paginatedSchema(onboardingRequestDtoSchema);
 const proposalListSchema = paginatedSchema(proposedActionDtoSchema);
 const adminListSchema = paginatedSchema(platformAdminDtoSchema);
-const auditListSchema = z.object({ items: z.array(adminAuditRecordDtoSchema) });
+const auditListSchema = paginatedSchema(adminAuditRecordDtoSchema);
 
 export default async function adminRoutes(fastify: FastifyInstance) {
   fastify.addHook('onSend', async (_request, reply, payload) => {
@@ -92,21 +100,13 @@ export default async function adminRoutes(fastify: FastifyInstance) {
       const query = request.query as z.infer<typeof queueQuerySchema>;
 
       const page = await services.onboarding
-        .listQueue(userId, query.status ?? null, {
-          limit: query.limit,
-          cursor: query.cursor ?? null,
-        })
+        .listQueue(userId, query.status ?? null, listSearchQuery(query))
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
       const validated = validateV2Response(reply, request, requestListSchema, {
         items: page.items.map(toDto),
-        pageInfo: {
-          page: 1,
-          pageSize: query.limit,
-          total: page.total,
-          hasNextPage: page.nextCursor !== null,
-        },
+        pageInfo: listPageInfo(page, query),
       });
       if (validated === undefined) return reply;
       return reply.send(validated);
@@ -371,21 +371,13 @@ export default async function adminRoutes(fastify: FastifyInstance) {
       const query = request.query as z.infer<typeof proposalQuerySchema>;
 
       const page = await services.adminAuthority
-        .listProposals(userId, query.status ?? null, {
-          limit: query.limit,
-          cursor: query.cursor ?? null,
-        })
+        .listProposals(userId, query.status ?? null, listSearchQuery(query))
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
       const validated = validateV2Response(reply, request, proposalListSchema, {
         items: page.items.map(proposalToDto),
-        pageInfo: {
-          page: 1,
-          pageSize: query.limit,
-          total: page.total,
-          hasNextPage: page.nextCursor !== null,
-        },
+        pageInfo: listPageInfo(page, query),
       });
       if (validated === undefined) return reply;
       return reply.send(validated);
@@ -428,27 +420,26 @@ export default async function adminRoutes(fastify: FastifyInstance) {
     {
       preHandler: [
         fastify.rateLimit('AUTH_READ'),
-        fastify.validateV2({ querystring: paginationQuerySchema }),
+        fastify.validateV2({ querystring: adminsQuerySchema }),
       ],
     },
     async (request, reply) => {
       const userId = requireUserId(request, reply);
       if (userId === undefined) return reply;
-      const query = request.query as z.infer<typeof paginationQuerySchema>;
+      const query = request.query as z.infer<typeof adminsQuerySchema>;
 
       const page = await services.adminAuthority
-        .listAdmins(userId, { limit: query.limit, cursor: query.cursor ?? null })
+        .listAdmins(userId, {
+          ...listSearchQuery(query),
+          role: query.role,
+          isActive: queryFlag(query.isActive),
+        })
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
       const validated = validateV2Response(reply, request, adminListSchema, {
         items: page.items.map(adminToDto),
-        pageInfo: {
-          page: 1,
-          pageSize: query.limit,
-          total: page.total,
-          hasNextPage: page.nextCursor !== null,
-        },
+        pageInfo: listPageInfo(page, query),
       });
       if (validated === undefined) return reply;
       return reply.send(validated);
@@ -624,16 +615,19 @@ export default async function adminRoutes(fastify: FastifyInstance) {
       if (userId === undefined) return reply;
       const query = request.query as z.infer<typeof auditQuerySchema>;
 
-      const records = await (
-        query.targetId
-          ? services.adminAuthority.listAuditForTarget(userId, query.targetId, query.limit)
-          : services.adminAuthority.listAudit(userId, query.limit)
-      ).catch((error: unknown) => mapDomainError(reply, request, userId, error));
-      if (records === undefined) return reply;
+      const page = await services.adminAuthority
+        .searchAudit(userId, {
+          ...listSearchQuery(query),
+          targetId: query.targetId,
+          action: query.action,
+        })
+        .catch((error: unknown) => mapDomainError(reply, request, userId, error));
+      if (page === undefined) return reply;
 
-      const names = await services.adminOps.resolveTargetNames(userId, records);
+      const names = await services.adminOps.resolveTargetNames(userId, page.items);
       const validated = validateV2Response(reply, request, auditListSchema, {
-        items: records.map((record) => auditToDto(record, names)),
+        items: page.items.map((record) => auditToDto(record, names)),
+        pageInfo: listPageInfo(page, query),
       });
       if (validated === undefined) return reply;
       return reply.send(validated);

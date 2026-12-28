@@ -10,6 +10,7 @@ import { isExecutable } from '../../domain/models/admin-authority.js';
 import { snapshotBookingFeePolicy } from '../../domain/models/booking-fee-policy.js';
 import { currentEntitlementHolderId } from '../../domain/models/entitlement.js';
 import {
+  promoterAssignmentStatusAt,
   reinstatePromoterAssignment,
   suspendPromoterAssignment,
 } from '../../domain/models/event-catalog.js';
@@ -30,6 +31,7 @@ import { deactivateReferralLink } from '../../domain/models/referral-link.js';
 import { banUser, unbanUser } from '../../domain/models/user-ban.js';
 import { reinstateVenue, suspendVenue } from '../../domain/models/venue.js';
 
+import { searchList } from './list-search.js';
 import {
   canBeDocumentId,
   LOOKUP_EXAMPLES,
@@ -40,6 +42,7 @@ import {
 } from './lookup-search.js';
 
 import type { AdminAuthorityService } from './admin-authority-service.js';
+import type { ListSearchQuery, SearchedPage } from './list-search.js';
 import type { EntityId } from '../../domain/identity.js';
 import type { Entitlement } from '../../domain/models/entitlement.js';
 import type { PromoCode, PromoterAssignment } from '../../domain/models/event-catalog.js';
@@ -75,6 +78,20 @@ export interface AdminLookupResult {
   items: AdminLookupItem[];
   /** What to type instead; set when nothing was found or matches may be missing. */
   hint?: string;
+}
+
+type StatusSearchQuery<TItem extends { status: string }> = ListSearchQuery & {
+  status?: TItem['status'] | undefined;
+};
+
+export type UserSearchQuery = ListSearchQuery & {
+  role?: string | undefined;
+  isBanned?: boolean | undefined;
+  emailVerified?: boolean | undefined;
+};
+
+function hasStatus<TItem extends { status: string }>(status: TItem['status'] | undefined) {
+  return status === undefined ? undefined : (item: TItem) => item.status === status;
 }
 
 /** Bound on the per-collection scan `getAnalyticsSummary` does — see its doc comment. */
@@ -141,40 +158,97 @@ export class AdminOperationsService {
     return this.deps.repositories.catalog;
   }
 
-  async listVenues(adminUserId: EntityId, query: PaginationQuery): Promise<Page<Venue>> {
+  async listVenues(
+    adminUserId: EntityId,
+    query: StatusSearchQuery<Venue>,
+  ): Promise<SearchedPage<Venue>> {
     await this.authority.requireAdmin(adminUserId);
-    return this.venues.listAll(query);
+    return searchList(
+      query,
+      (page) => this.venues.listAll(page),
+      (venue) => [
+        venue.public.name,
+        venue.public.slug,
+        venue.public.address.city,
+        venue.id,
+        venue.organizationId,
+      ],
+      hasStatus(query.status),
+    );
   }
 
-  async listEvents(adminUserId: EntityId, query: PaginationQuery): Promise<Page<Event>> {
+  async listEvents(
+    adminUserId: EntityId,
+    query: StatusSearchQuery<Event>,
+  ): Promise<SearchedPage<Event>> {
     await this.authority.requireAdmin(adminUserId);
-    return this.events.listAll(query);
+    return searchList(
+      query,
+      (page) => this.events.listAll(page),
+      (event) => [event.title, event.slug, event.id, event.organizationId, event.venueId],
+      hasStatus(query.status),
+    );
   }
 
-  async listHosts(adminUserId: EntityId, query: PaginationQuery): Promise<Page<Organization>> {
+  async listHosts(
+    adminUserId: EntityId,
+    query: StatusSearchQuery<Organization>,
+  ): Promise<SearchedPage<Organization>> {
     await this.authority.requireAdmin(adminUserId);
-    return this.organizations.listAll(query);
+    return searchList(
+      query,
+      (page) => this.organizations.listAll(page),
+      (org) => [org.name, org.slug, org.id, org.ownerId],
+      hasStatus(query.status),
+    );
   }
 
   async listUsers(
     adminUserId: EntityId,
-    query: PaginationQuery,
-  ): Promise<Page<PlatformUserWithBanStatus>> {
+    query: UserSearchQuery,
+  ): Promise<SearchedPage<PlatformUserWithBanStatus>> {
     await this.authority.requireAdmin(adminUserId);
-    const page = await this.users.listAll(query);
-    const items = await Promise.all(
-      page.items.map(async (user) => ({
-        ...user,
-        isBanned: (await this.userBans.getByUserId(user.id))?.isBanned ?? false,
-      })),
+    const banned = new Set(await this.userBans.listBannedUserIds());
+    const { role, isBanned, emailVerified } = query;
+    const filtered = role !== undefined || isBanned !== undefined || emailVerified !== undefined;
+    const page = await searchList(
+      query,
+      (slice) => this.users.listAll(slice),
+      (user) => [user.name, user.email, user.id],
+      filtered
+        ? (user) =>
+            (role === undefined || user.role === role) &&
+            (isBanned === undefined || banned.has(user.id) === isBanned) &&
+            (emailVerified === undefined || user.emailVerified === emailVerified)
+        : undefined,
     );
-    return { ...page, items };
+    return {
+      ...page,
+      items: page.items.map((user) => ({ ...user, isBanned: banned.has(user.id) })),
+    };
   }
 
   /** Platform-wide order list for the admin order desk. Read-only, any admin. */
-  async listOrders(adminUserId: EntityId, query: PaginationQuery): Promise<Page<Order>> {
+  async listOrders(
+    adminUserId: EntityId,
+    query: StatusSearchQuery<Order>,
+  ): Promise<SearchedPage<Order>> {
     await this.authority.requireAdmin(adminUserId);
-    return this.orders.listAll(query);
+    return searchList(
+      query,
+      (page) => this.orders.listAll(page),
+      (order) => [
+        order.contact.name,
+        order.contact.email,
+        order.bookingReference ?? bookingReferenceForOrderId(order.id),
+        order.id,
+        order.eventId,
+        order.organizationId,
+        order.userId,
+        order.paymentId,
+      ],
+      hasStatus(query.status),
+    );
   }
 
   /** Exact booking-reference lookup for an Admin attribution/journal investigation. */
@@ -200,9 +274,25 @@ export class AdminOperationsService {
    * Read-only, any admin. Distinct from the support-ticket desk — this is
    * the thing a guest actually presents at the door (`entitlement.ts`).
    */
-  async listTickets(adminUserId: EntityId, query: PaginationQuery): Promise<Page<Entitlement>> {
+  async listTickets(
+    adminUserId: EntityId,
+    query: StatusSearchQuery<Entitlement>,
+  ): Promise<SearchedPage<Entitlement>> {
     await this.authority.requireAdmin(adminUserId);
-    return this.entitlements.listAll(query);
+    return searchList(
+      query,
+      (page) => this.entitlements.listAll(page),
+      (ticket) => [
+        ticket.holderName,
+        ticket.tierName,
+        ticket.id,
+        ticket.orderId,
+        ticket.eventId,
+        ticket.organizationId,
+        ticket.userId,
+      ],
+      hasStatus(query.status),
+    );
   }
 
   /** Read-only transfer history for one ticket; callers must redact invitation bindings. */
@@ -538,9 +628,18 @@ export class AdminOperationsService {
    * Read-only, any admin — creation/editing stays a partner action
    * (`EventCatalogService.createPromotion`, scoped to their own event).
    */
-  async listPromotions(adminUserId: EntityId, query: PaginationQuery): Promise<Page<PromoCode>> {
+  async listPromotions(
+    adminUserId: EntityId,
+    query: ListSearchQuery & { isActive?: boolean | undefined },
+  ): Promise<SearchedPage<PromoCode>> {
     await this.authority.requireAdmin(adminUserId);
-    return this.catalog.listAllPromos(query);
+    const { isActive } = query;
+    return searchList(
+      query,
+      (page) => this.catalog.listAllPromos(page),
+      (promo) => [promo.code, promo.name, promo.id, promo.eventId, promo.organizationId],
+      isActive === undefined ? undefined : (promo) => promo.isActive === isActive,
+    );
   }
 
   /**
@@ -551,10 +650,20 @@ export class AdminOperationsService {
    */
   async listPromoterAssignments(
     adminUserId: EntityId,
-    query: PaginationQuery,
-  ): Promise<Page<PromoterAssignment>> {
+    query: ListSearchQuery & {
+      status?: ReturnType<typeof promoterAssignmentStatusAt> | undefined;
+    },
+  ): Promise<SearchedPage<PromoterAssignment>> {
     await this.authority.requireAdmin(adminUserId);
-    return this.catalog.listAllAssignments(query);
+    const now = this.deps.config.clock.now();
+    return searchList(
+      query,
+      (page) => this.catalog.listAllAssignments(page),
+      (assignment) => [assignment.id, assignment.promoterId, assignment.eventId],
+      query.status === undefined
+        ? undefined
+        : (assignment) => promoterAssignmentStatusAt(assignment, now) === query.status,
+    );
   }
 
   /** Admin-only, read-only promoter link status and bounded activity listing. */

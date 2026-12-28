@@ -149,7 +149,9 @@ export interface Page<TItem> {
 export interface PaginationQuery {
   /** Opaque cursor returned by the previous page. */
   cursor?: Cursor | null;
-  /** 1–100; caller (route schema) enforces the bound too. */
+  /** Rows to skip, for page-numbered lists; wins over `cursor`. */
+  offset?: number;
+  /** 1–1000; client-facing route schemas allow at most 100. */
   limit: number;
 }
 
@@ -215,6 +217,7 @@ export interface UserAccountRepository {
 /** Ban state for platform users, one record per user, keyed by user id. */
 export interface UserBanRepository {
   getByUserId(userId: EntityId): Promise<UserBan | null>;
+  listBannedUserIds(): Promise<EntityId[]>;
   save(ban: UserBan, tx?: TxContext | null): Promise<void>;
 }
 

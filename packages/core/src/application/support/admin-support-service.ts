@@ -13,12 +13,14 @@ import {
   resolveTicket,
   restoreTicket,
 } from '../../domain/models/support-ticket.js';
+import { searchList } from '../admin/list-search.js';
 
 import type { EntityId } from '../../domain/identity.js';
 import type { SupportTicket, SupportTicketPriority } from '../../domain/models/support-ticket.js';
 import type { AuditRequestMeta } from '../../domain/ports/audit.js';
-import type { Page, PaginationQuery, SupportTicketQuery } from '../../domain/ports/repositories.js';
+import type { SupportTicketQuery } from '../../domain/ports/repositories.js';
 import type { AdminAuthorityService } from '../admin/admin-authority-service.js';
+import type { ListSearchQuery, SearchedPage } from '../admin/list-search.js';
 import type { ServiceDeps } from '../context.js';
 
 /**
@@ -62,10 +64,19 @@ export class AdminSupportService {
   async listTickets(
     adminUserId: EntityId,
     query: SupportTicketQuery,
-    pagination: PaginationQuery,
-  ): Promise<Page<SupportTicket>> {
+    pagination: ListSearchQuery,
+  ): Promise<SearchedPage<SupportTicket>> {
     await this.authority.requireAdmin(adminUserId);
-    return this.tickets.list(query, pagination);
+    const { search, includeDeleted, ...filters } = query;
+    const filtered = Object.values(filters).some((value) => value !== undefined);
+    // The repository filters after paging, so a filtered page and its total
+    // are only right when read over the whole scan.
+    return searchList(
+      { ...pagination, q: search },
+      (page) => this.tickets.list({ ...filters, includeDeleted }, page),
+      (ticket) => [ticket.subject, ticket.description, ticket.id, ticket.requester.email],
+      filtered ? () => true : undefined,
+    );
   }
 
   async getTicket(adminUserId: EntityId, ticketId: EntityId): Promise<SupportTicket> {

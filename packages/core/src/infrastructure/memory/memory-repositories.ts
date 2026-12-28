@@ -127,7 +127,8 @@ function serializeSliceBy<T>(
   getCursor: (item: T) => EntityId,
 ): Page<T> {
   const { cursor, limit } = query;
-  const start = cursor ? all.findIndex((item) => getCursor(item) === cursor) + 1 : 0;
+  const start =
+    query.offset ?? (cursor ? all.findIndex((item) => getCursor(item) === cursor) + 1 : 0);
   const end = Math.min(start + limit, all.length);
   const items = all.slice(start, end);
   const last = items[items.length - 1];

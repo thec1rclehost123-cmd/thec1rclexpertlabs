@@ -236,6 +236,7 @@ describe('auth boundary — bans and suspended organizations', () => {
     await app.register(authContextPlugin, {
       auth: fakeAuth({ id: 'u1', role: 'partner' }),
       userBans: {
+        listBannedUserIds: () => bans.listBannedUserIds(),
         getByUserId: async (id: string) => {
           if (unavailable) throw new Error('private repository failure');
           return bans.getByUserId(id);

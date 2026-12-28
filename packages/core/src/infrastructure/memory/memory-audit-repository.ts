@@ -11,6 +11,7 @@ import type {
   AuditRecord,
   AuditRepository,
 } from '../../domain/ports/audit.js';
+import type { Page, PaginationQuery } from '../../domain/ports/repositories.js';
 
 export class MemoryAuditRepository implements AuditRepository {
   private readonly records: AuditRecord[] = [];
@@ -59,6 +60,23 @@ export class MemoryAdminAuditRepository implements AdminAuditRepository {
       .filter((r) => r.occurredAt !== undefined)
       .sort((a, b) => (b.occurredAt ?? 0) - (a.occurredAt ?? 0))
       .slice(0, limit);
+  }
+
+  async listPage(
+    targetId: EntityId | null,
+    query: PaginationQuery,
+  ): Promise<Page<AdminAuditRecord>> {
+    const all =
+      targetId === null
+        ? await this.listRecent(this.records.length)
+        : await this.listForTarget(targetId, this.records.length);
+    const start = query.offset ?? (query.cursor ? Number.parseInt(query.cursor, 10) || 0 : 0);
+    const end = start + query.limit;
+    return {
+      items: all.slice(start, end),
+      total: all.length,
+      nextCursor: end < all.length ? String(end) : null,
+    };
   }
 
   /** Test/diagnostic accessor. */

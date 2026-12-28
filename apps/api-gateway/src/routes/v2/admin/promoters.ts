@@ -7,6 +7,8 @@ import {
   adminPromoterSuspendRequestSchema,
   idempotencyKeySchema,
   opaqueIdSchema,
+  adminListQuerySchema,
+  adminPromoterAssignmentStatusSchema,
   paginationQuerySchema,
 } from '@c1rcle/contracts/client';
 import { promoterAssignmentStatusAt } from '@c1rcle/core/domain';
@@ -14,6 +16,7 @@ import { z } from 'zod';
 
 import type { PromoterAssignment, ReferralLink } from '@c1rcle/core/domain';
 
+import { listPageInfo, listSearchQuery } from '../../../lib/admin-list.js';
 import { csvEscape } from '../../../lib/csv.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { requestMeta } from '../../../lib/v2-request-meta.js';
@@ -40,23 +43,14 @@ import type { FastifyInstance } from 'fastify';
 
 const services = createV2Services();
 
-const promotersQuerySchema = paginationQuerySchema;
+const promotersQuerySchema = adminListQuerySchema.extend({
+  status: adminPromoterAssignmentStatusSchema.optional(),
+});
+const promoterLinksQuerySchema = paginationQuerySchema;
 const promoterLinksResponseSchema = adminPromoterReferralLinkListResponseSchema;
 const promoterIdParam = z.object({ promoterId: opaqueIdSchema });
 const promoterLinkIdParam = z.object({ linkId: opaqueIdSchema });
 const commandHeaders = z.looseObject({ 'idempotency-key': idempotencyKeySchema });
-
-function listResponse<T>(items: T[], total: number, limit: number, nextCursor: string | null) {
-  return {
-    items,
-    pageInfo: {
-      page: 1,
-      pageSize: limit,
-      total,
-      hasNextPage: nextCursor !== null,
-    },
-  };
-}
 
 function assignmentToDto(assignment: PromoterAssignment) {
   return {
@@ -165,14 +159,14 @@ export default async function adminPromotersRoutes(fastify: FastifyInstance) {
     {
       preHandler: [
         fastify.rateLimit('AUTH_READ'),
-        fastify.validateV2({ params: promoterIdParam, querystring: promotersQuerySchema }),
+        fastify.validateV2({ params: promoterIdParam, querystring: promoterLinksQuerySchema }),
       ],
     },
     async (request, reply) => {
       const userId = requireUserId(request, reply);
       if (userId === undefined) return reply;
       const { promoterId } = request.params as z.infer<typeof promoterIdParam>;
-      const query = request.query as z.infer<typeof promotersQuerySchema>;
+      const query = request.query as z.infer<typeof promoterLinksQuerySchema>;
       const page = await services.adminOps
         .listPromoterReferralLinks(userId, promoterId, {
           limit: query.limit,
@@ -232,7 +226,7 @@ export default async function adminPromotersRoutes(fastify: FastifyInstance) {
       const query = request.query as z.infer<typeof promotersQuerySchema>;
 
       const page = await services.adminOps
-        .listPromoterAssignments(userId, { limit: query.limit, cursor: query.cursor ?? null })
+        .listPromoterAssignments(userId, { ...listSearchQuery(query), status: query.status })
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
@@ -240,7 +234,7 @@ export default async function adminPromotersRoutes(fastify: FastifyInstance) {
         reply,
         request,
         adminPromoterAssignmentListResponseSchema,
-        listResponse(page.items.map(assignmentToDto), page.total, query.limit, page.nextCursor),
+        { items: page.items.map(assignmentToDto), pageInfo: listPageInfo(page, query) },
       );
       if (validated === undefined) return reply;
       return reply.send(validated);

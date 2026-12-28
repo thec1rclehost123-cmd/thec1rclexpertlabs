@@ -1,7 +1,12 @@
-import { adminPromoListResponseSchema, paginationQuerySchema } from '@c1rcle/contracts/client';
+import {
+  adminListQuerySchema,
+  adminPromoListResponseSchema,
+  queryFlagSchema,
+} from '@c1rcle/contracts/client';
 
 import type { PromoCode } from '@c1rcle/core/domain';
 
+import { listPageInfo, listSearchQuery, queryFlag } from '../../../lib/admin-list.js';
 import { csvEscape } from '../../../lib/csv.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
@@ -21,19 +26,7 @@ import type { z } from 'zod';
 
 const services = createV2Services();
 
-const promotionsQuerySchema = paginationQuerySchema;
-
-function listResponse<T>(items: T[], total: number, limit: number, nextCursor: string | null) {
-  return {
-    items,
-    pageInfo: {
-      page: 1,
-      pageSize: limit,
-      total,
-      hasNextPage: nextCursor !== null,
-    },
-  };
-}
+const promotionsQuerySchema = adminListQuerySchema.extend({ isActive: queryFlagSchema.optional() });
 
 function promoToDto(promo: PromoCode) {
   return {
@@ -70,16 +63,14 @@ export default async function adminPromotionsRoutes(fastify: FastifyInstance) {
       const query = request.query as z.infer<typeof promotionsQuerySchema>;
 
       const page = await services.adminOps
-        .listPromotions(userId, { limit: query.limit, cursor: query.cursor ?? null })
+        .listPromotions(userId, { ...listSearchQuery(query), isActive: queryFlag(query.isActive) })
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
-      const validated = validateV2Response(
-        reply,
-        request,
-        adminPromoListResponseSchema,
-        listResponse(page.items.map(promoToDto), page.total, query.limit, page.nextCursor),
-      );
+      const validated = validateV2Response(reply, request, adminPromoListResponseSchema, {
+        items: page.items.map(promoToDto),
+        pageInfo: listPageInfo(page, query),
+      });
       if (validated === undefined) return reply;
       return reply.send(validated);
     },

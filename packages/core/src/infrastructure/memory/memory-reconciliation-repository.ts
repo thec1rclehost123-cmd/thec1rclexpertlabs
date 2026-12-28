@@ -13,7 +13,8 @@ import type {
 } from '../../domain/ports/repositories.js';
 
 function page<T extends { id: EntityId }>(all: T[], query: PaginationQuery): Page<T> {
-  const start = query.cursor ? all.findIndex((item) => item.id === query.cursor) + 1 : 0;
+  const start =
+    query.offset ?? (query.cursor ? all.findIndex((item) => item.id === query.cursor) + 1 : 0);
   const items = all.slice(start, start + query.limit);
   return {
     items: structuredClone(items),

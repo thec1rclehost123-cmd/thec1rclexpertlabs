@@ -9,8 +9,8 @@ import type {
 
 /** Offset-style slice helper matching the shared memory pagination scheme. */
 function serializeSlice<TItem>(all: TItem[], query: PaginationQuery): Page<TItem> {
-  const limit = Math.min(Math.max(query.limit, 1), 100);
-  const start = query.cursor ? Number.parseInt(query.cursor, 10) || 0 : 0;
+  const limit = Math.min(Math.max(query.limit, 1), 1000);
+  const start = query.offset ?? (query.cursor ? Number.parseInt(query.cursor, 10) || 0 : 0);
   const items = all.slice(start, start + limit);
   const nextCursor = start + limit < all.length ? String(start + limit) : null;
   return { items, total: all.length, nextCursor };

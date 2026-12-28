@@ -5,12 +5,14 @@ import {
   adminEventCoverReconciliationSchema,
   adminEventCoverReversalResponseSchema,
   adminTicketTransfersResponseSchema,
-  paginationQuerySchema,
+  adminListQuerySchema,
+  adminTicketStatusSchema,
 } from '@c1rcle/contracts/client';
 import { z } from 'zod';
 
 import type { Entitlement } from '@c1rcle/core/domain';
 
+import { listPageInfo, listSearchQuery } from '../../../lib/admin-list.js';
 import { csvEscape } from '../../../lib/csv.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
@@ -30,7 +32,9 @@ import type { FastifyInstance } from 'fastify';
 
 const services = createV2Services();
 
-const ticketsQuerySchema = paginationQuerySchema;
+const ticketsQuerySchema = adminListQuerySchema.extend({
+  status: adminTicketStatusSchema.optional(),
+});
 const ticketTransferParamsSchema = z.object({ ticketId: z.string().min(3).max(64) });
 const eventCoverReconciliationParamsSchema = z.object({ eventId: z.string().min(3).max(64) });
 const coverReversalParamsSchema = z.object({
@@ -54,18 +58,6 @@ const releasedTransferResponseSchema = z.object({
   status: z.literal('frozen'),
   lockReleased: z.literal(true),
 });
-
-function listResponse<T>(items: T[], total: number, limit: number, nextCursor: string | null) {
-  return {
-    items,
-    pageInfo: {
-      page: 1,
-      pageSize: limit,
-      total,
-      hasNextPage: nextCursor !== null,
-    },
-  };
-}
 
 function ticketToDto(ticket: Entitlement) {
   return {
@@ -332,16 +324,14 @@ export default async function adminTicketsRoutes(fastify: FastifyInstance) {
       const query = request.query as z.infer<typeof ticketsQuerySchema>;
 
       const page = await services.adminOps
-        .listTickets(userId, { limit: query.limit, cursor: query.cursor ?? null })
+        .listTickets(userId, { ...listSearchQuery(query), status: query.status })
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
-      const validated = validateV2Response(
-        reply,
-        request,
-        adminTicketListResponseSchema,
-        listResponse(page.items.map(ticketToDto), page.total, query.limit, page.nextCursor),
-      );
+      const validated = validateV2Response(reply, request, adminTicketListResponseSchema, {
+        items: page.items.map(ticketToDto),
+        pageInfo: listPageInfo(page, query),
+      });
       if (validated === undefined) return reply;
       return reply.send(validated);
     },

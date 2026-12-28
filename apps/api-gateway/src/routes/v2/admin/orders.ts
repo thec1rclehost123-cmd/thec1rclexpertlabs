@@ -2,12 +2,14 @@ import { buildV2ErrorResponse } from '@c1rcle/contracts';
 import {
   adminOrderListResponseSchema,
   adminPromoterOrderInvestigationSchema,
-  paginationQuerySchema,
+  adminListQuerySchema,
+  orderStatusSchema,
 } from '@c1rcle/contracts/client';
 import { z } from 'zod';
 
 import type { Order } from '@c1rcle/core/domain';
 
+import { listPageInfo, listSearchQuery } from '../../../lib/admin-list.js';
 import { csvEscape } from '../../../lib/csv.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
@@ -30,19 +32,7 @@ import type { FastifyInstance } from 'fastify';
 
 const services = createV2Services();
 
-const ordersQuerySchema = paginationQuerySchema;
-
-function listResponse<T>(items: T[], total: number, limit: number, nextCursor: string | null) {
-  return {
-    items,
-    pageInfo: {
-      page: 1,
-      pageSize: limit,
-      total,
-      hasNextPage: nextCursor !== null,
-    },
-  };
-}
+const ordersQuerySchema = adminListQuerySchema.extend({ status: orderStatusSchema.optional() });
 
 function orderToDto(order: Order) {
   return {
@@ -139,16 +129,14 @@ export default async function adminOrdersRoutes(fastify: FastifyInstance) {
       const query = request.query as z.infer<typeof ordersQuerySchema>;
 
       const page = await services.adminOps
-        .listOrders(userId, { limit: query.limit, cursor: query.cursor ?? null })
+        .listOrders(userId, { ...listSearchQuery(query), status: query.status })
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
-      const validated = validateV2Response(
-        reply,
-        request,
-        adminOrderListResponseSchema,
-        listResponse(page.items.map(orderToDto), page.total, query.limit, page.nextCursor),
-      );
+      const validated = validateV2Response(reply, request, adminOrderListResponseSchema, {
+        items: page.items.map(orderToDto),
+        pageInfo: listPageInfo(page, query),
+      });
       if (validated === undefined) return reply;
       return reply.send(validated);
     },

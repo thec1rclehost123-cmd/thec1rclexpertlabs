@@ -328,6 +328,15 @@ export class FirestoreAdminAuditRepository implements AdminAuditRepository {
       .get();
     return snap.docs.map((doc) => toAdminAudit(doc.data()));
   }
+
+  async listPage(
+    targetId: EntityId | null,
+    query: PaginationQuery,
+  ): Promise<Page<AdminAuditRecord>> {
+    const base =
+      targetId === null ? this.collection : this.collection.where('targetId', '==', targetId);
+    return paginateQuery(base.orderBy('occurredAt', 'desc'), query, toAdminAudit);
+  }
 }
 
 /** Firestore signals a duplicate `create` with gRPC status 6. */

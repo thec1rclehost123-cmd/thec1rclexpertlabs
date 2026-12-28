@@ -39,6 +39,7 @@ import {
   rejectUnexecutedRefundForPolicyChange,
 } from '../../domain/models/refund-request.js';
 import { selectRefundTargets } from '../../domain/models/refund-targets.js';
+import { searchList } from '../admin/list-search.js';
 import { CheckoutService } from '../checkout/checkout-service.js';
 import { emit } from '../context.js';
 
@@ -54,8 +55,8 @@ import type { Order } from '../../domain/models/order.js';
 import type { RefundCause } from '../../domain/models/purchase-refund-snapshot.js';
 import type { AdminRefundRequest } from '../../domain/models/refund-request.js';
 import type { AuditRequestMeta } from '../../domain/ports/audit.js';
-import type { PaginationQuery } from '../../domain/ports/repositories.js';
 import type { AdminAuthorityService } from '../admin/admin-authority-service.js';
+import type { ListSearchQuery } from '../admin/list-search.js';
 import type { ServiceDeps } from '../context.js';
 
 /**
@@ -1079,10 +1080,20 @@ export class RefundService {
   async listRefunds(
     adminUserId: EntityId,
     status: AdminRefundRequest['status'] | null,
-    query: PaginationQuery,
+    query: ListSearchQuery,
   ) {
     await this.authority.requireAdmin(adminUserId);
-    return this.refundRequests.listByStatus(status, query);
+    return searchList(
+      query,
+      (page) => this.refundRequests.listByStatus(status, page),
+      (refund) => [
+        refund.reason,
+        refund.id,
+        refund.orderId,
+        refund.organizationId,
+        refund.providerRefundId,
+      ],
+    );
   }
 
   async getRefund(adminUserId: EntityId, refundRequestId: EntityId): Promise<AdminRefundRequest> {

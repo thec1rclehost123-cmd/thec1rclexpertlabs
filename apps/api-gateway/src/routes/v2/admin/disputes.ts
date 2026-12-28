@@ -5,12 +5,13 @@ import {
   disputeResponseSchema,
   idempotencyKeySchema,
   opaqueIdSchema,
-  paginationQuerySchema,
+  adminListQuerySchema,
 } from '@c1rcle/contracts/client';
 import { z } from 'zod';
 
 import type { Dispute } from '@c1rcle/core/domain';
 
+import { listPageInfo, listSearchQuery } from '../../../lib/admin-list.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { requestMeta } from '../../../lib/v2-request-meta.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
@@ -37,7 +38,7 @@ const services = createV2Services();
 
 const disputeIdParam = z.object({ disputeId: opaqueIdSchema });
 const commandHeaders = z.looseObject({ 'idempotency-key': idempotencyKeySchema });
-const disputeQuerySchema = paginationQuerySchema.extend({
+const disputeQuerySchema = adminListQuerySchema.extend({
   status: adminDisputeStatusSchema.optional(),
 });
 
@@ -129,21 +130,13 @@ export default async function adminDisputeRoutes(fastify: FastifyInstance) {
       const query = request.query as z.infer<typeof disputeQuerySchema>;
 
       const page = await services.adminDispute
-        .listByStatus(userId, query.status ?? null, {
-          limit: query.limit,
-          cursor: query.cursor ?? null,
-        })
+        .listByStatus(userId, query.status ?? null, listSearchQuery(query))
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
       const validated = validateV2Response(reply, request, disputeListResponseSchema, {
         items: page.items.map(disputeToDto),
-        pageInfo: {
-          page: 1,
-          pageSize: query.limit,
-          total: page.total,
-          hasNextPage: page.nextCursor !== null,
-        },
+        pageInfo: listPageInfo(page, query),
       });
       if (validated === undefined) return reply;
       return reply.send(validated);

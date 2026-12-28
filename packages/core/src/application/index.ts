@@ -55,6 +55,8 @@ export { PublicService } from './public/public-service.js';
 export { AdminAuthorityService } from './admin/admin-authority-service.js';
 export type { ProposeCommand, AuditInput } from './admin/admin-authority-service.js';
 export { AdminOperationsService } from './admin/admin-ops-service.js';
+export { LIST_SCAN_LIMIT, searchItems, searchList } from './admin/list-search.js';
+export type { ListSearchQuery, SearchedPage } from './admin/list-search.js';
 export { OnboardingService } from './onboarding/onboarding-service.js';
 export type {
   StartApplicationCommand,

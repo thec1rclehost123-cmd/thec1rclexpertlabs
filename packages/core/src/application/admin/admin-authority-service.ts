@@ -18,6 +18,9 @@ import {
   updatePlatformAdminRole,
 } from '../../domain/models/admin-authority.js';
 
+import { searchList } from './list-search.js';
+
+import type { ListSearchQuery, SearchedPage } from './list-search.js';
 import type { EntityId } from '../../domain/identity.js';
 import type {
   AdminAction,
@@ -26,8 +29,7 @@ import type {
   ProposalStatus,
   ProposedAction,
 } from '../../domain/models/admin-authority.js';
-import type { AuditRequestMeta } from '../../domain/ports/audit.js';
-import type { PaginationQuery } from '../../domain/ports/repositories.js';
+import type { AdminAuditRecord, AuditRequestMeta } from '../../domain/ports/audit.js';
 import type { ServiceDeps } from '../context.js';
 
 /**
@@ -121,6 +123,27 @@ export class AdminAuthorityService {
     return this.deps.adminAudit.listRecent(limit);
   }
 
+  async searchAudit(
+    userId: EntityId,
+    query: ListSearchQuery & { targetId?: EntityId | undefined; action?: string | undefined },
+  ): Promise<SearchedPage<AdminAuditRecord>> {
+    await this.requireAdmin(userId);
+    const { action } = query;
+    return searchList(
+      query,
+      (page) => this.deps.adminAudit.listPage(query.targetId ?? null, page),
+      (record) => [
+        record.action,
+        record.targetType,
+        record.targetId,
+        record.reason,
+        record.adminId,
+        record.adminRole,
+      ],
+      action === undefined ? undefined : (record) => record.action === action,
+    );
+  }
+
   async listAuditForTarget(userId: EntityId, targetId: EntityId, limit: number) {
     await this.requireAdmin(userId);
     return this.deps.adminAudit.listForTarget(targetId, limit);
@@ -201,9 +224,20 @@ export class AdminAuthorityService {
     return cancelled;
   }
 
-  async listProposals(userId: EntityId, status: ProposalStatus | null, query: PaginationQuery) {
+  async listProposals(userId: EntityId, status: ProposalStatus | null, query: ListSearchQuery) {
     await this.requireAdmin(userId);
-    return this.proposals.listByStatus(status, query);
+    return searchList(
+      query,
+      (page) => this.proposals.listByStatus(status, page),
+      (proposal) => [
+        proposal.action,
+        proposal.reason,
+        proposal.resolutionReason,
+        proposal.id,
+        proposal.proposedBy,
+        ...Object.values(proposal.payload).filter((value) => typeof value === 'string'),
+      ],
+    );
   }
 
   async getProposal(userId: EntityId, proposalId: EntityId): Promise<ProposedAction> {
@@ -256,9 +290,22 @@ export class AdminAuthorityService {
 
   /* ─── Admin provisioning (TIER3, executed from an approved proposal) ─────── */
 
-  async listAdmins(userId: EntityId, query: PaginationQuery) {
+  async listAdmins(
+    userId: EntityId,
+    query: ListSearchQuery & { role?: AdminRole | undefined; isActive?: boolean | undefined },
+  ) {
     await this.requireAdmin(userId);
-    return this.admins.list(query);
+    const { role, isActive } = query;
+    return searchList(
+      query,
+      (page) => this.admins.list(page),
+      (admin) => [admin.email, admin.id],
+      role === undefined && isActive === undefined
+        ? undefined
+        : (admin) =>
+            (role === undefined || admin.role === role) &&
+            (isActive === undefined || admin.isActive === isActive),
+    );
   }
 
   /**

@@ -1,3 +1,5 @@
+import { MAX_PAGE_SIZE, pageStart } from './pagination.js';
+
 import type { EntityId } from '../../domain/identity.js';
 import type { PlatformUser } from '../../domain/models/platform-user.js';
 import type {
@@ -32,8 +34,8 @@ export class FirestoreUserAccountRepository implements UserAccountRepository {
   }
 
   async listAll(query: PaginationQuery): Promise<Page<PlatformUser>> {
-    const limit = Math.min(Math.max(query.limit, 1), 100);
-    const start = query.cursor ? Number.parseInt(query.cursor, 10) || 0 : 0;
+    const limit = Math.min(Math.max(query.limit, 1), MAX_PAGE_SIZE);
+    const start = pageStart(query);
     const base = this.collection;
     const [countSnap, pageSnap] = await Promise.all([
       base.count().get(),

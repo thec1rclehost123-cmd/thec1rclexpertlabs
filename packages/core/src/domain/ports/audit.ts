@@ -4,6 +4,7 @@
  * Memory-backed for this slice; durable adapter in B12.
  */
 
+import type { Page, PaginationQuery } from './repositories.js';
 import type { EntityId } from '../identity.js';
 
 export interface AuditRecord {
@@ -78,4 +79,6 @@ export interface AdminAuditRepository {
   write(record: AdminAuditRecord): Promise<void>;
   listRecent(limit: number): Promise<AdminAuditRecord[]>;
   listForTarget(targetId: EntityId, limit: number): Promise<AdminAuditRecord[]>;
+  /** Newest first, for every target when `targetId` is null. */
+  listPage(targetId: EntityId | null, query: PaginationQuery): Promise<Page<AdminAuditRecord>>;
 }

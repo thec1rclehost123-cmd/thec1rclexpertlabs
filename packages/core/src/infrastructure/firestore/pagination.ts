@@ -10,10 +10,17 @@
 import type { Page, PaginationQuery } from '../../domain/ports/repositories.js';
 import type { DocumentData, Query } from 'firebase-admin/firestore';
 
+/** Reports and exports read up to this many at once; client-facing routes cap `limit` at 100. */
+export const MAX_PAGE_SIZE = 1000;
+
+export function pageStart(query: PaginationQuery): number {
+  return query.offset ?? (query.cursor ? Number.parseInt(query.cursor, 10) || 0 : 0);
+}
+
 /** In-memory slice for embedded-array fields (e.g. organization members). */
 export function sliceArray<TItem>(all: TItem[], query: PaginationQuery): Page<TItem> {
-  const limit = Math.min(Math.max(query.limit, 1), 100);
-  const start = query.cursor ? Number.parseInt(query.cursor, 10) || 0 : 0;
+  const limit = Math.min(Math.max(query.limit, 1), MAX_PAGE_SIZE);
+  const start = pageStart(query);
   const items = all.slice(start, start + limit);
   const nextCursor = start + limit < all.length ? String(start + limit) : null;
   return { items, total: all.length, nextCursor };
@@ -25,8 +32,8 @@ export async function paginateQuery<TItem>(
   query: PaginationQuery,
   map: (data: DocumentData) => TItem,
 ): Promise<Page<TItem>> {
-  const limit = Math.min(Math.max(query.limit, 1), 100);
-  const start = query.cursor ? Number.parseInt(query.cursor, 10) || 0 : 0;
+  const limit = Math.min(Math.max(query.limit, 1), MAX_PAGE_SIZE);
+  const start = pageStart(query);
   const [countSnap, pageSnap] = await Promise.all([
     base.count().get(),
     base.offset(start).limit(limit).get(),

@@ -4,12 +4,17 @@ import {
   adminLookupResponseSchema,
   adminUserListResponseSchema,
   adminVenueListResponseSchema,
-  paginationQuerySchema,
+  adminListQuerySchema,
+  eventStatusSchema,
+  organizationStatusSchema,
+  queryFlagSchema,
+  venueStatusSchema,
 } from '@c1rcle/contracts/client';
 import { z } from 'zod';
 
 import type { Event, Organization, PlatformUser, Venue } from '@c1rcle/core/domain';
 
+import { listPageInfo, listSearchQuery, queryFlag } from '../../../lib/admin-list.js';
 import { csvEscape } from '../../../lib/csv.js';
 import { requestMeta } from '../../../lib/v2-request-meta.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
@@ -35,7 +40,16 @@ import type { FastifyInstance } from 'fastify';
 
 const services = createV2Services();
 
-const directoryQuerySchema = paginationQuerySchema;
+const venuesQuerySchema = adminListQuerySchema.extend({ status: venueStatusSchema.optional() });
+const eventsQuerySchema = adminListQuerySchema.extend({ status: eventStatusSchema.optional() });
+const hostsQuerySchema = adminListQuerySchema.extend({
+  status: organizationStatusSchema.optional(),
+});
+const usersQuerySchema = adminListQuerySchema.extend({
+  role: z.string().max(40).optional(),
+  isBanned: queryFlagSchema.optional(),
+  emailVerified: queryFlagSchema.optional(),
+});
 const lookupQuerySchema = z.object({
   q: z
     .string()
@@ -46,18 +60,6 @@ const lookupQuerySchema = z.object({
     )
     .meta({ examples: ['sky bar', 'guest@example.com', 'C1-1A2B3-C4D5E-6F7A8-B9C0D'] }),
 });
-
-function listResponse<T>(items: T[], total: number, limit: number, nextCursor: string | null) {
-  return {
-    items,
-    pageInfo: {
-      page: 1,
-      pageSize: limit,
-      total,
-      hasNextPage: nextCursor !== null,
-    },
-  };
-}
 
 function venueToDto(venue: Venue) {
   return {
@@ -128,26 +130,24 @@ export default async function adminDirectoryRoutes(fastify: FastifyInstance) {
     {
       preHandler: [
         fastify.rateLimit('AUTH_READ'),
-        fastify.validateV2({ querystring: directoryQuerySchema }),
+        fastify.validateV2({ querystring: venuesQuerySchema }),
       ],
     },
     async (request, reply) => {
       reply.header('cache-control', 'private, no-store');
       const userId = requireUserId(request, reply);
       if (userId === undefined) return reply;
-      const query = request.query as z.infer<typeof directoryQuerySchema>;
+      const query = request.query as z.infer<typeof venuesQuerySchema>;
 
       const page = await services.adminOps
-        .listVenues(userId, { limit: query.limit, cursor: query.cursor ?? null })
+        .listVenues(userId, { ...listSearchQuery(query), status: query.status })
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
-      const validated = validateV2Response(
-        reply,
-        request,
-        adminVenueListResponseSchema,
-        listResponse(page.items.map(venueToDto), page.total, query.limit, page.nextCursor),
-      );
+      const validated = validateV2Response(reply, request, adminVenueListResponseSchema, {
+        items: page.items.map(venueToDto),
+        pageInfo: listPageInfo(page, query),
+      });
       if (validated === undefined) return reply;
       return reply.send(validated);
     },
@@ -158,26 +158,24 @@ export default async function adminDirectoryRoutes(fastify: FastifyInstance) {
     {
       preHandler: [
         fastify.rateLimit('AUTH_READ'),
-        fastify.validateV2({ querystring: directoryQuerySchema }),
+        fastify.validateV2({ querystring: eventsQuerySchema }),
       ],
     },
     async (request, reply) => {
       reply.header('cache-control', 'private, no-store');
       const userId = requireUserId(request, reply);
       if (userId === undefined) return reply;
-      const query = request.query as z.infer<typeof directoryQuerySchema>;
+      const query = request.query as z.infer<typeof eventsQuerySchema>;
 
       const page = await services.adminOps
-        .listEvents(userId, { limit: query.limit, cursor: query.cursor ?? null })
+        .listEvents(userId, { ...listSearchQuery(query), status: query.status })
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
-      const validated = validateV2Response(
-        reply,
-        request,
-        adminEventListResponseSchema,
-        listResponse(page.items.map(eventToDto), page.total, query.limit, page.nextCursor),
-      );
+      const validated = validateV2Response(reply, request, adminEventListResponseSchema, {
+        items: page.items.map(eventToDto),
+        pageInfo: listPageInfo(page, query),
+      });
       if (validated === undefined) return reply;
       return reply.send(validated);
     },
@@ -188,26 +186,24 @@ export default async function adminDirectoryRoutes(fastify: FastifyInstance) {
     {
       preHandler: [
         fastify.rateLimit('AUTH_READ'),
-        fastify.validateV2({ querystring: directoryQuerySchema }),
+        fastify.validateV2({ querystring: hostsQuerySchema }),
       ],
     },
     async (request, reply) => {
       reply.header('cache-control', 'private, no-store');
       const userId = requireUserId(request, reply);
       if (userId === undefined) return reply;
-      const query = request.query as z.infer<typeof directoryQuerySchema>;
+      const query = request.query as z.infer<typeof hostsQuerySchema>;
 
       const page = await services.adminOps
-        .listHosts(userId, { limit: query.limit, cursor: query.cursor ?? null })
+        .listHosts(userId, { ...listSearchQuery(query), status: query.status })
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
-      const validated = validateV2Response(
-        reply,
-        request,
-        adminHostListResponseSchema,
-        listResponse(page.items.map(hostToDto), page.total, query.limit, page.nextCursor),
-      );
+      const validated = validateV2Response(reply, request, adminHostListResponseSchema, {
+        items: page.items.map(hostToDto),
+        pageInfo: listPageInfo(page, query),
+      });
       if (validated === undefined) return reply;
       return reply.send(validated);
     },
@@ -218,26 +214,29 @@ export default async function adminDirectoryRoutes(fastify: FastifyInstance) {
     {
       preHandler: [
         fastify.rateLimit('AUTH_READ'),
-        fastify.validateV2({ querystring: directoryQuerySchema }),
+        fastify.validateV2({ querystring: usersQuerySchema }),
       ],
     },
     async (request, reply) => {
       reply.header('cache-control', 'private, no-store');
       const userId = requireUserId(request, reply);
       if (userId === undefined) return reply;
-      const query = request.query as z.infer<typeof directoryQuerySchema>;
+      const query = request.query as z.infer<typeof usersQuerySchema>;
 
       const page = await services.adminOps
-        .listUsers(userId, { limit: query.limit, cursor: query.cursor ?? null })
+        .listUsers(userId, {
+          ...listSearchQuery(query),
+          role: query.role,
+          isBanned: queryFlag(query.isBanned),
+          emailVerified: queryFlag(query.emailVerified),
+        })
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
-      const validated = validateV2Response(
-        reply,
-        request,
-        adminUserListResponseSchema,
-        listResponse(page.items.map(userToDto), page.total, query.limit, page.nextCursor),
-      );
+      const validated = validateV2Response(reply, request, adminUserListResponseSchema, {
+        items: page.items.map(userToDto),
+        pageInfo: listPageInfo(page, query),
+      });
       if (validated === undefined) return reply;
       return reply.send(validated);
     },

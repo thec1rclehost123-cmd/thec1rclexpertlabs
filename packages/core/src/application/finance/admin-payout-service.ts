@@ -6,6 +6,7 @@ import {
   markPayoutPaid,
   releasePayout,
 } from '../../domain/models/payout.js';
+import { searchList } from '../admin/list-search.js';
 
 import { FinancialPostingService } from './financial-posting-service.js';
 import { appendPayoutStatusEvent } from './payout-events.js';
@@ -13,8 +14,8 @@ import { appendPayoutStatusEvent } from './payout-events.js';
 import type { EntityId } from '../../domain/identity.js';
 import type { Payout, PayoutTransferEvidence } from '../../domain/models/payout.js';
 import type { AuditRequestMeta } from '../../domain/ports/audit.js';
-import type { PaginationQuery } from '../../domain/ports/repositories.js';
 import type { AdminAuthorityService } from '../admin/admin-authority-service.js';
+import type { ListSearchQuery } from '../admin/list-search.js';
 import type { ServiceDeps } from '../context.js';
 
 /**
@@ -208,10 +209,19 @@ export class AdminPayoutService {
   async listByStatus(
     adminUserId: EntityId,
     status: Payout['status'] | null,
-    query: PaginationQuery,
+    query: ListSearchQuery,
   ) {
     await this.authority.requireAdmin(adminUserId);
-    return this.payouts.listByStatus(status, query);
+    return searchList(
+      query,
+      (page) => this.payouts.listByStatus(status, page),
+      (payout) => [
+        payout.id,
+        payout.organizationId,
+        payout.transferReference,
+        payout.failureReason,
+      ],
+    );
   }
 
   async getPayout(adminUserId: EntityId, payoutId: EntityId): Promise<Payout> {

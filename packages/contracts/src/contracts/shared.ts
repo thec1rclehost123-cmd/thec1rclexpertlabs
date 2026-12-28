@@ -10,6 +10,8 @@ export const pageInfoSchema = z.object({
   pageSize: z.number().int().positive(),
   total: z.number().int().nonnegative(),
   hasNextPage: z.boolean(),
+  /** Set when a search covered only the first N records, so later ones may be missing. */
+  searchLimit: z.number().int().positive().optional(),
 });
 export type PageInfo = z.infer<typeof pageInfoSchema>;
 
@@ -185,6 +187,16 @@ export const paginationQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 export type PaginationQuery = z.infer<typeof paginationQuerySchema>;
+
+/** Admin lists: jump to a page and search by the text shown in the list. */
+export const adminListQuerySchema = paginationQuerySchema.extend({
+  /** 1-based; wins over `cursor`. */
+  page: z.coerce.number().int().min(1).max(100_000).optional(),
+  q: z.string().trim().max(200).optional(),
+});
+export type AdminListQuery = z.infer<typeof adminListQuerySchema>;
+
+export const queryFlagSchema = z.enum(['true', 'false']);
 
 export const idempotencyKeySchema = z
   .string()

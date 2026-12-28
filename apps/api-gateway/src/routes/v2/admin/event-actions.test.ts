@@ -308,6 +308,19 @@ describe('external venue review', () => {
       headers: { 'x-user-id': 'ops_user' },
     });
     expect(allowed.statusCode).toBe(200);
+    expect(Object.keys(allowed.json())).toEqual(['items']);
+    const search = async (query: string) =>
+      (
+        await server.inject({
+          method: 'GET',
+          url: `/admin/external-venue-requests?page=1&${query}`,
+          headers: { 'x-user-id': 'ops_user' },
+        })
+      ).json().pageInfo.total as number;
+    expect(await search('q=private manager')).toBe(1);
+    expect(await search('q=nobody')).toBe(0);
+    expect(await search('status=approved')).toBe(0);
+    expect(await search('status=all')).toBe(1);
     expect(allowed.json().items).toContainEqual(
       expect.objectContaining({
         eventId: event.id,

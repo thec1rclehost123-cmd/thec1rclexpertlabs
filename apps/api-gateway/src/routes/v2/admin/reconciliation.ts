@@ -2,7 +2,8 @@ import {
   idempotencyKeySchema,
   financialAdjustmentResultSchema,
   opaqueIdSchema,
-  paginationQuerySchema,
+  adminListQuerySchema,
+  providerChargebackDtoSchema,
   providerChargebackListResponseSchema,
   reconciliationDiscrepancyDtoSchema,
   reconciliationDiscrepancyListResponseSchema,
@@ -11,7 +12,12 @@ import {
   reconciliationRunListResponseSchema,
   resolveReconciliationDiscrepancySchema,
 } from '@c1rcle/contracts/client';
-import { FinancialPostingService } from '@c1rcle/core/application';
+import {
+  FinancialPostingService,
+  LIST_SCAN_LIMIT,
+  searchItems,
+  searchList,
+} from '@c1rcle/core/application';
 import {
   InvalidOperationError,
   isExecutable,
@@ -22,6 +28,7 @@ import { z } from 'zod';
 
 import type { ReconciliationDiscrepancy } from '@c1rcle/core/domain';
 
+import { listPageInfo, listSearchQuery } from '../../../lib/admin-list.js';
 import { csvEscape } from '../../../lib/csv.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { requestMeta } from '../../../lib/v2-request-meta.js';
@@ -36,7 +43,10 @@ const services = createV2Services();
 const commandHeaders = z.looseObject({ 'idempotency-key': idempotencyKeySchema });
 const runParam = z.object({ runId: opaqueIdSchema });
 const discrepancyParam = z.object({ discrepancyId: opaqueIdSchema });
-const discrepancyQuery = paginationQuerySchema.extend({
+const chargebacksQuerySchema = adminListQuerySchema.extend({
+  status: providerChargebackDtoSchema.shape.status.optional(),
+});
+const discrepancyQuery = adminListQuerySchema.extend({
   runId: opaqueIdSchema.optional(),
   state: reconciliationDiscrepancyStateSchema.optional(),
 });
@@ -66,10 +76,6 @@ function discrepancyDto(item: ReconciliationDiscrepancy) {
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   };
-}
-
-function pageInfo(page: { total: number; nextCursor: string | null }, pageSize: number) {
-  return { page: 1, pageSize, total: page.total, hasNextPage: page.nextCursor !== null };
 }
 
 export default async function adminReconciliationRoutes(fastify: FastifyInstance) {
@@ -158,45 +164,72 @@ export default async function adminReconciliationRoutes(fastify: FastifyInstance
     {
       preHandler: [
         fastify.rateLimit('AUTH_READ'),
-        fastify.validateV2({ querystring: paginationQuerySchema }),
+        fastify.validateV2({ querystring: chargebacksQuerySchema }),
       ],
     },
     async (request, reply) => {
       const userId = requireUserId(request, reply);
       if (userId === undefined) return reply;
       await services.adminAuthority.requireAdmin(userId);
-      const query = request.query as z.infer<typeof paginationQuerySchema>;
-      const payments = await services.repos().providerPayments.listAll(query);
-      const items = (
-        await Promise.all(
-          payments.items.flatMap((payment) =>
-            Object.entries(payment.disputes).map(async ([disputeId, dispute]) => {
-              const order = payment.orderId
-                ? await services.repos().orders.getById(payment.orderId)
-                : null;
-              return {
-                disputeId,
-                paymentId: payment.id,
-                orderId: payment.orderId,
-                organizationId: order?.organizationId ?? null,
-                amountPaise: dispute.amountPaise,
-                amountDeductedPaise: dispute.amountDeductedPaise,
-                currency: payment.currency,
-                status: dispute.status,
-                reasonCode: dispute.reasonCode,
-                reasonDescription: dispute.reasonDescription,
-                respondBy: dispute.respondBy,
-                phase: dispute.phase,
-                evidenceState: dispute.evidenceState,
-                providerOccurredAt: dispute.providerOccurredAt,
-              };
-            }),
-          ),
+      const query = request.query as z.infer<typeof chargebacksQuerySchema>;
+      const payments = await services
+        .repos()
+        .providerPayments.listAll({ limit: LIST_SCAN_LIMIT, cursor: null });
+      const chargebacks = payments.items
+        .flatMap((payment) =>
+          Object.entries(payment.disputes).map(([disputeId, dispute]) => ({
+            disputeId,
+            payment,
+            dispute,
+          })),
         )
-      ).sort((a, b) => (b.providerOccurredAt ?? '').localeCompare(a.providerOccurredAt ?? ''));
+        .sort((a, b) =>
+          (b.dispute.providerOccurredAt ?? '').localeCompare(a.dispute.providerOccurredAt ?? ''),
+        );
+      const page = searchItems(
+        chargebacks,
+        listSearchQuery(query),
+        ({ disputeId, payment, dispute }) => [
+          disputeId,
+          payment.id,
+          payment.orderId,
+          dispute.reasonCode,
+          dispute.reasonDescription,
+        ],
+        ({ dispute }) => query.status === undefined || dispute.status === query.status,
+      );
+      const items = await Promise.all(
+        page.items.map(async ({ disputeId, payment, dispute }) => {
+          const order = payment.orderId
+            ? await services.repos().orders.getById(payment.orderId)
+            : null;
+          return {
+            disputeId,
+            paymentId: payment.id,
+            orderId: payment.orderId,
+            organizationId: order?.organizationId ?? null,
+            amountPaise: dispute.amountPaise,
+            amountDeductedPaise: dispute.amountDeductedPaise,
+            currency: payment.currency,
+            status: dispute.status,
+            reasonCode: dispute.reasonCode,
+            reasonDescription: dispute.reasonDescription,
+            respondBy: dispute.respondBy,
+            phase: dispute.phase,
+            evidenceState: dispute.evidenceState,
+            providerOccurredAt: dispute.providerOccurredAt,
+          };
+        }),
+      );
       return validateV2Response(reply, request, providerChargebackListResponseSchema, {
         items,
-        pageInfo: pageInfo({ total: items.length, nextCursor: payments.nextCursor }, query.limit),
+        pageInfo: listPageInfo(
+          {
+            ...page,
+            ...(payments.nextCursor === null ? {} : { searchLimit: payments.items.length }),
+          },
+          query,
+        ),
       });
     },
   );
@@ -253,18 +286,22 @@ export default async function adminReconciliationRoutes(fastify: FastifyInstance
     {
       preHandler: [
         fastify.rateLimit('AUTH_READ'),
-        fastify.validateV2({ querystring: paginationQuerySchema }),
+        fastify.validateV2({ querystring: adminListQuerySchema }),
       ],
     },
     async (request, reply) => {
       const userId = requireUserId(request, reply);
       if (userId === undefined) return reply;
-      const query = request.query as z.infer<typeof paginationQuerySchema>;
+      const query = request.query as z.infer<typeof adminListQuerySchema>;
       await services.adminAuthority.requireAdmin(userId);
-      const page = await services.reconciliation.listRuns(query);
+      const page = await searchList(
+        listSearchQuery(query),
+        (slice) => services.reconciliation.listRuns(slice),
+        (run) => [run.id, run.status, run.requestedBy],
+      );
       return validateV2Response(reply, request, reconciliationRunListResponseSchema, {
         items: page.items,
-        pageInfo: pageInfo(page, query.limit),
+        pageInfo: listPageInfo(page, query),
       });
     },
   );
@@ -296,10 +333,27 @@ export default async function adminReconciliationRoutes(fastify: FastifyInstance
       if (userId === undefined) return reply;
       const query = request.query as z.infer<typeof discrepancyQuery>;
       await services.adminAuthority.requireAdmin(userId);
-      const page = await services.reconciliation.listDiscrepancies(query);
+      const page = await searchList(
+        listSearchQuery(query),
+        (slice) =>
+          services.reconciliation.listDiscrepancies({
+            ...slice,
+            ...(query.runId ? { runId: query.runId } : {}),
+            ...(query.state ? { state: query.state } : {}),
+          }),
+        (item) => [
+          item.kind,
+          item.id,
+          item.orderId,
+          item.paymentId,
+          item.payoutId,
+          item.organizationId,
+          item.resolutionReason,
+        ],
+      );
       return validateV2Response(reply, request, reconciliationDiscrepancyListResponseSchema, {
         items: page.items.map(discrepancyDto),
-        pageInfo: pageInfo(page, query.limit),
+        pageInfo: listPageInfo(page, query),
       });
     },
   );

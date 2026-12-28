@@ -5,7 +5,7 @@ import {
   idempotencyKeySchema,
   opaqueIdSchema,
   orderDtoSchema,
-  paginationQuerySchema,
+  adminListQuerySchema,
   rejectRefundRequestSchema,
   reconcileRefundRequestSchema,
   requestRefundSchema,
@@ -15,6 +15,7 @@ import { z } from 'zod';
 
 import type { AdminRefundRequest, Order } from '@c1rcle/core/domain';
 
+import { listPageInfo, listSearchQuery } from '../../../lib/admin-list.js';
 import { csvEscape } from '../../../lib/csv.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { requestMeta } from '../../../lib/v2-request-meta.js';
@@ -45,7 +46,7 @@ const services = createV2Services();
 
 const refundIdParam = z.object({ refundRequestId: opaqueIdSchema });
 const commandHeaders = z.looseObject({ 'idempotency-key': idempotencyKeySchema });
-const refundQuerySchema = paginationQuerySchema.extend({
+const refundQuerySchema = adminListQuerySchema.extend({
   status: adminRefundRequestStatusSchema.optional(),
 });
 
@@ -428,21 +429,13 @@ export default async function adminRefundRoutes(fastify: FastifyInstance) {
       const query = request.query as z.infer<typeof refundQuerySchema>;
 
       const page = await services.refund
-        .listRefunds(userId, query.status ?? null, {
-          limit: query.limit,
-          cursor: query.cursor ?? null,
-        })
+        .listRefunds(userId, query.status ?? null, listSearchQuery(query))
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
       const validated = validateV2Response(reply, request, refundListSchema, {
         items: page.items.map(toRefundDto),
-        pageInfo: {
-          page: 1,
-          pageSize: query.limit,
-          total: page.total,
-          hasNextPage: page.nextCursor !== null,
-        },
+        pageInfo: listPageInfo(page, query),
       });
       if (validated === undefined) return reply;
       return reply.send(validated);

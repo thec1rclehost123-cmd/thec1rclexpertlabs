@@ -20,6 +20,10 @@ export class MemoryUserBanRepository implements UserBanRepository {
     return this.bans.get(userId) ?? null;
   }
 
+  async listBannedUserIds(): Promise<EntityId[]> {
+    return [...this.bans.values()].filter((ban) => ban.isBanned).map((ban) => ban.userId);
+  }
+
   async save(ban: UserBan, _tx?: TxContext | null): Promise<void> {
     casSet(this.bans, ban);
   }

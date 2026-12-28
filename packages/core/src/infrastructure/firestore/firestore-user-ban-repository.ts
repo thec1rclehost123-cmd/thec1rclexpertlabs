@@ -20,6 +20,11 @@ export class FirestoreUserBanRepository implements UserBanRepository {
     return data ? toUserBan(data) : null;
   }
 
+  async listBannedUserIds(): Promise<EntityId[]> {
+    const snap = await this.collection.where('isBanned', '==', true).select('userId').get();
+    return snap.docs.map((doc) => doc.data().userId as EntityId);
+  }
+
   async save(ban: UserBan, _tx?: TxContext | null): Promise<void> {
     await compareAndSet(this.db, this.collection, ban, (entity) => ({ ...entity }));
   }

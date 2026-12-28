@@ -1,10 +1,13 @@
 import {
   adminEventDtoSchema,
+  adminListQuerySchema,
   idempotencyKeySchema,
+  paginatedSchema,
   opaqueIdSchema,
   externalVenueReviewDecisionSchema,
   externalVenueReviewQueueItemSchema,
 } from '@c1rcle/contracts/client';
+import { LIST_SCAN_LIMIT, searchItems } from '@c1rcle/core/application';
 import {
   decideExternalLocationReview,
   DomainError,
@@ -15,6 +18,7 @@ import { z } from 'zod';
 
 import type { Event } from '@c1rcle/core/domain';
 
+import { listPageInfo, listSearchQuery } from '../../../lib/admin-list.js';
 import { NO_PERMISSION_MESSAGE, userMessageOf } from '../../../lib/user-messages.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { requestMeta } from '../../../lib/v2-request-meta.js';
@@ -64,6 +68,15 @@ function reviewErrorText(request: FastifyRequest, error: unknown): string {
   return NO_PERMISSION_MESSAGE;
 }
 
+const externalVenuesQuerySchema = adminListQuerySchema.extend({
+  // Callers that send no limit rely on getting the whole pending queue.
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+  status: z.enum(['pending', 'approved', 'rejected', 'all']).default('pending'),
+});
+const externalVenueListSchema = paginatedSchema(externalVenueReviewQueueItemSchema).partial({
+  pageInfo: true,
+});
+
 export default async function adminEventActionRoutes(fastify: FastifyInstance) {
   const reviewer = async (userId: string) => {
     const admin = await services.adminAuthority.requireAdmin(userId);
@@ -75,17 +88,24 @@ export default async function adminEventActionRoutes(fastify: FastifyInstance) {
   fastify.get(
     '/admin/external-venue-requests',
     {
-      preHandler: [fastify.rateLimit('AUTH_READ')],
+      preHandler: [
+        fastify.rateLimit('AUTH_READ'),
+        fastify.validateV2({ querystring: externalVenuesQuerySchema }),
+      ],
     },
     async (request, reply) => {
       const userId = requireUserId(request, reply);
       if (userId === undefined) return reply;
+      const query = request.query as z.infer<typeof externalVenuesQuerySchema>;
       try {
         await reviewer(userId);
-        const page = await services.repos().events.listAll({ limit: 1000, cursor: null });
-        const items = page.items.flatMap((event) => {
+        const events = await services
+          .repos()
+          .events.listAll({ limit: LIST_SCAN_LIMIT, cursor: null });
+        const requests = events.items.flatMap((event) => {
           const location = event.externalLocation;
-          if (!location || location.review.status !== 'pending') return [];
+          if (!location) return [];
+          if (query.status !== 'all' && location.review.status !== query.status) return [];
           return [
             {
               eventId: event.id,
@@ -107,9 +127,35 @@ export default async function adminEventActionRoutes(fastify: FastifyInstance) {
             },
           ];
         });
-        return await reply.send({
-          items: z.array(externalVenueReviewQueueItemSchema).parse(items),
-        });
+        const page = searchItems(requests, listSearchQuery(query), (item) => [
+          item.title,
+          item.location.name,
+          item.location.address,
+          item.location.city,
+          item.location.contact?.managerName,
+          item.location.contact?.email,
+          item.location.contact?.phone,
+          item.eventId,
+          item.organizationId,
+        ]);
+        return await reply.send(
+          externalVenueListSchema.parse({
+            items: page.items,
+            // The released admin panel rejects fields it does not know, so only
+            // callers that ask for a page get the paging details.
+            ...(query.page === undefined
+              ? {}
+              : {
+                  pageInfo: listPageInfo(
+                    {
+                      ...page,
+                      ...(events.nextCursor === null ? {} : { searchLimit: events.items.length }),
+                    },
+                    query,
+                  ),
+                }),
+          }),
+        );
       } catch (error) {
         return reply.status(403).send({
           code: 'forbidden',

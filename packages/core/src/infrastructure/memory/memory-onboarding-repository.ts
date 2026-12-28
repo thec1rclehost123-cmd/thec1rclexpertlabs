@@ -39,7 +39,7 @@ function casSet<T extends { id: EntityId; version: number }>(store: Map<EntityId
 }
 
 function slice<T>(all: T[], query: PaginationQuery): Page<T> {
-  const offset = query.cursor ? Number.parseInt(query.cursor, 10) : 0;
+  const offset = query.offset ?? (query.cursor ? Number.parseInt(query.cursor, 10) : 0);
   const items = all.slice(offset, offset + query.limit);
   const next = offset + items.length;
   return { items, total: all.length, nextCursor: next < all.length ? String(next) : null };

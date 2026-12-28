@@ -15,6 +15,7 @@ import { z } from 'zod';
 
 import type { SupportTicket } from '@c1rcle/core/domain';
 
+import { listPageInfo, listSearchQuery } from '../../../lib/admin-list.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { requestMeta } from '../../../lib/v2-request-meta.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
@@ -99,19 +100,14 @@ export default async function adminSupportRoutes(fastify: FastifyInstance) {
             search: query.search,
             includeDeleted: query.includeDeleted === 'true',
           },
-          { limit: query.limit, cursor: query.cursor ?? null },
+          listSearchQuery(query),
         )
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
       const validated = validateV2Response(reply, request, supportTicketListResponseSchema, {
         items: page.items.map(toSupportTicketDto),
-        pageInfo: {
-          page: 1,
-          pageSize: query.limit,
-          total: page.total,
-          hasNextPage: page.nextCursor !== null,
-        },
+        pageInfo: listPageInfo(page, query),
       });
       if (validated === undefined) return reply;
       return reply.send(validated);

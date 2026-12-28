@@ -3,7 +3,7 @@ import {
   completeManualPayoutSchema,
   idempotencyKeySchema,
   opaqueIdSchema,
-  paginationQuerySchema,
+  adminListQuerySchema,
   payoutBatchResultSchema,
   payoutListResponseSchema,
   payoutResponseSchema,
@@ -13,6 +13,7 @@ import { z } from 'zod';
 
 import type { Payout } from '@c1rcle/core/domain';
 
+import { listPageInfo, listSearchQuery } from '../../../lib/admin-list.js';
 import { requirePayoutsEnabled } from '../../../lib/payouts-gate.js';
 import { isIdempotencyConflict, runIdempotent } from '../../../lib/v2-idempotency.js';
 import { requestMeta } from '../../../lib/v2-request-meta.js';
@@ -44,7 +45,7 @@ const services = createV2Services();
 const proposalIdParam = z.object({ proposalId: opaqueIdSchema });
 const payoutIdParam = z.object({ payoutId: opaqueIdSchema });
 const commandHeaders = z.looseObject({ 'idempotency-key': idempotencyKeySchema });
-const payoutQuerySchema = paginationQuerySchema.extend({
+const payoutQuerySchema = adminListQuerySchema.extend({
   status: adminPayoutStatusSchema.optional(),
 });
 
@@ -282,21 +283,13 @@ export default async function adminPayoutRoutes(fastify: FastifyInstance) {
       const query = request.query as z.infer<typeof payoutQuerySchema>;
 
       const page = await services.adminPayout
-        .listByStatus(userId, query.status ?? null, {
-          limit: query.limit,
-          cursor: query.cursor ?? null,
-        })
+        .listByStatus(userId, query.status ?? null, listSearchQuery(query))
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
       const validated = validateV2Response(reply, request, payoutListResponseSchema, {
         items: page.items.map(payoutToDto),
-        pageInfo: {
-          page: 1,
-          pageSize: query.limit,
-          total: page.total,
-          hasNextPage: page.nextCursor !== null,
-        },
+        pageInfo: listPageInfo(page, query),
       });
       if (validated === undefined) return reply;
       return reply.send(validated);

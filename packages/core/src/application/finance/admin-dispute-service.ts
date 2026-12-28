@@ -7,6 +7,7 @@ import {
 import { bumpVersion } from '../../domain/identity.js';
 import { adminResolveDispute } from '../../domain/models/dispute.js';
 import { journalTotals } from '../../domain/models/financial-journal.js';
+import { searchList } from '../admin/list-search.js';
 
 import { FinancialPostingService } from './financial-posting-service.js';
 
@@ -14,8 +15,8 @@ import type { EntityId } from '../../domain/identity.js';
 import type { Dispute, DisputeResolutionOutcome } from '../../domain/models/dispute.js';
 import type { FinancialJournal } from '../../domain/models/financial-journal.js';
 import type { AuditRequestMeta } from '../../domain/ports/audit.js';
-import type { PaginationQuery } from '../../domain/ports/repositories.js';
 import type { AdminAuthorityService } from '../admin/admin-authority-service.js';
+import type { ListSearchQuery } from '../admin/list-search.js';
 import type { ServiceDeps } from '../context.js';
 
 /** Admin business disputes reverse only an exact identified partner-payable journal.
@@ -236,10 +237,14 @@ export class AdminDisputeService {
   async listByStatus(
     adminUserId: EntityId,
     status: Dispute['status'] | null,
-    query: PaginationQuery,
+    query: ListSearchQuery,
   ) {
     await this.authority.requireAdmin(adminUserId);
-    return this.disputes.listByStatus(status, query);
+    return searchList(
+      query,
+      (page) => this.disputes.listByStatus(status, page),
+      (dispute) => [dispute.reason, dispute.id, dispute.orderId, dispute.organizationId],
+    );
   }
 
   async getDispute(adminUserId: EntityId, disputeId: EntityId): Promise<Dispute> {
