@@ -624,9 +624,15 @@ export default async function adminRoutes(fastify: FastifyInstance) {
         .catch((error: unknown) => mapDomainError(reply, request, userId, error));
       if (page === undefined) return reply;
 
-      const names = await services.adminOps.resolveTargetNames(userId, page.items);
+      const [names, adminNames] = await Promise.all([
+        services.adminOps.resolveTargetNames(userId, page.items),
+        services.adminOps.resolveAdminNames(
+          userId,
+          page.items.map((record) => record.adminId),
+        ),
+      ]);
       const validated = validateV2Response(reply, request, auditListSchema, {
-        items: page.items.map((record) => auditToDto(record, names)),
+        items: page.items.map((record) => auditToDto(record, names, adminNames)),
         pageInfo: listPageInfo(page, query),
       });
       if (validated === undefined) return reply;
@@ -802,11 +808,16 @@ function adminToDto(admin: PlatformAdmin) {
   };
 }
 
-function auditToDto(record: AdminAuditRecord, names: Map<string, string | null>) {
+function auditToDto(
+  record: AdminAuditRecord,
+  names: Map<string, string | null>,
+  adminNames: Map<string, string>,
+) {
   return {
     id: record.id,
     adminId: record.adminId,
     adminRole: record.adminRole,
+    adminName: adminNames.get(record.adminId) ?? null,
     action: record.action,
     targetType: record.targetType,
     targetId: record.targetId,

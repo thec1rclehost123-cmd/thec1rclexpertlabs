@@ -56,7 +56,7 @@ const lookupQuerySchema = z.object({
     .min(1, 'Type a name, email, booking reference or record ID, e.g. "sky bar"')
     .max(200)
     .describe(
-      'What to look for (at least 3 characters): part of a venue, event, host or user name, a user email, a full booking reference, or an exact record ID.',
+      'What to look for (at least 3 characters): part of a venue, event, host or user name, a user email, a full booking reference, or any exact ID shown in the panel.',
     )
     .meta({ examples: ['sky bar', 'guest@example.com', 'C1-1A2B3-C4D5E-6F7A8-B9C0D'] }),
 });

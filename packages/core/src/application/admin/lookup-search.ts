@@ -12,7 +12,7 @@ export const LOOKUP_MAX_PER_TYPE = 20;
 export const LOOKUP_EXAMPLES =
   'Type part of a venue, event, host or user name (e.g. "sky bar"), a user email ' +
   '(e.g. "guest@example.com"), a full booking reference (e.g. "C1-1A2B3-C4D5E-6F7A8-B9C0D"), ' +
-  'or an exact record ID.';
+  'or any exact ID shown in the panel.';
 
 /** Case, accents and punctuation never decide a match: "Café-Bar" → "cafebar". */
 function searchWords(text: string): string[] {

@@ -2,6 +2,7 @@ import {
   createEvent,
   createOrganization,
   createPlatformAdmin,
+  proposeAction,
   createVenue,
 } from '@c1rcle/core/domain';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -517,6 +518,40 @@ describe('GET /admin/lookup', () => {
         hint: expect.stringContaining('e.g. "sky bar"'),
       });
     }
+  });
+
+  it('finds a proposal by id, and names the admin behind an audit record', async () => {
+    await seedAdmin('admin_a', 'super');
+    const headers = { 'x-user-id': 'admin_a' };
+    await services.repos().proposals.save(
+      proposeAction({
+        id: 'prop_1',
+        action: 'ADMIN_PROVISION',
+        proposedBy: 'admin_a',
+        proposerRole: 'super',
+        reason: 'Second finance admin',
+        payload: {},
+      }),
+    );
+    const found = await server.inject({ method: 'GET', url: '/admin/lookup?q=prop_1', headers });
+    expect(found.json().items).toEqual([
+      { type: 'proposal', id: 'prop_1', label: 'Second finance admin' },
+    ]);
+
+    const venue = await seedVenue();
+    const suspend = async () =>
+      server.inject({
+        method: 'POST',
+        url: `/admin/venues/${venue.id}/suspend`,
+        headers: asUser('admin_a'),
+      });
+    expect((await suspend()).statusCode).toBe(200);
+    const adminName = async () =>
+      (await server.inject({ method: 'GET', url: '/admin/audit?limit=10', headers })).json()
+        .items[0].adminName;
+    expect(await adminName()).toBe('admin_a@c1rcle.test');
+    seedUser('admin_a', 'admin').name = 'Asha Rao';
+    expect(await adminName()).toBe('Asha Rao');
   });
 
   it('returns no results for an id that matches nothing', async () => {

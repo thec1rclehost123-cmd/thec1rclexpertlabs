@@ -69,7 +69,21 @@ export type PlatformUserWithBanStatus = PlatformUser & { isBanned: boolean };
 export type AdminRequestMeta = AuditRequestMeta;
 
 export interface AdminLookupItem {
-  type: 'venue' | 'event' | 'organization' | 'user' | 'order';
+  type:
+    | 'venue'
+    | 'event'
+    | 'organization'
+    | 'user'
+    | 'order'
+    | 'ticket'
+    | 'refund'
+    | 'payout'
+    | 'proposal'
+    | 'onboarding_application'
+    | 'support_ticket'
+    | 'dispute'
+    | 'promotion'
+    | 'discrepancy';
   id: EntityId;
   label: string;
 }
@@ -1474,6 +1488,30 @@ export class AdminOperationsService {
     return result;
   }
 
+  /**
+   * Names the admins behind audit records. Falls back to the admin account's
+   * email, which every admin can already see on the Admins desk.
+   */
+  async resolveAdminNames(
+    adminUserId: EntityId,
+    adminIds: readonly EntityId[],
+  ): Promise<Map<EntityId, string>> {
+    await this.authority.requireAdmin(adminUserId);
+    const names = new Map<EntityId, string>();
+    await Promise.all(
+      [...new Set(adminIds)].map(async (id) => {
+        const [user, admin] = await Promise.all([
+          this.users.getById(id),
+          this.deps.repositories.platformAdmins.getById(id),
+        ]);
+        const userName = user?.name.trim() ?? '';
+        const name = userName === '' ? admin?.email : userName;
+        if (name) names.set(id, name);
+      }),
+    );
+    return names;
+  }
+
   private async resolveOneTargetName(
     targetType: string | undefined,
     targetId: EntityId,
@@ -1516,6 +1554,8 @@ export class AdminOperationsService {
 
     const exact = await this.lookupExact(q);
     if (exact.length > 0) return { items: exact };
+    const operational = await this.lookupOperationalRecord(q);
+    if (operational.length > 0) return { items: operational };
 
     const sources = [
       { type: 'venue', repo: this.venues },
@@ -1579,6 +1619,60 @@ export class AdminOperationsService {
         id: order.id,
         label: order.bookingReference ?? bookingReferenceForOrderId(order.id),
       });
+    return results;
+  }
+
+  /**
+   * Exact ids of the other records the admin desks show. Read only after the
+   * main record types missed, so an ordinary lookup does not pay for these.
+   */
+  private async lookupOperationalRecord(q: string): Promise<AdminLookupItem[]> {
+    // Record ids never contain spaces, so a typed name skips these reads.
+    if (!canBeDocumentId(q) || /\s/.test(q)) return [];
+    const repos = this.deps.repositories;
+    const [
+      orderByPayment,
+      ticket,
+      refund,
+      payout,
+      proposal,
+      application,
+      supportTicket,
+      dispute,
+      promotion,
+      discrepancy,
+    ] = await Promise.all([
+      this.orders.getByPaymentId(q),
+      this.entitlements.getById(q),
+      repos.refundRequests.getById(q),
+      repos.payouts.findById(q),
+      repos.proposals.getById(q),
+      repos.onboarding.getById(q),
+      repos.supportTickets.getById(q),
+      repos.disputes.findById(q),
+      this.catalog.getPromoById(q),
+      repos.reconciliations.getDiscrepancy(q),
+    ]);
+
+    const results: AdminLookupItem[] = [];
+    const add = (type: AdminLookupItem['type'], id: EntityId, label: string) => {
+      results.push({ type, id, label });
+    };
+    if (orderByPayment)
+      add(
+        'order',
+        orderByPayment.id,
+        orderByPayment.bookingReference ?? bookingReferenceForOrderId(orderByPayment.id),
+      );
+    if (ticket) add('ticket', ticket.id, `${ticket.holderName} · ${ticket.tierName}`);
+    if (refund) add('refund', refund.id, refund.reason);
+    if (payout) add('payout', payout.id, `Payout (${payout.status})`);
+    if (proposal) add('proposal', proposal.id, proposal.reason);
+    if (application) add('onboarding_application', application.id, application.profile.legalName);
+    if (supportTicket) add('support_ticket', supportTicket.id, supportTicket.subject);
+    if (dispute) add('dispute', dispute.id, dispute.reason);
+    if (promotion) add('promotion', promotion.id, promotion.code);
+    if (discrepancy) add('discrepancy', discrepancy.id, discrepancy.kind.replaceAll('_', ' '));
     return results;
   }
 

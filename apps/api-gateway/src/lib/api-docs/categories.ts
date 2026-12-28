@@ -289,7 +289,7 @@ const ROUTE_NOTES: Record<string, ApiDocsRouteNote> = {
   'GET /admin/lookup': {
     summary: 'Find a venue, event, host, user or order',
     description:
-      'Type part of a name: `sky bar` finds the venue "Sky Bar Mumbai". Capitals, accents, punctuation and word order do not matter, and adding the city narrows venues (`sky bar mumbai`). Users are also found by email (`guest@example.com`). Orders need the full booking reference (`C1-1A2B3-C4D5E-6F7A8-B9C0D`) or the order ID. An exact record ID finds any type. Up to 20 matches per type are returned; `hint` says what to type when nothing was found or more matches may exist.',
+      'Type part of a name: `sky bar` finds the venue "Sky Bar Mumbai". Capitals, accents, punctuation and word order do not matter, and adding the city narrows venues (`sky bar mumbai`). Users are also found by email (`guest@example.com`). Orders need the full booking reference (`C1-1A2B3-C4D5E-6F7A8-B9C0D`) or the order ID. An exact ID finds any record: also tickets, refunds, payouts, proposals, onboarding applications, support tickets, disputes, promotions and discrepancies, and a payment ID finds its order. Up to 20 matches per type are returned; `hint` says what to type when nothing was found or more matches may exist.',
   },
   'POST /auth/guest/signup/check': {
     summary: 'Check that registration details are free (guest)',
