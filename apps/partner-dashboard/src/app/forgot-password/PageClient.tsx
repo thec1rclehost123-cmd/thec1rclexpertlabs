@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
-import { ZodError } from 'zod';
 
 import { isApiClientError } from '@c1rcle/api-client';
 import { requestPasswordReset } from '@c1rcle/auth';
+
+import { invalidField } from '@/lib/auth/auth-error-message';
 
 export function ForgotPasswordPageClient() {
   const searchParams = useSearchParams();
@@ -27,11 +28,13 @@ export function ForgotPasswordPageClient() {
       if (isApiClientError(caught) && caught.status === 429) {
         setError('Too many requests. Please wait a minute before trying again.');
       } else if (
-        (isApiClientError(caught) && caught.status === 400) ||
-        caught instanceof ZodError
+        (isApiClientError(caught) && caught.status === 422) ||
+        invalidField(caught) !== null
       ) {
         setError('Enter a valid email address.');
       } else {
+        // Includes a 400: the gateway refusing this site's address, which the
+        // person cannot fix by typing their email again.
         setError('We could not send the email right now. Please try again shortly.');
       }
     } finally {

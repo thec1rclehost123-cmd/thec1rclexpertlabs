@@ -1,77 +1,67 @@
-import { describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import StudioEventDoorPage from './page';
 
-import type { ReactElement } from 'react';
-
-const { notFound, loadPartnerEvent, loadVenueEventDetail } = vi.hoisted(() => ({
-  notFound: vi.fn(() => {
-    throw new Error('not found');
-  }),
+const { loadPartnerEvent, loadVenueEventDetail } = vi.hoisted(() => ({
   loadPartnerEvent: vi.fn(),
   loadVenueEventDetail: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({ notFound }));
+vi.mock('next/navigation', () => ({
+  notFound: () => {
+    throw new Error('not found');
+  },
+}));
 vi.mock('@/lib/events/load-partner-event', () => ({ loadPartnerEvent }));
 vi.mock('@/lib/events/load-venue-event-detail', () => ({ loadVenueEventDetail }));
-vi.mock('@/components/partner-v3/door/ConnectedScannerScreen', () => ({
-  ConnectedScannerScreen: () => null,
-}));
-vi.mock('@/components/venue/event-detail/VenueEventReadOnlySection', () => ({
-  VenueEventReadOnlySection: () => null,
-}));
 
-const event = {
-  id: 'evt_1',
-  organizationId: 'org_1',
-  title: 'Night Out',
-  endAt: null,
-};
+const open = async (studio: string) =>
+  render(await StudioEventDoorPage({ params: Promise.resolve({ studio, eventId: 'evt_1' }) }));
 
-function render(studio: string) {
-  return StudioEventDoorPage({
-    params: Promise.resolve({ studio, eventId: 'evt_1' }),
-  }) as Promise<ReactElement<Record<string, unknown>>>;
-}
-
-describe('Event Door Mode route', () => {
-  it('shows the scanner to the Host for its own event', async () => {
-    loadPartnerEvent.mockResolvedValue(event);
-    const element = await render('host');
-
-    expect(element.props).toEqual({
-      eventId: 'evt_1',
+describe('event Door Mode route', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    loadPartnerEvent.mockResolvedValue({
+      id: 'evt_1',
       organizationId: 'org_1',
-      eventTitle: 'Night Out',
-      eventEndAt: null,
+      title: 'Dance +',
+      endAt: null,
     });
-    expect(loadVenueEventDetail).not.toHaveBeenCalled();
   });
 
-  it('shows the scanner to the Venue for a Venue-owned event', async () => {
+  it('opens the scanner with code management for an event the Venue owns', async () => {
     loadVenueEventDetail.mockResolvedValue({ event: { ownerType: 'venue' } });
-    loadPartnerEvent.mockResolvedValue(event);
-    const element = await render('venue');
+    await open('venue');
 
-    expect(element.props).toMatchObject({ eventId: 'evt_1', organizationId: 'org_1' });
+    expect(screen.getByRole('heading', { name: 'Door Mode · Dance +' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Manage scanner codes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start scanner shift' })).toBeInTheDocument();
   });
 
-  it('tells the Venue that the Host manages the door of a Host-owned event', async () => {
-    loadPartnerEvent.mockClear();
+  it('keeps a Host event closed to the Venue', async () => {
     loadVenueEventDetail.mockResolvedValue({ event: { ownerType: 'host' } });
-    const element = await render('venue');
+    await open('venue');
 
-    expect(element.props).toMatchObject({ title: 'The Host manages this door' });
+    expect(screen.getByText('The Host manages this door')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start scanner shift' })).not.toBeInTheDocument();
     expect(loadPartnerEvent).not.toHaveBeenCalled();
   });
 
   it('returns not found when the Venue cannot read the event', async () => {
-    loadVenueEventDetail.mockRejectedValue(new Error('404'));
-    await expect(render('venue')).rejects.toThrow('not found');
+    loadVenueEventDetail.mockRejectedValue(new Error('not found upstream'));
+    await expect(open('venue')).rejects.toThrow('not found');
+    expect(loadPartnerEvent).not.toHaveBeenCalled();
   });
 
-  it('returns not found for unknown studios', async () => {
-    await expect(render('promoter')).rejects.toThrow('not found');
+  it('still opens the scanner for the Host', async () => {
+    await open('host');
+
+    expect(screen.getByRole('button', { name: 'Start scanner shift' })).toBeInTheDocument();
+    expect(loadVenueEventDetail).not.toHaveBeenCalled();
+  });
+
+  it('is not available in Promoter Studio', async () => {
+    await expect(open('promoter')).rejects.toThrow('not found');
   });
 });

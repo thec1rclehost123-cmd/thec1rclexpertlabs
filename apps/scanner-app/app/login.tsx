@@ -1,12 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  type LayoutChangeEvent,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import {
   changePassword as changePasswordRequest,
@@ -22,39 +15,34 @@ import {
   getConfiguredOrganizationId,
   type OrganizationChoice,
 } from '@/auth/venueBinding';
-import { DjConsole } from '@/components/decor/DjConsole';
-import { HeroRays } from '@/components/decor/HeroRays';
-import { RadialGlow } from '@/components/decor/RadialGlow';
-import { ScatterAccents } from '@/components/decor/ScatterAccents';
 import { GalaTextInput } from '@/components/GalaTextInput';
 import { SplitButton } from '@/components/SplitButton';
+import { LoginHero } from '@/features/auth/LoginHero';
 import { SetPasswordPanel } from '@/features/auth/SetPasswordPanel';
 import { colors, typography } from '@/theme/tokens';
 
 /**
  * Login, transcribed from the `isLogin` block in
- * ui_example/claude_design_ui/Circle Scanner.html (lines 220-281). Every
- * measurement below has a line in that markup; none are estimated.
+ * ui_example/claude_design_ui/Circle Scanner.html (lines 220-281). The form's
+ * measurements have a line in that markup; none are estimated.
+ *
+ * The reference only draws a phone. Wider screens keep the same pieces but
+ * stop them stretching: the form is capped at FORM_MAX_WIDTH, and from
+ * SPLIT_MIN_WIDTH up the hero moves beside the form instead of above it.
  */
 
-const HERO_HEIGHT = 330;
-
-const HERO_ACCENTS = [
-  { leftPct: 18, topPct: 29, width: 7, height: 14, color: colors.primary, rotationDeg: 30 },
-  { leftPct: 40, topPct: 45, width: 5, height: 11, color: colors.secondary, rotationDeg: -25 },
-  { leftPct: 10, topPct: 64, width: 6, height: 6, color: colors.onSurface, rotationDeg: 45 },
-  { leftPct: 92, topPct: 82, width: 8, height: 8, color: colors.secondary, rotationDeg: 20 },
-  { leftPct: 48, topPct: 18, width: 4, height: 10, color: colors.onSurface, rotationDeg: 70 },
-] as const;
+const FORM_MAX_WIDTH = 480;
+const SPLIT_MIN_WIDTH = 900;
 
 export default function LoginScreen(): React.JSX.Element {
+  const { width: windowWidth } = useWindowDimensions();
+  const isSplit = windowWidth >= SPLIT_MIN_WIDTH;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [heroWidth, setHeroWidth] = useState(0);
   // Null while still reading; the field below only appears if this handset
   // has never been bound to a venue. See src/auth/venueBinding.ts.
   const [boundOrganizationId, setBoundOrganizationId] = useState<string | null>(null);
@@ -85,10 +73,6 @@ export default function LoginScreen(): React.JSX.Element {
   }, []);
 
   const needsVenueSetup = boundOrganizationId === null;
-
-  const handleHeroLayout = (event: LayoutChangeEvent): void => {
-    setHeroWidth(event.nativeEvent.layout.width);
-  };
 
   /** Bind the venue and open the staff session, then let the layout route on. */
   const completeSignIn = async (
@@ -242,160 +226,144 @@ export default function LoginScreen(): React.JSX.Element {
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
-      <View style={styles.hero} onLayout={handleHeroLayout}>
-        {heroWidth > 0 ? <HeroRays width={heroWidth} height={HERO_HEIGHT} /> : null}
-        <View style={styles.heroGlow}>
-          <RadialGlow width={260} height={260} color={colors.primary} stopOpacity={0.22} />
-        </View>
+    <View style={[styles.screen, isSplit && styles.screenSplit]}>
+      {/* The ScrollView and form keep the same position in the tree in both
+          layouts, so resizing the window never clears a half-typed password. */}
+      {isSplit ? <LoginHero split columnMaxWidth={FORM_MAX_WIDTH} /> : null}
+      <ScrollView
+        style={isSplit ? styles.formPane : null}
+        contentContainerStyle={[styles.container, isSplit && styles.containerSplit]}
+      >
+        {isSplit ? null : <LoginHero split={false} columnMaxWidth={FORM_MAX_WIDTH} />}
 
-        <View style={styles.consoleWrap}>
-          <DjConsole />
-        </View>
+        <View style={styles.formColumn}>
+          {rotation !== null ? (
+            <SetPasswordPanel
+              email={rotation.response.user.email}
+              temporaryPassword={rotation.temporaryPassword}
+              onSubmit={handleSetPassword}
+              onCancel={handleCancelSetPassword}
+            />
+          ) : (
+            <View style={styles.form}>
+              <Text style={styles.intro}>
+                Sign in with your staff account to scan tickets and run the door.
+              </Text>
 
-        <ScatterAccents accents={HERO_ACCENTS} />
+              <GalaTextInput
+                label="EMAIL"
+                value={email}
+                onChangeText={setEmail}
+                autoCapitalize="none"
+                keyboardType="email-address"
+                placeholder="you@example.com"
+                surface
+              />
 
-        <View style={styles.brandRow}>
-          <View style={styles.brandMark}>
-            <Text style={styles.brandMarkLabel}>C</Text>
-          </View>
-          <View>
-            <Text style={styles.brandName}>THE C1RCLE</Text>
-            <Text style={styles.brandSub}>SCANNER</Text>
-          </View>
-        </View>
+              <GalaTextInput
+                label="PASSWORD"
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry={!showPassword}
+                placeholder="••••••••"
+                surface
+                style={styles.passwordInput}
+                accessory={
+                  <Pressable
+                    onPress={() => {
+                      setShowPassword((show) => !show);
+                    }}
+                    style={styles.showButton}
+                  >
+                    <Text style={styles.showButtonLabel}>{showPassword ? 'HIDE' : 'SHOW'}</Text>
+                  </Pressable>
+                }
+              />
 
-        <Text style={styles.heroTitle}>
-          Let the{'\n'}
-          <Text style={styles.heroTitleAccent}>night in.</Text>
-        </Text>
-      </View>
+              {choices?.kind === 'ambiguous' ? (
+                <View style={styles.venueChoices}>
+                  <Text style={styles.venueChoicesLabel}>WHICH VENUE IS THIS HANDSET AT?</Text>
+                  {choices.organizations.map((organization) => (
+                    <Pressable
+                      key={organization.id}
+                      style={styles.venueChoice}
+                      onPress={() => {
+                        handleSelectOrganization(organization.id);
+                      }}
+                    >
+                      <Text style={styles.venueChoiceName}>{organization.name}</Text>
+                      <Text style={styles.venueChoiceMeta}>{organization.role.toUpperCase()}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
 
-      {rotation !== null ? (
-        <SetPasswordPanel
-          email={rotation.response.user.email}
-          temporaryPassword={rotation.temporaryPassword}
-          onSubmit={handleSetPassword}
-          onCancel={handleCancelSetPassword}
-        />
-      ) : (
-        <View style={styles.form}>
-          <Text style={styles.intro}>
-            Sign in with your staff account to scan tickets and run the door.
-          </Text>
+              {needsVenueSetup ? (
+                <GalaTextInput
+                  label="ORGANIZATION ID · OPTIONAL"
+                  value={organizationIdDraft}
+                  onChangeText={setOrganizationIdDraft}
+                  autoCapitalize="none"
+                  placeholder="Leave empty if unsure"
+                  surface
+                />
+              ) : null}
 
-          <GalaTextInput
-            label="EMAIL"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            placeholder="you@example.com"
-            surface
-          />
-
-          <GalaTextInput
-            label="PASSWORD"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry={!showPassword}
-            placeholder="••••••••"
-            surface
-            style={styles.passwordInput}
-            accessory={
-              <Pressable
-                onPress={() => {
-                  setShowPassword((show) => !show);
-                }}
-                style={styles.showButton}
-              >
-                <Text style={styles.showButtonLabel}>{showPassword ? 'HIDE' : 'SHOW'}</Text>
-              </Pressable>
-            }
-          />
-
-          {choices?.kind === 'ambiguous' ? (
-            <View style={styles.venueChoices}>
-              <Text style={styles.venueChoicesLabel}>WHICH VENUE IS THIS HANDSET AT?</Text>
-              {choices.organizations.map((organization) => (
+              <View style={styles.rememberRow}>
                 <Pressable
-                  key={organization.id}
-                  style={styles.venueChoice}
                   onPress={() => {
-                    handleSelectOrganization(organization.id);
+                    setRemember((value) => !value);
+                  }}
+                  style={styles.rememberLeft}
+                >
+                  <View style={[styles.checkbox, remember && styles.checkboxChecked]}>
+                    {remember ? <Text style={styles.checkboxTick}>✓</Text> : null}
+                  </View>
+                  <Text style={styles.rememberLabel}>Remember this device</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setError(null);
                   }}
                 >
-                  <Text style={styles.venueChoiceName}>{organization.name}</Text>
-                  <Text style={styles.venueChoiceMeta}>{organization.role.toUpperCase()}</Text>
+                  <Text style={styles.forgotLabel}>Forgot?</Text>
                 </Pressable>
-              ))}
-            </View>
-          ) : null}
-
-          {needsVenueSetup ? (
-            <GalaTextInput
-              label="ORGANIZATION ID · OPTIONAL"
-              value={organizationIdDraft}
-              onChangeText={setOrganizationIdDraft}
-              autoCapitalize="none"
-              placeholder="Leave empty if unsure"
-              surface
-            />
-          ) : null}
-
-          <View style={styles.rememberRow}>
-            <Pressable
-              onPress={() => {
-                setRemember((value) => !value);
-              }}
-              style={styles.rememberLeft}
-            >
-              <View style={[styles.checkbox, remember && styles.checkboxChecked]}>
-                {remember ? <Text style={styles.checkboxTick}>✓</Text> : null}
               </View>
-              <Text style={styles.rememberLabel}>Remember this device</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setError(null);
-              }}
-            >
-              <Text style={styles.forgotLabel}>Forgot?</Text>
-            </Pressable>
-          </View>
 
-          {error !== null ? <Text style={styles.error}>{error}</Text> : null}
+              {error !== null ? <Text style={styles.error}>{error}</Text> : null}
 
-          <SplitButton label="LOG IN" onPress={handleLogin} loading={loading} />
+              <SplitButton label="LOG IN" onPress={handleLogin} loading={loading} />
 
-          <View style={styles.dividerRow}>
-            <View style={styles.dividerLine} />
-            <Text style={styles.dividerLabel}>OR</Text>
-            <View style={styles.dividerLine} />
-          </View>
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerLabel}>OR</Text>
+                <View style={styles.dividerLine} />
+              </View>
 
-          <Pressable
-            style={styles.gateCodeButton}
-            onPress={() => {
-              // The contract has no gate-access-code auth endpoint — a door
-              // code exists, but it's redeemed AFTER staff login (the
-              // /redeem screen), not an alternative to it. This button used
-              // to call `handleLogin`, which silently required the exact
-              // same staff-ID+password fields — a dead affordance identical
-              // to the primary button. Say so honestly instead of faking a
-              // path that doesn't exist yet.
-              setError(
-                'Gate access codes aren’t available yet — sign in with your staff account above.',
-              );
-            }}
-          >
-            <Text style={styles.gateCodeLabel}>Use a gate access code</Text>
-          </Pressable>
+              <Pressable
+                style={styles.gateCodeButton}
+                onPress={() => {
+                  // The contract has no gate-access-code auth endpoint — a door
+                  // code exists, but it's redeemed AFTER staff login (the
+                  // /redeem screen), not an alternative to it. This button used
+                  // to call `handleLogin`, which silently required the exact
+                  // same staff-ID+password fields — a dead affordance identical
+                  // to the primary button. Say so honestly instead of faking a
+                  // path that doesn't exist yet.
+                  setError(
+                    'Gate access codes aren’t available yet — sign in with your staff account above.',
+                  );
+                }}
+              >
+                <Text style={styles.gateCodeLabel}>Use a gate access code</Text>
+              </Pressable>
 
-          <Text style={styles.footNote}>STAFF ACCESS ONLY · v2.4</Text>
+              <Text style={styles.footNote}>STAFF ACCESS ONLY · v2.4</Text>
+            </View>
+          )}
         </View>
-      )}
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -407,74 +375,25 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
   },
-  hero: {
-    position: 'relative',
-    height: HERO_HEIGHT,
-    overflow: 'hidden',
-    flexShrink: 0,
-  },
-  heroGlow: {
-    position: 'absolute',
-    right: -60,
-    top: 40,
-    width: 260,
-    height: 260,
-  },
-  brandRow: {
-    position: 'absolute',
-    left: 20,
-    top: 10,
-    zIndex: 2,
+  screenSplit: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
   },
-  brandMark: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
+  formPane: {
+    flexGrow: 0,
+    flexShrink: 0,
+    width: '45%',
+    maxWidth: 560,
+    borderLeftWidth: 1,
+    borderLeftColor: colors.border,
+  },
+  containerSplit: {
     justifyContent: 'center',
+    paddingVertical: 20,
   },
-  brandMarkLabel: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 18,
-    color: colors.onPrimary,
-  },
-  brandName: {
-    fontFamily: 'Archivo_800ExtraBold',
-    fontSize: 14,
-    letterSpacing: 0.28,
-    color: colors.onSurface,
-  },
-  brandSub: {
-    fontFamily: 'Archivo_600SemiBold',
-    fontSize: 10,
-    letterSpacing: 2,
-    color: colors.onSurfaceMuted,
-  },
-  consoleWrap: {
-    position: 'absolute',
-    left: '50%',
-    top: 40,
-    width: 330,
-    marginLeft: -165,
-    zIndex: 1,
-  },
-  heroTitle: {
-    position: 'absolute',
-    left: 20,
-    bottom: 6,
-    zIndex: 2,
-    fontFamily: 'Anton_400Regular',
-    fontSize: 66,
-    lineHeight: 59,
-    textTransform: 'uppercase',
-    color: colors.onSurface,
-  },
-  heroTitleAccent: {
-    color: colors.primary,
+  formColumn: {
+    width: '100%',
+    maxWidth: FORM_MAX_WIDTH,
+    alignSelf: 'center',
   },
   form: {
     paddingHorizontal: 20,

@@ -12,15 +12,15 @@ export default async function StudioEventDoorPage({
 }) {
   const { studio, eventId } = await params;
   if (studio !== 'venue' && studio !== 'host') notFound();
-  // The backend allows Door Mode only for the organization that owns the event.
   if (studio === 'venue') {
+    // The gateway authorizes the door by event owner, so a Host's event stays with the Host.
     const venueRecord = await loadVenueEventDetail(eventId).catch(() => null);
     if (!venueRecord) notFound();
     if (venueRecord.event.ownerType === 'host') {
       return (
         <VenueEventReadOnlySection
           title="The Host manages this door"
-          description="This event belongs to the Host, so ticket scanning and scanner codes are managed from Host Studio."
+          description="This event belongs to the Host, so only the Host's team can scan its tickets. Door Mode is available for events your Venue owns."
         />
       );
     }

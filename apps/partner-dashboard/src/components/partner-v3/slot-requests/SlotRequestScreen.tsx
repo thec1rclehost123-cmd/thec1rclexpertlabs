@@ -141,6 +141,24 @@ export function SlotRequestScreen({
     cancelled: data?.requests.filter((request) => request.status === 'cancelled').length ?? 0,
   };
   const isIncoming = direction === 'incoming';
+  // "All reviewed" is only true when requests exist and none of them is waiting.
+  const hasAnyRequest = Boolean(data?.requests.length);
+  const emptyMessage = hasAnyRequest
+    ? {
+        title: 'No pending requests',
+        body: isIncoming
+          ? 'All event slot requests have been reviewed.'
+          : 'None of your slot requests is waiting for an answer.',
+      }
+    : isIncoming
+      ? {
+          title: 'No slot requests yet',
+          body: 'When a host asks for a slot at your venue, it will show up here.',
+        }
+      : {
+          title: 'No requests sent',
+          body: 'Slot requests you send to venues will show up here.',
+        };
   const closeReview = () => {
     router.push(makeHref(pathname, { view: visibleView }));
   };
@@ -394,12 +412,8 @@ export function SlotRequestScreen({
             <span className={styles['emptyMark']} aria-hidden="true">
               —
             </span>
-            <h2>{isIncoming ? 'No pending requests' : 'No requests sent'}</h2>
-            <p>
-              {isIncoming
-                ? 'All event slot requests have been reviewed.'
-                : 'Slot requests you send to venues will show up here.'}
-            </p>
+            <h2>{emptyMessage.title}</h2>
+            <p>{emptyMessage.body}</p>
             {isIncoming ? (
               venueShareUrl ? (
                 <>

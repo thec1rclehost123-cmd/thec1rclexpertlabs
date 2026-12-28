@@ -10,11 +10,8 @@ import { Button } from '@/components/partner-v3/Button';
 import { PageContainer } from '@/components/partner-v3/PagePrimitives';
 import styles from '@/components/partner-v3/partners/partners.module.css';
 import { EmptyState, LoadingState } from '@/components/partner-v3/States';
-import { describeApiError } from '@/lib/api/describe-error';
-
-function errorMessage(error: unknown): string {
-  return describeApiError(error, 'Something went wrong. Please try again.');
-}
+import { authErrorMessage } from '@/lib/auth/auth-error-message';
+import { safeNextPath } from '@/lib/safe-next-path';
 
 /**
  * First-login rotation screen for staff-invitation temporary credentials
@@ -26,7 +23,11 @@ export function ChangePasswordClient() {
   const sessionState = useSessionStore();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get('next') ?? '/partner/select-organization';
+  const requested = safeNextPath(searchParams.get('next'));
+  // Signing in from here comes back with this page as its own destination;
+  // following that would ask for a new password twice.
+  const destination = requested?.startsWith('/change-password') ? null : requested;
+  const next = destination ?? '/partner/select-organization';
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -49,7 +50,9 @@ export function ChangePasswordClient() {
           title="Sign in first"
           description="Sign in with your invitation credentials, then set your own password."
           action={
-            <Link href={`/login?next=${encodeURIComponent('/change-password')}`}>Sign in</Link>
+            <Link href={`/login?next=${encodeURIComponent(destination ?? '/change-password')}`}>
+              Sign in
+            </Link>
           }
         />
       </PageContainer>
@@ -79,7 +82,7 @@ export function ChangePasswordClient() {
       })
       .catch((submitError: unknown) => {
         setSubmitting(false);
-        setError(errorMessage(submitError));
+        setError(authErrorMessage(submitError, 'Your password could not be changed.'));
       });
   };
 

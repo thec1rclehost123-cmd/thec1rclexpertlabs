@@ -1,9 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { z } from 'zod';
 
 import { isApiClientError } from '@c1rcle/api-client';
+import { useSession } from '@c1rcle/auth';
 import {
+  doorDraftResponseSchema,
   eventCodeCreateBodySchema,
   eventCodeDtoSchema,
   eventCodeListResponseSchema,
@@ -15,14 +18,10 @@ import {
 
 import { describeApiError } from '@/lib/api/describe-error';
 import { bffClient } from '@/lib/bff/bff-client';
+import { doorDeviceId } from '@/lib/door-device';
 import { csrfHeaders } from '@/lib/onboarding/csrf';
 
-import type {
-  EventCodeDto,
-  ScanResponse,
-  StartShiftResponse,
-  TicketLookupResponse,
-} from '@c1rcle/contracts';
+import type { EventCodeDto, ScanResponse, TicketLookupResponse } from '@c1rcle/contracts';
 import type { ZodType } from 'zod';
 
 interface BarcodeDetectorLike {
@@ -31,6 +30,30 @@ interface BarcodeDetectorLike {
 type BarcodeDetectorConstructor = new (options: {
   formats: readonly ['qr_code'];
 }) => BarcodeDetectorLike;
+
+/** The scanner token is not kept here; `/api/bff/door` holds it in a cookie. */
+interface ActiveShift {
+  readonly sessionId: string;
+  readonly gate: string | null;
+}
+
+async function post<T>(body: Record<string, unknown>, schema: ZodType<T>): Promise<T> {
+  return bffClient.post({
+    path: '/api/bff/door',
+    body,
+    headers: csrfHeaders(),
+    schema,
+    retries: 0,
+  });
+}
+
+/** Typing is saved shortly after it stops; a cleared ticket is saved at once. */
+const DRAFT_SAVE_DELAY_MS = 400;
+
+/** `/api/bff/door` answers 410 when the shift itself is over. */
+function isShiftEnded(reason: unknown): boolean {
+  return isApiClientError(reason) && reason.status === 410;
+}
 
 export function ConnectedScannerScreen({
   eventId,
@@ -44,8 +67,12 @@ export function ConnectedScannerScreen({
   readonly eventEndAt: string | null;
 }) {
   const [code, setCode] = useState('');
-  const [deviceId] = useState(() => crypto.randomUUID());
-  const [shift, setShift] = useState<StartShiftResponse | null>(null);
+  const session = useSession();
+  const canUseDraft = session.isHydrated && session.isAuthenticated;
+  const [shift, setShift] = useState<ActiveShift | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
+  const draftSaveQueue = useRef<Promise<void>>(Promise.resolve());
   const [payload, setPayload] = useState('');
   const [preview, setPreview] = useState<TicketLookupResponse | null>(null);
   const [result, setResult] = useState<ScanResponse | null>(null);
@@ -75,6 +102,80 @@ export function ConnectedScannerScreen({
     },
     [],
   );
+
+  // Put the shift and the unfinished ticket back after a page refresh.
+  useEffect(() => {
+    if (!canUseDraft) return;
+    let cancelled = false;
+    const isCancelled = () => cancelled;
+    void Promise.resolve().then(async () => {
+      if (isCancelled()) return;
+      setRestoring(true);
+      try {
+        const { draft } = await post(
+          { operation: 'resume', organizationId, eventId, deviceId: doorDeviceId() },
+          doorDraftResponseSchema,
+        );
+        if (isCancelled() || draft === null) return;
+        // Never replace what the operator started while this was loading.
+        setPayload((current) => (current === '' ? draft.qrPayload : current));
+        if (draft.shiftActive) {
+          setShift((current) => current ?? { sessionId: draft.sessionId, gate: draft.gate });
+        } else {
+          setError('Your door shift has ended. Enter the door code to start again.');
+        }
+      } catch {
+        if (isCancelled()) return;
+        setError(
+          'Your saved shift could not be loaded. Check your connection and refresh the page.',
+        );
+      } finally {
+        if (!isCancelled()) setRestoring(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [canUseDraft, eventId, organizationId]);
+
+  // A finished ticket is not a draft. The operator's eligibility check is never
+  // saved either: it has to be made again after a refresh.
+  const ticketFinished = result !== null && result.status !== 'confirmation_required';
+  const draftPayload = ticketFinished ? '' : payload;
+  const shiftSessionId = shift?.sessionId ?? null;
+  useEffect(() => {
+    if (!canUseDraft || shiftSessionId === null) return;
+    const timer = window.setTimeout(
+      () => {
+        // One at a time, so an older save can never land after a newer one.
+        draftSaveQueue.current = draftSaveQueue.current
+          .then(() =>
+            post(
+              {
+                operation: 'saveDraft',
+                organizationId,
+                eventId,
+                sessionId: shiftSessionId,
+                qrPayload: draftPayload,
+              },
+              doorDraftResponseSchema,
+            ),
+          )
+          .then(
+            () => {
+              setDraftSaveFailed(false);
+            },
+            () => {
+              setDraftSaveFailed(true);
+            },
+          );
+      },
+      draftPayload === '' ? 0 : DRAFT_SAVE_DELAY_MS,
+    );
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [canUseDraft, draftPayload, eventId, organizationId, shiftSessionId]);
 
   async function startCamera() {
     setError(null);
@@ -148,16 +249,6 @@ export function ConnectedScannerScreen({
       });
       setError('Camera access is unavailable. Allow camera access or enter the QR value manually.');
     }
-  }
-
-  async function post<T>(body: Record<string, unknown>, schema: ZodType<T>): Promise<T> {
-    return bffClient.post({
-      path: '/api/bff/door',
-      body,
-      headers: csrfHeaders(),
-      schema,
-      retries: 0,
-    });
   }
 
   async function loadDoorCodes() {
@@ -242,21 +333,35 @@ export function ConnectedScannerScreen({
     try {
       await action();
     } catch (reason) {
+      // The QR value stays, so the ticket can be checked after a new code.
+      if (isShiftEnded(reason)) leaveShift();
       setError(describeApiError(reason, 'The scanner request failed.'));
     } finally {
       setBusy(false);
     }
   }
 
-  function resetTicket() {
-    setPayload('');
+  function clearTicketCheck() {
     setPreview(null);
     setResult(null);
     setEligibilityVerified(false);
-    setError(null);
     scanIntentKey.current = null;
     confirmIntentKey.current = null;
     addonIntentKeys.current.clear();
+  }
+
+  function resetTicket() {
+    setPayload('');
+    setError(null);
+    clearTicketCheck();
+  }
+
+  function leaveShift() {
+    stopCameraRef.current?.();
+    stopCameraRef.current = null;
+    setShift(null);
+    setDraftSaveFailed(false);
+    clearTicketCheck();
   }
 
   return (
@@ -381,6 +486,7 @@ export function ConnectedScannerScreen({
               event.preventDefault();
               void run(async () => {
                 startIntentKey.current ??= crypto.randomUUID();
+                const deviceId = doorDeviceId();
                 const started = await post(
                   {
                     operation: 'start',
@@ -401,7 +507,8 @@ export function ConnectedScannerScreen({
                 if (!started.permissions.canScan)
                   throw new Error('This door code cannot scan tickets.');
                 startIntentKey.current = null;
-                setShift(started);
+                setCode('');
+                setShift({ sessionId: started.sessionId, gate: started.gate });
               });
             }}
           >
@@ -419,19 +526,51 @@ export function ConnectedScannerScreen({
             </label>
             <button
               className="rounded-lg bg-orange-500 px-4 py-3 font-semibold text-black disabled:opacity-50"
-              disabled={busy}
+              disabled={busy || restoring}
             >
-              {busy ? 'Starting shift…' : 'Start scanner shift'}
+              {restoring
+                ? 'Checking for a saved shift…'
+                : busy
+                  ? 'Starting shift…'
+                  : 'Start scanner shift'}
             </button>
           </form>
         ) : (
           <div className="mt-6">
-            <p
-              role="status"
-              className="rounded-lg border border-emerald-400/30 bg-emerald-950/30 p-3 text-sm"
-            >
-              Scanner shift active · {shift.event.title} · {shift.gate ?? 'All gates'}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-400/30 bg-emerald-950/30 p-3 text-sm">
+              <p role="status">
+                Scanner shift active · {eventTitle} · {shift.gate ?? 'All gates'}
+              </p>
+              <button
+                type="button"
+                className="rounded-lg border border-white/20 px-3 py-2 disabled:opacity-50"
+                disabled={busy}
+                onClick={() => {
+                  void run(async () => {
+                    await draftSaveQueue.current;
+                    await post(
+                      {
+                        operation: 'end',
+                        organizationId,
+                        eventId,
+                        sessionId: shift.sessionId,
+                        deviceId: doorDeviceId(),
+                      },
+                      z.object({ ended: z.literal(true) }),
+                    );
+                    leaveShift();
+                    setPayload('');
+                  });
+                }}
+              >
+                End shift
+              </button>
+            </div>
+            {draftSaveFailed ? (
+              <p role="status" className="mt-2 text-xs text-amber-200">
+                This ticket is not saved yet. Refreshing the page may lose it.
+              </p>
+            ) : null}
             {!result ? (
               <form
                 className="mt-5 grid gap-4"
@@ -442,7 +581,7 @@ export function ConnectedScannerScreen({
                       {
                         operation: 'lookup',
                         organizationId,
-                        sessionToken: shift.sessionToken,
+                        sessionId: shift.sessionId,
                         eventId,
                         qrPayload: payload.trim(),
                       },
@@ -551,7 +690,7 @@ export function ConnectedScannerScreen({
                                       operation: 'redeemAddon',
                                       organizationId,
                                       idempotencyKey,
-                                      sessionToken: shift.sessionToken,
+                                      sessionId: shift.sessionId,
                                       eventId,
                                       entitlementId: preview.entitlement?.id,
                                       addonEntitlementId: addon.id,
@@ -629,7 +768,7 @@ export function ConnectedScannerScreen({
                             operation: 'scan',
                             organizationId,
                             idempotencyKey: scanIntentKey.current,
-                            sessionToken: shift.sessionToken,
+                            sessionId: shift.sessionId,
                             eventId,
                             qrPayload: payload.trim(),
                             ...(eligibilityVerified ? { eligibilityVerified: true } : {}),
@@ -672,7 +811,7 @@ export function ConnectedScannerScreen({
                             operation: 'confirm',
                             organizationId,
                             idempotencyKey: confirmIntentKey.current,
-                            sessionToken: shift.sessionToken,
+                            sessionId: shift.sessionId,
                             eventId,
                             confirmationToken: result.confirmation?.token,
                             confirmed: true,

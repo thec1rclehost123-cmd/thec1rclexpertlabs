@@ -86,6 +86,22 @@ describe('PartnerDoorSelectionScreen', () => {
     expect(link).toHaveTextContent('Host manages the door');
   });
 
+  it('does not offer Door Mode for an event the Host owns', () => {
+    const [ownEvent] = data.events;
+    if (!ownEvent) throw new Error('fixture event missing');
+    render(
+      <PartnerDoorSelectionScreen
+        data={{ ...data, events: [{ ...ownEvent, id: 'host-event', party: 'hosts' }] }}
+      />,
+    );
+
+    expect(screen.getByRole('link', { name: /Host manages the door/ })).toHaveAttribute(
+      'href',
+      '/partner/venue/events/host-event',
+    );
+    expect(screen.queryByText('Open Door Mode')).not.toBeInTheDocument();
+  });
+
   it('provides a useful empty state when no published event is available', () => {
     render(<PartnerDoorSelectionScreen data={{ ...data, events: [] }} />);
 

@@ -71,14 +71,17 @@ describe('PasswordChangeGuard', () => {
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 
-  it('does not redirect on exempt routes', () => {
-    mocks.pathname = '/change-password';
-    render(
-      <PasswordChangeGuard>
-        <p>rotation form</p>
-      </PasswordChangeGuard>,
-    );
+  it.each(['/change-password', '/forgot-password', '/reset-password'])(
+    'does not redirect on %s',
+    (pathname) => {
+      mocks.pathname = pathname;
+      render(
+        <PasswordChangeGuard>
+          <p>rotation form</p>
+        </PasswordChangeGuard>,
+      );
 
-    expect(mocks.replace).not.toHaveBeenCalled();
-  });
+      expect(mocks.replace).not.toHaveBeenCalled();
+    },
+  );
 });

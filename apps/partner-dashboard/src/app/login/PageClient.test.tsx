@@ -79,6 +79,16 @@ describe('Partner login', () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
+  it('explains a failed sign-in in plain words', async () => {
+    const user = userEvent.setup();
+    vi.mocked(login).mockRejectedValueOnce(new Error('Authentication failed'));
+    render(<LoginPage />);
+    await user.type(screen.getByLabelText('Email Address'), 'synthetic@example.invalid');
+    await user.type(screen.getByLabelText('Password'), 'wrong-password');
+    await user.click(screen.getByRole('button', { name: 'Continue to Dashboard' }));
+    expect(await screen.findByText(/email or password is incorrect/i)).toBeInTheDocument();
+  });
+
   it('gives the password visibility toggle an accessible name that tracks its state', async () => {
     const user = userEvent.setup();
     render(<LoginPage />);

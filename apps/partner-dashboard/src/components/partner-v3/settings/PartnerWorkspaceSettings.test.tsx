@@ -267,7 +267,7 @@ describe('PartnerWorkspaceSettings', () => {
     await screen.findByRole('heading', { name: 'Settings' });
     expect(screen.getByText('Venue ID')).toBeInTheDocument();
     expect(screen.getByText(venueId).tagName).toBe('CODE');
-    expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Copy Venue ID' })).toBeEnabled();
   });
 
   it('copies the exact Venue ID and confirms it', async () => {
@@ -275,21 +275,48 @@ describe('PartnerWorkspaceSettings', () => {
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
     mockVenueWithProfile();
     render(<PartnerWorkspaceSettings studio="venue" />);
-    await user.click(await screen.findByRole('button', { name: 'Copy' }));
+    await user.click(await screen.findByRole('button', { name: 'Copy Venue ID' }));
     expect(writeText).toHaveBeenCalledWith(venueId);
-    expect(await screen.findByRole('status')).toHaveTextContent('Venue ID copied.');
+    expect(await screen.findByText('Venue ID copied.')).toBeInTheDocument();
   });
 
   it('asks for a manual copy when the clipboard is unavailable', async () => {
     const user = userEvent.setup();
-    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
     mockVenueWithProfile();
     render(<PartnerWorkspaceSettings studio="venue" />);
-    await user.click(await screen.findByRole('button', { name: 'Copy' }));
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Copy is unavailable. Select and copy the ID manually.',
-    );
+    await user.click(await screen.findByRole('button', { name: 'Copy Venue ID' }));
+    expect(
+      await screen.findByText('Copy is unavailable. Select and copy the ID manually.'),
+    ).toBeInTheDocument();
   });
+
+  it('shows and copies the Organization ID for the Scanner login, even for a read-only member', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+    mocks.auth.profile.activeMembership.role = 'member';
+    mockVenueWithProfile();
+    render(<PartnerWorkspaceSettings studio="venue" />);
+    await user.click(await screen.findByRole('button', { name: 'Copy Organization ID' }));
+    expect(screen.getByText('org_1').tagName).toBe('CODE');
+    expect(writeText).toHaveBeenCalledWith('org_1');
+    expect(await screen.findByText('Organization ID copied.')).toBeInTheDocument();
+  });
+
+  it('shows the Organization ID even when the workspace has no venue yet', async () => {
+    render(<PartnerWorkspaceSettings studio="venue" />);
+    await screen.findByRole('heading', { name: 'Settings' });
+    expect(screen.getByText('Organization ID')).toBeInTheDocument();
+  });
+
+  it.each(['host', 'promoter'] as const)(
+    'hides the Organization ID in the %s panel, which has no door',
+    async (studio) => {
+      render(<PartnerWorkspaceSettings studio={studio} />);
+      await screen.findByRole('heading', { name: 'Settings' });
+      expect(screen.queryByText('Organization ID')).not.toBeInTheDocument();
+    },
+  );
 
   it('hides the Venue ID card when there is no venue', async () => {
     render(<PartnerWorkspaceSettings studio="venue" />);

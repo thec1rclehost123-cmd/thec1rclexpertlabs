@@ -78,6 +78,29 @@ describe('ChangePasswordClient', () => {
     });
   });
 
+  it.each(['https://evil.example', '//evil.example', '/change-password'])(
+    'ignores %s as a return destination',
+    async (next) => {
+      mocks.next = next;
+      mocks.changePassword.mockResolvedValue(undefined);
+      render(<ChangePasswordClient />);
+      fillAndSubmit();
+      await waitFor(() => {
+        expect(mocks.push).toHaveBeenCalledWith('/partner/select-organization');
+      });
+    },
+  );
+
+  it('keeps the invitation as the destination when asking to sign in', () => {
+    mocks.next = '/invitations/inv-1/accept';
+    mocks.status = 'anonymous';
+    render(<ChangePasswordClient />);
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+      'href',
+      '/login?next=%2Finvitations%2Finv-1%2Faccept',
+    );
+  });
+
   it('blocks mismatched confirmation client-side', () => {
     render(<ChangePasswordClient />);
 

@@ -38,6 +38,8 @@ export function getTestingBypassEnabled(): boolean {
 }
 
 let verifier: RecaptchaVerifier | null = null;
+/** The container the live widget was rendered into, so it can be taken out again. */
+let verifierContainer: string | null = null;
 
 /**
  * Skip reCAPTCHA only for the configured test number outside production.
@@ -59,6 +61,11 @@ function resetVerifier(): void {
     // A verifier whose element is already gone throws on clear; nothing to release.
   }
   verifier = null;
+  // Take the widget element out as well, so no stale reCAPTCHA stays in the page.
+  if (verifierContainer !== null) {
+    document.getElementById(verifierContainer)?.replaceChildren();
+  }
+  verifierContainer = null;
 }
 
 /**
@@ -87,6 +94,7 @@ export async function sendPhoneOtp(
   verifier = new RecaptchaVerifier(auth, freshRecaptchaElement(recaptchaContainerId), {
     size: 'invisible',
   });
+  verifierContainer = recaptchaContainerId;
   try {
     return await signInWithPhoneNumber(auth, phoneE164, verifier);
   } catch (error) {

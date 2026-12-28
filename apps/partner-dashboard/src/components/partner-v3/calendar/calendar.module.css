@@ -81,7 +81,7 @@
 }
 .calendarHeaderControls {
   display: flex;
-  flex-shrink: 0;
+  flex: none;
   align-items: center;
   gap: 8px;
 }
@@ -704,6 +704,11 @@
     letter-spacing: 0;
   }
 }
+@media (max-width: 1240px) {
+  .venueOptions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 900px) {
   .calendarLayout {
     grid-template-columns: 1fr;
@@ -712,9 +717,6 @@
     min-height: 0;
     border-top: 1px solid rgb(255 255 255 / 8%);
     border-left: 0;
-  }
-  .venueOptions {
-    grid-template-columns: 1fr;
   }
   .calendarHeader {
     align-items: flex-start;
@@ -725,6 +727,11 @@
   }
   .headerAction {
     margin-left: auto;
+  }
+}
+@media (max-width: 900px) {
+  .venueOptions {
+    grid-template-columns: 1fr;
   }
 }
 @media (max-width: 640px) {

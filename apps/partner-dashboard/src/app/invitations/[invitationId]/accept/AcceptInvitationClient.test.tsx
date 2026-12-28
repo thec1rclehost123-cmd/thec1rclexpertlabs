@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   mustChangePassword: false,
   emailVerified: undefined as boolean | undefined,
   refresh: vi.fn(),
+  logout: vi.fn(),
   sendOtp: vi.fn(),
   verifyOtp: vi.fn(),
   acceptInvitation: vi.fn(),
@@ -42,6 +43,7 @@ vi.mock('@c1rcle/auth', () => {
   return {
     useSessionStore: Object.assign(snapshot, { getState: snapshot }),
     refresh: mocks.refresh,
+    logout: mocks.logout,
   };
 });
 
@@ -205,6 +207,8 @@ describe('AcceptInvitationClient', () => {
     await waitFor(() => {
       expect(mocks.sendOtp).toHaveBeenCalledWith('staff@example.com');
     });
+    // The gateway ignores a second request inside a minute.
+    expect(await screen.findByRole('button', { name: /Resend in \d+s/ })).toBeDisabled();
     fireEvent.change(await screen.findByLabelText('Verification code'), {
       target: { value: '123456' },
     });
@@ -250,6 +254,9 @@ describe('AcceptInvitationClient', () => {
     renderClient('invited@example.com');
 
     expect(await screen.findByText('Use the invited email')).toBeInTheDocument();
+    mocks.logout.mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with another email' }));
+    expect(mocks.logout).toHaveBeenCalledOnce();
   });
 
   it('shows invitation not found on 404', async () => {

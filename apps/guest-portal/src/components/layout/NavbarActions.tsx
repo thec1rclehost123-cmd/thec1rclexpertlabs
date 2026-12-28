@@ -16,7 +16,7 @@ export function NavbarActions({
   isAuthenticated?: boolean;
   isHome?: boolean;
 }) {
-  const { isAuthenticated: isSessionAuthenticated } = useSession();
+  const { isAuthenticated: isSessionAuthenticated, isHydrated } = useSession();
   const isAuthenticated = isAuthenticatedProp ?? isSessionAuthenticated;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -82,13 +82,22 @@ export function NavbarActions({
           <SearchIcon aria-hidden="true" size={19} strokeWidth={1.8} />
         </Link>
       )}
-      {!isLoginPage && (
+      {!isLoginPage && isAuthenticated && (
         <Link
           href={accountHref}
-          aria-label={accountLabel === 'PROFILE' ? 'Profile' : 'Login'}
+          aria-label="Profile"
           className="hidden size-10 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white/75 transition-[color,border-color,background-color] duration-200 hover:border-[#FF6842]/55 hover:bg-white/[0.06] hover:text-[#FF6842] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none lg:inline-flex"
         >
           <AccountIcon aria-hidden="true" size={19} strokeWidth={1.8} />
+        </Link>
+      )}
+      {/* Kept invisible until the session is known, so signed-in guests never see it flash. */}
+      {!isLoginPage && !isAuthenticated && (
+        <Link
+          href={accountHref}
+          className={`hidden h-10 items-center justify-center rounded-full bg-white px-5 text-sm font-bold text-black transition-colors duration-200 hover:bg-white/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none min-[360px]:inline-flex ${isHydrated ? '' : 'invisible'}`}
+        >
+          Login
         </Link>
       )}
 

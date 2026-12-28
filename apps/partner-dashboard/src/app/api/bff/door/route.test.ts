@@ -14,12 +14,12 @@ vi.mock('@/lib/bff/auth-proxy', async (importOriginal) => {
 const mockForward = vi.mocked(forwardToGateway);
 const origin = 'http://localhost:3001';
 
-function request(body: unknown) {
+function request(body: unknown, extraCookie = '') {
   return new NextRequest(`${origin}/api/bff/door`, {
     method: 'POST',
     headers: {
       origin,
-      cookie: `better-auth.session_token=sess_abc; ${csrfCookieName()}=csrf-token`,
+      cookie: `better-auth.session_token=sess_abc; ${csrfCookieName()}=csrf-token${extraCookie}`,
       'x-csrf-token': 'csrf-token',
       'content-type': 'application/json',
     },
@@ -210,6 +210,11 @@ describe('/api/bff/door', () => {
     });
     expect(mockForward.mock.calls[0]?.[1].body).not.toHaveProperty('organizationId');
     expect(mockForward.mock.calls[0]?.[1].body).not.toHaveProperty('idempotencyKey');
+    const cookie = response.headers.get('set-cookie') ?? '';
+    expect(cookie).toContain('c1rcle.door-shift.sess_1=scanner-secret');
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/SameSite=strict/i);
+    expect(cookie).toContain('Path=/api/bff/door');
   });
 
   it('rejects cross-origin and CSRF-invalid commands before gateway access', async () => {
@@ -300,5 +305,171 @@ describe('/api/bff/door', () => {
       body: { eventId: 'evt_1', entitlementId: 'ent_1', addonEntitlementId: 'addon_ent_1' },
     });
     expect(mockForward.mock.calls[0]?.[1].body).not.toHaveProperty('sessionToken');
+  });
+});
+
+describe('/api/bff/door shift recovery', () => {
+  const shiftCookie = '; c1rcle.door-shift.SESS-1=scn_secret';
+  const lookup = {
+    operation: 'lookup',
+    organizationId: 'org_1',
+    sessionId: 'SESS-1',
+    eventId: 'evt_1',
+    qrPayload: 'ticket-qr',
+  };
+  const resume = {
+    operation: 'resume',
+    organizationId: 'org_1',
+    eventId: 'evt_1',
+    deviceId: 'device_1',
+  };
+  const end = { ...resume, operation: 'end', sessionId: 'SESS-1' };
+  const draft = {
+    sessionId: 'SESS-1',
+    shiftActive: true,
+    gate: 'Front',
+    qrPayload: 'ticket-qr',
+    sessionExpiresAt: '2026-10-28T22:00:00.000Z',
+    updatedAt: '2026-10-28T20:00:00.000Z',
+  };
+  const draftReply = (value: unknown) =>
+    new Response(JSON.stringify({ draft: value }), { status: 200 });
+  const session = (status: string) =>
+    new Response(
+      JSON.stringify({
+        id: 'SESS-1',
+        eventId: 'evt_1',
+        codeId: 'code_1',
+        sessionToken: null,
+        sessionExpiresAt: '2026-10-28T22:00:00.000Z',
+        deviceId: 'device_1',
+        deviceName: 'Door device',
+        permissions: { canScan: true, canDoorEntry: true, canWalkIn: false, canCharge: false },
+        status,
+        createdAt: '2026-10-28T19:00:00.000Z',
+      }),
+      { status: 200 },
+    );
+  const unauthorized = () =>
+    new Response(
+      JSON.stringify({ code: 'unauthorized', message: 'No', status: 401, requestId: 'r' }),
+      { status: 401 },
+    );
+  const clearsCookie = (response: Response) =>
+    /c1rcle\.door-shift\.SESS-1=;.*Max-Age=0/i.test(response.headers.get('set-cookie') ?? '');
+
+  it('reads the scanner token from the cookie and never puts it in the body', async () => {
+    mockForward.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: 'invalid',
+          denyReason: null,
+          denyMessage: null,
+          entitlement: null,
+        }),
+        { status: 200 },
+      ),
+    );
+    await POST(request(lookup, shiftCookie));
+
+    expect(mockForward.mock.calls[0]?.[1].headers).toMatchObject({
+      'x-scanner-session-token': 'scn_secret',
+    });
+    expect(mockForward.mock.calls[0]?.[1].body).toEqual({
+      eventId: 'evt_1',
+      qrPayload: 'ticket-qr',
+    });
+  });
+
+  it('reports an ended shift without calling the gateway when the cookie is gone', async () => {
+    expect((await POST(request(lookup))).status).toBe(410);
+    expect(mockForward).not.toHaveBeenCalled();
+  });
+
+  it('turns an ended shift into 410, so the user is not signed out', async () => {
+    mockForward.mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(session('revoked'));
+    const response = await POST(request(lookup, shiftCookie));
+    expect(response.status).toBe(410);
+    expect(clearsCookie(response)).toBe(true);
+  });
+
+  it('keeps 401 when the user really is signed out', async () => {
+    mockForward.mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(unauthorized());
+    expect((await POST(request(lookup, shiftCookie))).status).toBe(401);
+  });
+
+  it('returns the saved draft and continues an active shift', async () => {
+    mockForward.mockResolvedValueOnce(draftReply(draft));
+    const response = await POST(request(resume, shiftCookie));
+    expect(await response.json()).toEqual({ draft });
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(mockForward.mock.calls[0]?.[0]).toBe(
+      '/api/v2/door/events/evt_1/draft?deviceId=device_1',
+    );
+    expect(mockForward.mock.calls[0]?.[1]).toMatchObject({
+      method: 'GET',
+      headers: { 'x-organization-id': 'org_1' },
+    });
+  });
+
+  it('returns the ticket but not the shift when the shift ended or its token is gone', async () => {
+    mockForward.mockResolvedValueOnce(draftReply({ ...draft, shiftActive: false }));
+    const ended = await POST(request(resume, shiftCookie));
+    expect(await ended.json()).toEqual({ draft: { ...draft, shiftActive: false } });
+    expect(clearsCookie(ended)).toBe(true);
+
+    mockForward.mockResolvedValueOnce(draftReply(draft));
+    const noToken = await POST(request(resume));
+    expect(await noToken.json()).toEqual({ draft: { ...draft, shiftActive: false } });
+  });
+
+  it('answers with no draft when nothing was saved', async () => {
+    mockForward.mockResolvedValueOnce(draftReply(null));
+    expect(await (await POST(request(resume))).json()).toEqual({ draft: null });
+  });
+
+  it('saves only the session id and the ticket text', async () => {
+    mockForward.mockResolvedValueOnce(draftReply(draft));
+    const response = await POST(
+      request(
+        {
+          operation: 'saveDraft',
+          organizationId: 'org_1',
+          eventId: 'evt_1',
+          sessionId: 'SESS-1',
+          qrPayload: 'ticket-qr',
+        },
+        shiftCookie,
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(mockForward.mock.calls[0]?.[0]).toBe('/api/v2/door/events/evt_1/draft');
+    expect(mockForward.mock.calls[0]?.[1]).toMatchObject({ method: 'PUT' });
+    expect(mockForward.mock.calls[0]?.[1].body).toEqual({
+      sessionId: 'SESS-1',
+      qrPayload: 'ticket-qr',
+    });
+  });
+
+  it('keeps the shift cookie when the scanner service cannot be reached', async () => {
+    for (const body of [resume, end]) {
+      mockForward.mockRejectedValueOnce(new Error('offline'));
+      const response = await POST(request(body, shiftCookie));
+      expect(response.status).toBe(502);
+      expect(response.headers.get('set-cookie')).toBeNull();
+    }
+  });
+
+  it('ends the shift on this device even without permission to revoke it', async () => {
+    mockForward
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 403 }));
+    const response = await POST(request(end, shiftCookie));
+    expect(response.status).toBe(200);
+    expect(clearsCookie(response)).toBe(true);
+    expect(mockForward.mock.calls.map((call) => [call[1].method, call[0]])).toEqual([
+      ['DELETE', '/api/v2/door/events/evt_1/draft?deviceId=device_1'],
+      ['POST', '/api/v2/door/sessions/SESS-1/revoke'],
+    ]);
   });
 });
