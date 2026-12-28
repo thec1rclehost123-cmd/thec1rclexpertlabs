@@ -16,7 +16,7 @@ import type {
   PaginationQuery,
   TxContext,
 } from '../../domain/ports/repositories.js';
-import type { DocumentData, Firestore } from 'firebase-admin/firestore';
+import type { DocumentData, Firestore, Query } from 'firebase-admin/firestore';
 
 const COLLECTION = 'v2_events';
 
@@ -31,13 +31,11 @@ export class FirestoreEventRepository implements EventRepository {
   async getById(eventId: EntityId): Promise<Event | null> {
     const snap = await this.collection.doc(eventId).get();
     const data = snap.data();
-    return data ? toEvent(data) : null;
+    return data && !data.deleted ? toEvent(data) : null;
   }
 
   async findById(eventId: EntityId): Promise<Event | null> {
-    const snap = await this.collection.doc(eventId).get();
-    const data = snap.data();
-    return data ? toEvent(data) : null;
+    return this.getById(eventId);
   }
 
   async getBySlug(slug: string): Promise<Event | null> {
@@ -48,16 +46,16 @@ export class FirestoreEventRepository implements EventRepository {
 
   async listByOrganization(organizationId: EntityId, query: PaginationQuery): Promise<Page<Event>> {
     const base = this.collection.where('organizationId', '==', organizationId);
-    return paginateQuery(base, query, toEvent);
+    return listExisting(base, query);
   }
 
   async listByVenue(venueId: EntityId, query: PaginationQuery): Promise<Page<Event>> {
     const base = this.collection.where('venueId', '==', venueId);
-    return paginateQuery(base, query, toEvent);
+    return listExisting(base, query);
   }
 
   async listAll(query: PaginationQuery): Promise<Page<Event>> {
-    return paginateQuery(this.collection, query, toEvent);
+    return listExisting(this.collection, query);
   }
 
   async listLookupCandidates(limit: number): Promise<LookupCandidate[]> {
@@ -120,6 +118,22 @@ export class FirestoreEventRepository implements EventRepository {
   async delete(eventId: EntityId, _tx?: TxContext | null): Promise<void> {
     await this.collection.doc(eventId).delete();
   }
+}
+
+/**
+ * Drops deleted events after the read, because Firestore can't filter on a
+ * missing field. A page can therefore hold fewer items than its limit.
+ */
+async function listExisting(base: Query, query: PaginationQuery): Promise<Page<Event>> {
+  const [page, deleted] = await Promise.all([
+    paginateQuery(base, query, (data) => (data.deleted ? null : toEvent(data))),
+    base.where('deleted', '==', true).count().get(),
+  ]);
+  return {
+    ...page,
+    items: page.items.filter((event) => event !== null),
+    total: page.total - deleted.data().count,
+  };
 }
 
 function toDoc(event: Event): DocumentData {

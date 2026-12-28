@@ -21,7 +21,9 @@ import {
   transitionEventStatus,
   postponeEvent,
   cancelEvent,
+  deleteEvent,
   resubmitExternalLocation,
+  unpublishEvent,
   updateEvent,
   type EventStatus,
   type Event,
@@ -1196,6 +1198,61 @@ export class EventService {
     await this.deps.outbox.append(outboxEvent);
     await this.releaseEventSlotRequests(actor.organizationId, updated.id);
     return updated;
+  }
+
+  /** Hides a live event and makes it a draft again, as long as nobody has booked it. */
+  async unpublish(actor: ActorContext, eventId: EntityId): Promise<Event> {
+    const event = await this.fetchOwned(actor, eventId);
+    const updated = unpublishEvent(event, this.deps.config.clock.now());
+    if (updated === event) return event;
+    await this.assertNothingBooked(event, 'unpublished');
+    await this.repo.save(updated);
+    await emit(this.deps, actor, updated.id, 'event.unpublished', { title: updated.title });
+    return updated;
+  }
+
+  /** Removes a draft from every list. The stored record is kept for support. */
+  async delete(actor: ActorContext, eventId: EntityId): Promise<Event> {
+    const event = await this.fetchOwned(actor, eventId);
+    const updated = deleteEvent(event, this.deps.config.clock.now());
+    await this.assertNothingBooked(event, 'deleted');
+    await this.repo.save(updated);
+    await emit(this.deps, actor, updated.id, 'event.deleted', { title: updated.title });
+    return updated;
+  }
+
+  /**
+   * Unpublish and delete tell nobody and refund nothing, so they are only for
+   * events without bookings. Cancel is the path that handles guests, refunds
+   * and the Venue's time slot.
+   */
+  private async assertNothingBooked(event: Event, action: 'unpublished' | 'deleted') {
+    const { cartReservations, orders, slotRequests } = this.deps.repositories;
+    const claims = await orders.listSeatClaims(event.id);
+    if (claims.some((claim) => !['expired', 'cancelled', 'failed'].includes(claim.status)))
+      throw new InvalidOperationError(
+        `Guests have already booked this event, so it can't be ${action}. Please cancel it instead.`,
+      );
+    const holds = await cartReservations.listActiveByEvent(event.id, this.deps.config.clock.now());
+    if (holds.length > 0)
+      throw new InvalidOperationError(
+        `A guest is booking tickets right now, so this event can't be ${action}. Please try again in a few minutes.`,
+      );
+    let cursor: string | null = null;
+    do {
+      const page = await slotRequests.listByHost(event.organizationId, { cursor, limit: 100 });
+      if (
+        page.items.some(
+          (request) =>
+            request.eventId === event.id &&
+            (request.status === 'pending' || request.status === 'accepted'),
+        )
+      )
+        throw new InvalidOperationError(
+          `This event has a time slot with a Venue, so it can't be ${action}. Please cancel it instead.`,
+        );
+      cursor = page.nextCursor;
+    } while (cursor !== null);
   }
 
   async cancel(actor: ActorContext, eventId: EntityId, reason: string): Promise<Event> {

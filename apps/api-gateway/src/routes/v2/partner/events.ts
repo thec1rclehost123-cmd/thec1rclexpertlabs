@@ -834,6 +834,7 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
   const actionPermission = (action: string): Permission => {
     switch (action) {
       case 'publish':
+      case 'unpublish':
         return 'event.publish';
       case 'duplicate':
         return 'event.create';
@@ -845,6 +846,7 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
   const simpleActions: Record<string, (actor: ActorContext, eventId: string) => Promise<Event>> = {
     review: (actor, eventId) => services.events.review(actor, eventId),
     publish: (actor, eventId) => services.events.publish(actor, eventId),
+    unpublish: (actor, eventId) => services.events.unpublish(actor, eventId),
     'pause-sales': (actor, eventId) => services.events.pauseSales(actor, eventId),
     'resume-sales': (actor, eventId) => services.events.resumeSales(actor, eventId),
     duplicate: (actor, eventId) => services.events.duplicate(actor, eventId),
@@ -874,8 +876,10 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
           commandName: `event.${action}`,
           idempotencyKey: v2Headers['idempotency-key'],
           context: { path: { eventId }, body: {} },
-          // Both check the event first and save it once, as their last step.
-          ...(action === 'review' || action === 'publish' ? { nothingWasWritten: isRefusal } : {}),
+          // These check the event first and save it once, as their last step.
+          ...(['review', 'publish', 'unpublish'].includes(action)
+            ? { nothingWasWritten: isRefusal }
+            : {}),
           run: async () => {
             const event = await run(actor, eventId);
             const statusCode = action === 'duplicate' ? 201 : 200;
@@ -901,6 +905,50 @@ export default async function partnerEventRoutes(fastify: FastifyInstance) {
       },
     );
   }
+
+  fastify.delete(
+    '/events/:eventId',
+    {
+      preHandler: [
+        fastify.rateLimit('STANDARD_COMMAND'),
+        fastify.validateV2({ params: eventIdParam, headers: createEventHeaders }),
+        fastify.requirePermission('event.cancel'),
+      ],
+    },
+    async (request, reply) => {
+      const { eventId } = request.params as z.infer<typeof eventIdParam>;
+      const actor = services.actor(request);
+      const headers = request.v2Headers ?? {};
+      const result = await runIdempotent({
+        idempotency: services.idempotency,
+        request,
+        actorId: actor.userId,
+        commandName: 'event.delete',
+        idempotencyKey: headers['idempotency-key'],
+        context: { path: { eventId }, body: {} },
+        nothingWasWritten: isRefusal,
+        run: async () => {
+          const event = await services.events.delete(actor, eventId);
+          const validated = validateV2Response(
+            reply,
+            request,
+            eventDtoSchema,
+            ownedEventToDto(event),
+          );
+          if (validated === undefined) throw new Error('v2 response validation failed');
+          return { statusCode: 200, body: validated };
+        },
+      }).catch((error: unknown) =>
+        isIdempotencyConflict(error)
+          ? mapDomainError(reply, request, eventId, error, {
+              conflictId: headers['idempotency-key'],
+            })
+          : mapDomainError(reply, request, eventId, error),
+      );
+      if (result === undefined) return reply;
+      return reply.status(result.statusCode).send(result.body);
+    },
+  );
 
   const lifecycleBody = z.discriminatedUnion('action', [
     z

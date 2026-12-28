@@ -399,6 +399,7 @@ export interface VenueSlotRepository {
 
 // ─── Events ──────────────────────────────────────────────────────────────────
 
+/** Reads never return an event its owner deleted (`deleted`); the record itself is kept. */
 export interface EventRepository {
   getById(eventId: EntityId): Promise<Event | null>;
   findById(eventId: EntityId): Promise<Event | null>;

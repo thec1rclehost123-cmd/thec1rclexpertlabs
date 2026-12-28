@@ -112,6 +112,8 @@ export interface EventPayloads {
     eventVersion: number;
   };
   'event.published': { title: string };
+  'event.unpublished': { title: string };
+  'event.deleted': { title: string };
   'event.cancelled': { title: string; reason: string; eventVersion: number };
   'event.cancellation.batch_requested': {
     eventId: EntityId;

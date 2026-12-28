@@ -11,6 +11,8 @@ import type { EntityId, VersionedEntity } from '../identity.js';
  * transition is an idempotent no-op (safe to retry).
  *
  *   DRAFT → REVIEW → SCHEDULED → PUBLISHED ⇄ SALES_PAUSED → STARTED → ENDED → ARCHIVED
+ *   PUBLISHED / SALES_PAUSED → DRAFT (unpublish, only while nobody has booked)
+ *   DRAFT / REVIEW → ARCHIVED (delete)
  *   any-remaining → CANCELLED (terminal)
  */
 
@@ -48,11 +50,11 @@ export const EVENT_STATUSES: readonly EventStatus[] = [
  * the single source of truth — adding a transition requires editing this map.
  */
 export const EVENT_TRANSITIONS: Readonly<Record<EventStatus, readonly EventStatus[]>> = {
-  draft: ['review', 'cancelled'],
-  review: ['scheduled', 'draft', 'cancelled'],
+  draft: ['review', 'archived', 'cancelled'],
+  review: ['scheduled', 'draft', 'archived', 'cancelled'],
   scheduled: ['published', 'postponed', 'started', 'cancelled'],
-  published: ['sales_paused', 'postponed', 'started', 'cancelled'],
-  sales_paused: ['published', 'postponed', 'started', 'cancelled'],
+  published: ['draft', 'sales_paused', 'postponed', 'started', 'cancelled'],
+  sales_paused: ['draft', 'published', 'postponed', 'started', 'cancelled'],
   postponed: ['published', 'cancelled'],
   started: ['ended', 'postponed', 'cancelled'],
   ended: ['archived'],
@@ -227,6 +229,8 @@ export interface Event extends VersionedEntity {
   isFree: boolean;
   /** Reason/meta recorded when CANCELLED. */
   cancellationReason: string | null;
+  /** Set when the owner deletes a draft. The record stays; repositories stop returning it. */
+  deleted?: true;
   /** Last postponement; dates remain historical until explicit rescheduling. */
   postponement?: {
     reason: string;
@@ -442,6 +446,32 @@ export function cancelEvent(event: Event, reason: string, now?: Date): Event {
   transitionStatus(event.status, 'cancelled', EVENT_TRANSITIONS);
   const stamped = bumpVersion(event, now ?? new Date());
   return { ...stamped, status: 'cancelled', isPublic: false, cancellationReason: reason };
+}
+
+/** Takes a live event back to draft, before it starts. Bookings are the caller's check. */
+export function unpublishEvent(event: Event, now: Date): Event {
+  if (event.status === 'draft') return event;
+  if (event.status !== 'published' && event.status !== 'sales_paused')
+    throw new InvalidOperationError('Only a published event can be unpublished.');
+  if (Date.parse(event.startAt) <= now.getTime())
+    throw new InvalidOperationError(
+      "This event has already started, so it can't be unpublished. You can cancel it instead.",
+    );
+  return transitionEvent(event, 'draft', now);
+}
+
+/** Removes a draft. Bookings are the caller's check. */
+export function deleteEvent(event: Event, now: Date): Event {
+  if (event.status === 'published' || event.status === 'sales_paused')
+    throw new InvalidOperationError('Please unpublish this event before you delete it.');
+  if (event.status !== 'draft' && event.status !== 'review')
+    throw new InvalidOperationError('Only a draft event can be deleted.');
+  return {
+    ...transitionEvent(event, 'archived', now),
+    // Slugs come from the title, so a new event with this title needs the old one free.
+    slug: slugifyEventTitle(event.id),
+    deleted: true,
+  };
 }
 
 /** Records an external-location decision; privileged actor checks belong to the application boundary. */

@@ -4,7 +4,7 @@ import { Firestore } from 'firebase-admin/firestore';
 import { describe, expect, it } from 'vitest';
 
 import { domainEvent } from '../../domain/events.js';
-import { createEvent, postponeEvent, cancelEvent } from '../../domain/models/event.js';
+import { createEvent, postponeEvent, cancelEvent, deleteEvent } from '../../domain/models/event.js';
 
 import { FirestoreEventRepository } from './firestore-event-repository.js';
 
@@ -70,6 +70,46 @@ describe.runIf(EMULATOR)('Firestore event lifecycle + durable notification bound
         db.collection('v2_outbox').doc(postponeFact.id).delete(),
         db.collection('v2_outbox').doc(cancelFact.id).delete(),
       ]);
+      await db.terminate();
+    }
+  }, 30_000);
+
+  it('keeps a deleted event stored but leaves it out of every read and count', async () => {
+    const db = new Firestore({ projectId: 'demo-c1rcle' });
+    const suffix = randomUUID();
+    const now = new Date('2026-11-04T12:00:00.000Z');
+    const repository = new FirestoreEventRepository(db);
+    const draft = (name: string) =>
+      createEvent({
+        id: `${name}-${suffix}`,
+        organizationId: `host-${suffix}`,
+        venueId: `venue-${suffix}`,
+        title: `Night ${suffix}`,
+        startAt: '2026-11-10T20:00:00.000Z',
+        now,
+      });
+    const [removed, kept] = [draft('removed'), draft('kept')];
+    try {
+      await repository.save(removed);
+      await repository.save(kept);
+      await repository.save(deleteEvent(removed, now));
+
+      expect(await repository.getById(removed.id)).toBeNull();
+      expect((await repository.getBySlug(kept.slug))?.id).toBe(kept.id);
+      const query = { cursor: null, limit: 10 };
+      for (const page of [
+        await repository.listByOrganization(kept.organizationId, query),
+        await repository.listByVenue(`venue-${suffix}`, query),
+      ]) {
+        expect(page.items.map((event) => event.id)).toEqual([kept.id]);
+        expect(page.total).toBe(1);
+      }
+      const stored = await db.collection('v2_events').doc(removed.id).get();
+      expect(stored.data()).toMatchObject({ status: 'archived', deleted: true });
+    } finally {
+      await Promise.all(
+        [removed, kept].map((event) => db.collection('v2_events').doc(event.id).delete()),
+      );
       await db.terminate();
     }
   }, 30_000);

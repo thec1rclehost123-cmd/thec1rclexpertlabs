@@ -436,6 +436,8 @@ function buildV2Services(logger?: Logger): PartnerV2Services {
   const audits = new MemoryAuditRepository();
   const eventBus = new InProcessEventBus(outboxStore);
   eventBus.subscribe('event.published', createAuditConsumer(audits));
+  eventBus.subscribe('event.unpublished', createAuditConsumer(audits));
+  eventBus.subscribe('event.deleted', createAuditConsumer(audits));
   eventBus.subscribe('event.updated', createAuditConsumer(audits));
   eventBus.subscribe('event.ticket_tier_limits_updated', createAuditConsumer(audits));
   eventBus.subscribe('event.cancelled', createAuditConsumer(audits));

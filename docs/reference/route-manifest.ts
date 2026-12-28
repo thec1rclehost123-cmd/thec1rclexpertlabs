@@ -758,13 +758,14 @@ export const API_V2_ROUTES: readonly V2RouteDefinition[] = [
   // mechanical `event.${action}`: review/pause-sales/resume-sales are edits
   // (`event.update`), publish is its own authority (`event.publish`),
   // duplicate creates a new event (`event.create`), cancel its own
-  // (`event.cancel`). `expectedVersion` is NONE — the handler accepts an
+  // (`event.cancel`, which delete shares). `expectedVersion` is NONE — the handler accepts an
   // optional `If-Match` but the FSM + repository compare-and-set own
   // concurrency, so no caller-supplied version gates these commands.
   ...(
     [
       ['review', 'event.update'],
       ['publish', 'event.publish'],
+      ['unpublish', 'event.publish'],
       ['pause-sales', 'event.update'],
       ['resume-sales', 'event.update'],
       ['cancel', 'event.cancel'],
@@ -778,6 +779,12 @@ export const API_V2_ROUTES: readonly V2RouteDefinition[] = [
       expectedVersion: 'NONE',
     }),
   ),
+  defineRoute('events.delete', 'DELETE', '/api/v2/events/:eventId', 'events', {
+    permission: 'event.cancel',
+    scope: 'Event organization and state',
+    idempotency: 'REQUIRED',
+    expectedVersion: 'NONE',
+  }),
   defineRoute('event-previews.get', 'GET', '/api/v2/events/:eventId/previews', 'events', {
     permission: 'event.read',
     scope: 'Event organization',

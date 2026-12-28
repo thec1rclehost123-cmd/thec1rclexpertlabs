@@ -39,6 +39,8 @@ export const ANALYTICS_PROJECTION_EVENT_TYPES = [
   'event.created',
   'event.updated',
   'event.published',
+  'event.unpublished',
+  'event.deleted',
   'event.cancelled',
 ] as const;
 
@@ -52,7 +54,7 @@ type AnalyticsProjector = Pick<
  * Builds the bus consumer. The handler is a NAMED function on purpose — the bus
  * keys its dedupe set by handler identity, and a named function keeps the
  * diagnostics readable. Subscribed per event type by the caller (one instance
- * can back all four subscriptions).
+ * can back all the subscriptions).
  *
  * Errors propagate: the bus catches them, leaves the row pending, and retries
  * up to the outbox's max attempts before the DLQ — so a transient repository

@@ -189,7 +189,7 @@ const VERBS = new Set(
     'decline duplicate end escalate execute force freeze link merge offer pause post provision publish ' +
     'reauthorize reconcile redeem refresh reinstate reject release reopen reply request resend resolve ' +
     'respond restore resubmit resume retry reverse review revoke submit suspend terminate unban unbind ' +
-    'unblock unfreeze update verify'
+    'unblock unfreeze unpublish update verify'
   ).split(' '),
 );
 

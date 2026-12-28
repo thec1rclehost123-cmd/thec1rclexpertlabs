@@ -144,8 +144,13 @@ function serializeSlice<T extends { id: EntityId }>(all: T[], query: PaginationQ
 export class MemoryEventRepository implements EventRepository {
   events = new Map<EntityId, Event>();
 
+  private existing(): Event[] {
+    return [...this.events.values()].filter((event) => !event.deleted);
+  }
+
   async getById(eventId: EntityId): Promise<Event | null> {
-    return this.events.get(eventId) ?? null;
+    const event = this.events.get(eventId);
+    return event && !event.deleted ? event : null;
   }
 
   async findById(eventId: EntityId): Promise<Event | null> {
@@ -160,12 +165,12 @@ export class MemoryEventRepository implements EventRepository {
   }
 
   async listByOrganization(organizationId: EntityId, query: PaginationQuery): Promise<Page<Event>> {
-    const all = [...this.events.values()].filter((e) => e.organizationId === organizationId);
+    const all = this.existing().filter((e) => e.organizationId === organizationId);
     return serializeSlice(all, query);
   }
 
   async listByVenue(venueId: EntityId, query: PaginationQuery): Promise<Page<Event>> {
-    const all = [...this.events.values()].filter((e) => e.venueId === venueId);
+    const all = this.existing().filter((e) => e.venueId === venueId);
     return serializeSlice(all, query);
   }
 
@@ -177,7 +182,7 @@ export class MemoryEventRepository implements EventRepository {
   }
 
   async listAll(query: PaginationQuery): Promise<Page<Event>> {
-    return serializeSlice([...this.events.values()], query);
+    return serializeSlice(this.existing(), query);
   }
 
   async listLookupCandidates(limit: number): Promise<LookupCandidate[]> {
