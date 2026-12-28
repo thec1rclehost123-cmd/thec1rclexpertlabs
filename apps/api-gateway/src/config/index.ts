@@ -267,7 +267,7 @@ const envSchema = z.object({
     .default('false')
     .transform((value) => value === 'true'),
   EMAIL_OTP_SECRET: z.string().min(1).optional(),
-  /** Guest email code for local development; ignored elsewhere (see `fixedGuestEmailCode`). */
+  /** Fixed guest email code: local development, and sign-in only on staging (see `fixedGuestSignInCode`). */
   DEV_FIXED_OTP: z
     .string()
     .regex(/^\d{6}$/)

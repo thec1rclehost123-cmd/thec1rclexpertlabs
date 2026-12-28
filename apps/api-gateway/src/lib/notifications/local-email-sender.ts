@@ -24,6 +24,15 @@ export function fixedGuestEmailCode(
   return printsEmailCodes(config) ? config.DEV_FIXED_OTP : undefined;
 }
 
+/** The fixed code for guest email sign-in: local development, plus staging when `DEV_FIXED_OTP` is set there. */
+export function fixedGuestSignInCode(
+  config: EmailConfig & Pick<GatewayConfig, 'DEPLOYMENT_ENVIRONMENT' | 'DEV_FIXED_OTP'>,
+): string | undefined {
+  return config.DEPLOYMENT_ENVIRONMENT === 'staging'
+    ? config.DEV_FIXED_OTP
+    : fixedGuestEmailCode(config);
+}
+
 /**
  * Prints email codes and password-reset links in the terminal, so signup and
  * login can be tried without an email provider. Everything else behaves like `ResendEmailSender`.

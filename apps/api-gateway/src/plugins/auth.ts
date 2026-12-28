@@ -42,7 +42,7 @@ import {
   type GatewayConfig,
 } from '../config/index.js';
 import { LoggingSmsSender, type SmsSender } from '../lib/auth/sms-sender.js';
-import { fixedGuestEmailCode } from '../lib/notifications/local-email-sender.js';
+import { fixedGuestSignInCode } from '../lib/notifications/local-email-sender.js';
 import { ACCOUNT_BLOCKED_MESSAGE, ACCOUNT_UNAVAILABLE_MESSAGE } from '../lib/user-messages.js';
 
 import type { FastifyInstance } from 'fastify';
@@ -239,7 +239,7 @@ export function buildBetterAuth(
         disableSignUp: true,
         storeOTP: 'hashed',
         // Undefined falls back to Better Auth's random code.
-        generateOTP: ({ type }) => (type === 'sign-in' ? fixedGuestEmailCode(gw) : undefined),
+        generateOTP: ({ type }) => (type === 'sign-in' ? fixedGuestSignInCode(gw) : undefined),
         sendVerificationOTP: guestOnlyEmailOtpSender(emailSender),
       }),
     ],
