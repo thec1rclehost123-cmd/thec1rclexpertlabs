@@ -19,7 +19,7 @@ export default async function VerifyEmailPage({
   }
   return (
     <Suspense fallback={null}>
-      <VerifyEmailClient email={session.user.email} />
+      <VerifyEmailClient email={session.user.email} userId={session.user.id} />
     </Suspense>
   );
 }

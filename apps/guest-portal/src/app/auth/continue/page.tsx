@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { guestOnboardingStateSchema } from '@c1rcle/contracts/guest-onboarding';
 
 import { guestDestination } from '@/lib/auth/continue-path';
+import { hasSkippedEmail } from '@/lib/auth/email-skip';
 import { isMobileOnlyAccount } from '@/lib/auth/mobile-account';
 import { requireGuestSession } from '@/lib/auth/require-session';
 import { forwardToGateway } from '@/lib/bff/auth-proxy';
@@ -16,13 +17,18 @@ export default async function ContinueGuest({
   const params = await searchParams;
   const next = guestDestination(params.next);
   const session = await requireGuestSession(`/auth/continue?next=${encodeURIComponent(next)}`);
-  if (!session.user.emailVerified && !isMobileOnlyAccount(session.user))
+  const cookieHeader = (await cookies()).toString();
+  if (
+    !session.user.emailVerified &&
+    !isMobileOnlyAccount(session.user) &&
+    !hasSkippedEmail(cookieHeader, session.user.id, next)
+  )
     redirect(`/verify-email?next=${encodeURIComponent(next)}`);
   let complete = false;
   try {
     const response = await forwardToGateway('/api/v2/profile/onboarding', {
       method: 'GET',
-      cookie: (await cookies()).toString(),
+      cookie: cookieHeader,
     });
     if (response.ok) complete = guestOnboardingStateSchema.parse(await response.json()).complete;
   } catch {

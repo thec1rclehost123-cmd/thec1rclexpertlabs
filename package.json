@@ -12,7 +12,8 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "dev:guest": "pnpm --dir apps/guest-portal dev",
+    "dev:guest:local": "pnpm --dir apps/guest-portal dev:local",
+    "dev:guest:staging": "pnpm --dir apps/guest-portal dev:staging",
     "dev:admin": "pnpm --dir apps/admin-console dev",
     "lint": "turbo run lint",
     "lint:fix": "turbo run lint -- --fix",

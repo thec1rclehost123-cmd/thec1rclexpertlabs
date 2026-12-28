@@ -12,13 +12,20 @@ import {
   authErrorClass,
   authInputClass,
 } from '@/features/auth/components/AuthShell';
-import { guestContinuePath } from '@/lib/auth/continue-path';
+import { guestContinuePath, guestDestination } from '@/lib/auth/continue-path';
+import { canSkipEmail, skipEmailVerification } from '@/lib/auth/email-skip';
 import { sendEmailVerification, verifyEmail } from '@/lib/auth/email-verification';
 import { captureGuestReturnFragment } from '@/lib/auth/return-fragment';
 import { safeNextPath } from '@/lib/auth/safe-next-path';
 
 /** For signed-in accounts whose email was never verified, such as older password sign-ups. */
-export function VerifyEmailClient({ email }: { readonly email: string }) {
+export function VerifyEmailClient({
+  email,
+  userId,
+}: {
+  readonly email: string;
+  readonly userId: string;
+}) {
   const router = useRouter();
   const params = useSearchParams();
   const [code, setCode] = useState('');
@@ -60,6 +67,12 @@ export function VerifyEmailClient({ email }: { readonly email: string }) {
     } finally {
       setPending(false);
     }
+  }
+
+  function skip() {
+    skipEmailVerification(userId);
+    captureGuestReturnFragment(safeNextPath(params.get('next'), '/explore'));
+    router.replace(guestContinuePath(params.get('next')));
   }
 
   return (
@@ -110,6 +123,16 @@ export function VerifyEmailClient({ email }: { readonly email: string }) {
             className="text-sm text-white/70 underline"
           >
             Resend code
+          </button>
+        )}
+        {canSkipEmail(guestDestination(params.get('next'))) && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={skip}
+            className="mx-auto block text-sm text-white/70 hover:text-white"
+          >
+            Skip for now
           </button>
         )}
       </form>

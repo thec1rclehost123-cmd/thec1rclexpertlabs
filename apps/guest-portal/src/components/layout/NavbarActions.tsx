@@ -97,7 +97,7 @@ export function NavbarActions({
           href={accountHref}
           className={`hidden h-10 items-center justify-center rounded-full bg-white px-5 text-sm font-bold text-black transition-colors duration-200 hover:bg-white/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none min-[360px]:inline-flex ${isHydrated ? '' : 'invisible'}`}
         >
-          Login
+          LOGIN
         </Link>
       )}
 

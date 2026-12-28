@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useSessionStore } from '@c1rcle/auth';
 
 import { guestDestination } from '@/lib/auth/continue-path';
+import { hasSkippedEmail } from '@/lib/auth/email-skip';
 import { completeWithoutPhone, signedInWithGoogle } from '@/lib/auth/google-sign-in';
 import { isMobileOnlyAccount } from '@/lib/auth/mobile-account';
 import { captureGuestReturnFragment, restoreGuestReturnFragment } from '@/lib/auth/return-fragment';
@@ -19,7 +20,10 @@ export function OnboardingGuard({ children }: { readonly children?: ReactNode })
   const [checked, setChecked] = useState<string | null>(null);
   const user = session.session?.user;
   const userId = user?.id ?? '';
-  const mustVerifyEmail = user?.emailVerified === false && !isMobileOnlyAccount(user);
+  const mustVerifyEmail =
+    user?.emailVerified === false &&
+    !isMobileOnlyAccount(user) &&
+    !hasSkippedEmail(document.cookie, user.id, pathname);
   const key = userId;
   const onboardingExempt = [
     '/onboarding',
@@ -36,7 +40,7 @@ export function OnboardingGuard({ children }: { readonly children?: ReactNode })
       session.status !== 'authenticated' ||
       !userId ||
       onboardingExempt ||
-      checked === key
+      (checked === key && !mustVerifyEmail)
     )
       return;
     let active = true;

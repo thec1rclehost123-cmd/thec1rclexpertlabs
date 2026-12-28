@@ -5,8 +5,9 @@ import { forwardToGateway } from '@/lib/bff/auth-proxy';
 
 import ContinueGuest from './page';
 
+const jar = vi.hoisted(() => ({ value: '' }));
 vi.mock('next/headers', () => ({
-  cookies: () => Promise.resolve({ toString: () => 'better-auth.session_token=synthetic' }),
+  cookies: () => Promise.resolve({ toString: () => jar.value }),
 }));
 vi.mock('next/navigation', () => ({
   redirect: (path: string) => {
@@ -26,6 +27,7 @@ const state = {
 };
 beforeEach(() => {
   vi.clearAllMocks();
+  jar.value = 'better-auth.session_token=synthetic';
   vi.mocked(requireGuestSession).mockResolvedValue({
     user: { email: 'g@x.com', emailVerified: true },
   } as never);
@@ -47,6 +49,22 @@ describe('post-auth onboarding continuation', () => {
       ContinueGuest({ searchParams: Promise.resolve({ next: '/checkout' }) }),
     ).rejects.toThrow('REDIRECT:/verify-email');
     expect(forwardToGateway).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['guest', '/explore', 'REDIRECT:/onboarding?next=%2Fexplore'],
+    ['other', '/explore', 'REDIRECT:/verify-email?next=%2Fexplore'],
+    ['guest', '/checkout', 'REDIRECT:/verify-email?next=%2Fcheckout'],
+  ])('honours an email skip by %s on the way to %s', async (owner, next, expected) => {
+    jar.value = `better-auth.session_token=synthetic; c1rcle_guest_email_skipped=${owner}`;
+    vi.mocked(requireGuestSession).mockResolvedValue({
+      user: { id: 'guest', email: 'g@x.com', emailVerified: false },
+    } as never);
+    vi.mocked(forwardToGateway).mockResolvedValue(
+      new Response(JSON.stringify({ ...state, complete: false })),
+    );
+    await expect(ContinueGuest({ searchParams: Promise.resolve({ next }) })).rejects.toThrow(
+      expected,
+    );
   });
   it('does not ask a mobile-only Guest to verify their placeholder email', async () => {
     vi.mocked(requireGuestSession).mockResolvedValue({

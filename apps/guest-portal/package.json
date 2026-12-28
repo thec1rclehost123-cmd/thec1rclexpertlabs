@@ -6,6 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "next dev --turbopack --port 3000",
+    "dev:local": "NEXT_PUBLIC_API_BASE_URL=http://localhost:8080 next dev --turbopack --port 3000",
+    "dev:staging": "NEXT_PUBLIC_API_BASE_URL=https://xpertlabapi.thec1rcle.com next dev --turbopack --port 3000",
     "build": "next build",
     "start": "next start --port 3000",
     "lint": "eslint . --cache --cache-location .next/cache/eslint",

@@ -64,6 +64,20 @@ describe('authoritative direct-visit resume', () => {
     expect(replace).toHaveBeenCalledWith('/verify-email?next=%2Fcheckout');
     expect(readOnboardingStatus).not.toHaveBeenCalled();
   });
+  it('honours a skipped email while browsing but asks again at checkout', async () => {
+    document.cookie = 'c1rcle_guest_email_skipped=guest; path=/';
+    session.session.user.emailVerified = false;
+    route.pathname = '/explore';
+    vi.mocked(readOnboardingStatus).mockResolvedValue({ complete: true } as never);
+    const view = render(<OnboardingGuard>Allowed</OnboardingGuard>);
+    expect(await screen.findByText('Allowed')).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+    route.pathname = '/checkout';
+    view.rerender(<OnboardingGuard>Allowed</OnboardingGuard>);
+    expect(replace).toHaveBeenCalledWith('/verify-email?next=%2Fcheckout');
+    expect(screen.queryByText('Allowed')).not.toBeInTheDocument();
+    document.cookie = 'c1rcle_guest_email_skipped=; path=/; max-age=0';
+  });
   it('lets a completed mobile-only Guest through without an email check', async () => {
     session.session.user.emailVerified = false;
     session.session.user.email = '919876543210@phone.thec1rcle.invalid';
