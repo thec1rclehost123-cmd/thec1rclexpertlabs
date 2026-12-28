@@ -11,7 +11,7 @@
  * the login page so a revoked/suspended admin can never be stuck mid-screen.
  */
 import { createApiClient } from '@c1rcle/api-client';
-import { getAccessToken, logout, refresh } from '@c1rcle/auth';
+import { getAccessToken, hydrateSession, logout, refresh, useSessionStore } from '@c1rcle/auth';
 
 const LOGIN_PATH = '/login';
 
@@ -59,12 +59,43 @@ export function withIntentKeys(client: AdminClient): AdminClient {
   });
 }
 
+let recovery: Promise<boolean> | undefined;
+
+/**
+ * Turns the httpOnly session cookie of a fresh page load into an in-memory
+ * access token. The session read must come first: it sets the CSRF cookie that
+ * the refresh needs. `SessionProvider` and every waiting request share one run.
+ */
+export function recoverSession(): Promise<boolean> {
+  recovery ??= hydrateSession().finally(() => {
+    recovery = undefined;
+  });
+  return recovery;
+}
+
+/**
+ * The access token for a gateway request, waiting for it when a page load has
+ * not produced one yet. Pages request their data before `SessionProvider` has
+ * a token; sending those requests without one only earns a 401 and a replay.
+ *
+ * A signed-out session has nothing to wait for: it falls through to the normal
+ * 401 path, which redirects to the login page.
+ */
+export async function resolveAccessToken(): Promise<string | null> {
+  const token = getAccessToken();
+  if (token !== null || useSessionStore.getState().status === 'anonymous') {
+    return token;
+  }
+  await recoverSession();
+  return getAccessToken();
+}
+
 let singleton: AdminClient | undefined;
 let redirecting = false;
 
 export function getAdminApiClient() {
   singleton ??= createApiClient({
-    getToken: () => getAccessToken(),
+    getToken: resolveAccessToken,
     reauth: () => refresh(),
     onUnauthorized: () => {
       void logout();

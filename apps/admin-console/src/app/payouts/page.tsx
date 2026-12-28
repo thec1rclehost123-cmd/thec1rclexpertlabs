@@ -1,34 +1,36 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
 import { useConfirm } from '@/components/admin/confirm-dialog';
+import { LabeledId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
-import { StatusFilter } from '@/components/admin/status-filter';
+import { useRecordDetails } from '@/components/admin/record-details';
 import {
   completeManualPayout,
   listPayouts,
-  PAYOUT_STATUSES,
   raiseProposal,
   runPayoutBatch,
-  statusFilterOptions,
 } from '@/lib/admin/admin-api';
 import {
   formatDateTime,
   formatPaise,
   payoutStatusTone,
   PAYOUT_STATUS_LABELS,
-  shortId,
   StatusBadge,
 } from '@/lib/admin/format';
 
 import type { AdminAction, AdminPayoutStatus } from '@/lib/admin/contract-types';
-
-type Filter = AdminPayoutStatus | 'all';
 
 interface Raising {
   readonly payoutId: string;
@@ -51,16 +53,19 @@ const RUNNABLE = new Set<AdminPayoutStatus>(['requested', 'processing', 'failed'
 export default function PayoutsDesk() {
   const queryClient = useQueryClient();
   const { confirm, dialog } = useConfirm();
-  const [filter, setFilter] = useState<Filter>('all');
   const [raising, setRaising] = useState<Raising | null>(null);
   const [reason, setReason] = useState('');
   const [raisedFor, setRaisedFor] = useState<string | null>(null);
   const [running, setRunning] = useState<string | null>(null);
   const [completing, setCompleting] = useState<Completing | null>(null);
 
+  const controls = useListControls({ status: '' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'payouts', filter],
-    queryFn: () => listPayouts(filter),
+    queryKey: ['admin', 'payouts', 'list', controls.params],
+    queryFn: () => listPayouts(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const invalidate = () => {
@@ -125,17 +130,15 @@ export default function PayoutsDesk() {
           title="Payouts"
           description="Money owed to hosts. Running a payout is a Tier-2 single-admin command; freezing or releasing one is Tier-3 dual control and goes through a proposal."
         />
-        <StatusFilter
-          id="payout-status"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'all', label: 'All' },
-            ...statusFilterOptions(PAYOUT_STATUS_LABELS, PAYOUT_STATUSES),
-          ]}
-        />
       </div>
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[{ key: 'status', label: 'Status', options: labelOptions(PAYOUT_STATUS_LABELS) }]}
+        placeholder="Payout or host ID, transfer reference"
+      />
       {list.isPending ? (
         <LoadingState label="Loading payouts…" />
       ) : list.isError ? (
@@ -143,6 +146,8 @@ export default function PayoutsDesk() {
           description="Payouts could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No payouts" description="Nothing matches this filter." />
       ) : (
@@ -175,12 +180,10 @@ export default function PayoutsDesk() {
                 const isRaising = raising?.payoutId === payout.id;
                 const isRunning = running === payout.id;
                 return (
-                  <tr key={payout.id}>
+                  <tr key={payout.id} {...rowProps('Payout', payout)}>
                     <td className="px-4 py-3">
-                      <p className="font-mono text-xs">{shortId(payout.id)}</p>
-                      <p className="font-mono text-xs text-muted-foreground">
-                        {shortId(payout.organizationId)} org
-                      </p>
+                      <LabeledId label="Payout ID" value={payout.id} />
+                      <LabeledId label="Host ID" value={payout.organizationId} />
                       {raisedFor === payout.id ? (
                         <p className="mt-1 text-xs text-primary">
                           Proposal raised —{' '}
@@ -450,6 +453,11 @@ export default function PayoutsDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {runMutation.isError || raiseMutation.isError || completeMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">

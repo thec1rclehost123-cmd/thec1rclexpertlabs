@@ -444,6 +444,8 @@ export const adminAuditRecordDtoSchema = z.object({
   // never backfilled, since a role change since then would misrepresent
   // what the actor's role actually was at the time of the action.
   adminRole: z.string().nullable(),
+  /** Live-resolved name (or email) of the admin who acted; `null` when unresolvable. */
+  adminName: z.string().nullable().optional(),
   action: z.string(),
   targetType: z.string(),
   targetId: opaqueIdSchema,
@@ -482,7 +484,22 @@ export const adminAlertsResponseSchema = z.object({
 export type AdminAlertsResponse = z.infer<typeof adminAlertsResponseSchema>;
 
 export const adminLookupResultItemSchema = z.object({
-  type: z.enum(['venue', 'event', 'organization', 'user', 'order']),
+  type: z.enum([
+    'venue',
+    'event',
+    'organization',
+    'user',
+    'order',
+    'ticket',
+    'refund',
+    'payout',
+    'proposal',
+    'onboarding_application',
+    'support_ticket',
+    'dispute',
+    'promotion',
+    'discrepancy',
+  ]),
   id: opaqueIdSchema,
   label: z.string(),
 });
@@ -490,5 +507,7 @@ export type AdminLookupResultItem = z.infer<typeof adminLookupResultItemSchema>;
 
 export const adminLookupResponseSchema = z.object({
   items: z.array(adminLookupResultItemSchema),
+  /** What to type instead; present when nothing was found or matches may be missing. */
+  hint: z.string().optional(),
 });
 export type AdminLookupResponse = z.infer<typeof adminLookupResponseSchema>;

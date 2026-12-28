@@ -1,15 +1,22 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Fragment, useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
 import { LabeledId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
+import { useRecordDetails } from '@/components/admin/record-details';
 import { listHosts, raiseCommissionAdjustProposal } from '@/lib/admin/admin-api';
-import { formatDateTime, StatusBadge } from '@/lib/admin/format';
+import { HOST_STATUS_LABELS, formatDateTime, StatusBadge } from '@/lib/admin/format';
 
 import type { adminHostDtoSchema } from '@c1rcle/contracts';
 import type { z } from 'zod';
@@ -21,9 +28,13 @@ export default function CommissionsDesk() {
   const [adjustingOrgId, setAdjustingOrgId] = useState<string | null>(null);
   const [raisedOrgId, setRaisedOrgId] = useState<string | null>(null);
 
+  const controls = useListControls({ status: '' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'hosts', 'commissions'],
-    queryFn: () => listHosts(100),
+    queryKey: ['admin', 'hosts', 'list', controls.params],
+    queryFn: () => listHosts(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const raiseMutation = useMutation({
@@ -46,6 +57,13 @@ export default function CommissionsDesk() {
         description="Platform fee per organization, as a whole-number percent (0–100). Changing one is TIER3 dual control: raise a COMMISSION_ADJUST proposal here, a second admin approves it on the Proposals desk, and it executes from there. The rate shown is the live value from the wire."
       />
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[{ key: 'status', label: 'Status', options: labelOptions(HOST_STATUS_LABELS) }]}
+        placeholder="Name, handle or host or owner ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading organizations…" />
       ) : list.isError ? (
@@ -53,6 +71,8 @@ export default function CommissionsDesk() {
           description="Organizations could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No organizations" description="There are no hosts to commission yet." />
       ) : (
@@ -86,7 +106,7 @@ export default function CommissionsDesk() {
                 const isRaised = raisedOrgId === org.id;
                 return (
                   <Fragment key={org.id}>
-                    <tr>
+                    <tr {...rowProps(org.name, org)}>
                       <td className="px-4 py-3">
                         <p className="font-medium">{org.name}</p>
                         <div className="mt-0.5 flex flex-col gap-0.5">
@@ -159,6 +179,11 @@ export default function CommissionsDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
     </div>
   );
 }

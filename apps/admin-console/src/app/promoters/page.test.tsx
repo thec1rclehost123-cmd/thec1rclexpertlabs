@@ -80,6 +80,7 @@ describe('PromotersDesk', () => {
           occurredAt: Date.parse('2026-10-28T12:30:00.000Z'),
         },
       ],
+      pageInfo: { page: 1, pageSize: 50, total: 1, hasNextPage: false },
     });
     vi.mocked(api.listPromoterReferralLinks).mockResolvedValue({
       items: [
@@ -165,14 +166,14 @@ describe('PromotersDesk', () => {
     fireEvent.click(await screen.findByRole('button', { name: /View audit history/ }));
 
     expect(await screen.findByText('Promoter audit history')).toBeInTheDocument();
-    expect(api.listAudit).toHaveBeenCalledWith(50, 'organization_promoter_1');
+    expect(api.listAudit).toHaveBeenCalledWith({ limit: 50, targetId: 'organization_promoter_1' });
     expect(api.listPromoterReferralLinks).toHaveBeenCalledWith('organization_promoter_1', 50);
     expect(api.listPromoterRiskFlags).toHaveBeenCalledWith('organization_promoter_1');
     expect(await screen.findByText('Manual review pending')).toBeInTheDocument();
     expect(await screen.findByText('PROMO123')).toBeInTheDocument();
     expect(await screen.findByText('Risk flags')).toBeInTheDocument();
     expect(await screen.findByText(/Booking C1-M4-0001/)).toBeInTheDocument();
-    expect(screen.getAllByText('Active')).toHaveLength(1);
+    expect(screen.getAllByText('Active', { ignore: 'option' })).toHaveLength(1);
 
     fireEvent.click(screen.getByText('Before and after snapshots'));
     expect(screen.getByText(/"status": "active"/)).toBeInTheDocument();

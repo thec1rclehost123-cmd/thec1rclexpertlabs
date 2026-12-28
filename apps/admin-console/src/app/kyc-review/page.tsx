@@ -1,11 +1,13 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
 import { useConfirm } from '@/components/admin/confirm-dialog';
+import { CopyableId } from '@/components/admin/labeled-id';
+import { ListPager, ListToolbar, useListControls } from '@/components/admin/list-controls';
 import { OnboardingApplicationDetail } from '@/components/admin/onboarding-application-detail';
 import { PageHeader } from '@/components/admin/page-header';
 import {
@@ -21,11 +23,11 @@ import {
   formatDateTime,
   onboardingStatusTone,
   ONBOARDING_STATUS_LABELS,
-  shortId,
   StatusBadge,
 } from '@/lib/admin/format';
 
 import type { OnboardingDocumentStatus } from '@/lib/admin/contract-types';
+import type { PageInfo } from '@c1rcle/contracts';
 
 /**
  * KYC is document verification — "is this ID legitimate" — not the
@@ -56,20 +58,38 @@ const DOCUMENT_STATUS_LABEL: Record<OnboardingDocumentStatus, string> = {
   rejected: 'Rejected',
 };
 
+function combinePageInfo(first: PageInfo, second: PageInfo): PageInfo {
+  const searchLimit = first.searchLimit ?? second.searchLimit;
+  // Pages needed is set by the longer list, not by the sum of both.
+  const longest = Math.max(first.total, second.total);
+  const total = first.total + second.total;
+  return {
+    page: first.page,
+    pageSize:
+      longest === 0 ? first.pageSize : Math.ceil(total / Math.ceil(longest / first.pageSize)),
+    total,
+    hasNextPage: first.hasNextPage || second.hasNextPage,
+    ...(searchLimit === undefined ? {} : { searchLimit }),
+  };
+}
+
 export default function KycReviewDesk() {
   const queryClient = useQueryClient();
   const { confirm, dialog } = useConfirm();
   const [rejecting, setRejecting] = useState<Rejecting | null>(null);
   const [reason, setReason] = useState('');
+  const controls = useListControls({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const submitted = useQuery({
-    queryKey: ['admin', 'onboarding', 'submitted'],
-    queryFn: () => listOnboardingApplications('submitted'),
+    queryKey: ['admin', 'onboarding', 'kyc', 'submitted', controls.params],
+    queryFn: () => listOnboardingApplications({ ...controls.params, status: 'submitted' }),
+    placeholderData: keepPreviousData,
   });
   const changesRequested = useQuery({
-    queryKey: ['admin', 'onboarding', 'changes_requested'],
-    queryFn: () => listOnboardingApplications('changes_requested'),
+    queryKey: ['admin', 'onboarding', 'kyc', 'changes_requested', controls.params],
+    queryFn: () => listOnboardingApplications({ ...controls.params, status: 'changes_requested' }),
+    placeholderData: keepPreviousData,
   });
 
   const detail = useQuery({
@@ -84,6 +104,12 @@ export default function KycReviewDesk() {
   });
 
   const applications = [...(submitted.data?.items ?? []), ...(changesRequested.data?.items ?? [])];
+  // The queue is two statuses, which the API lists separately, so each page
+  // shows the same page number of both.
+  const pageInfo =
+    submitted.data === undefined || changesRequested.data === undefined
+      ? undefined
+      : combinePageInfo(submitted.data.pageInfo, changesRequested.data.pageInfo);
   const isPending = submitted.isPending || changesRequested.isPending;
   const isError = submitted.isError || changesRequested.isError;
 
@@ -131,6 +157,7 @@ export default function KycReviewDesk() {
         description="Verify or reject each uploaded document — not the application itself. An applicant is approved or rejected on the Onboarding desk, which requires every required document verified here first."
       />
 
+      <ListToolbar controls={controls} pageInfo={pageInfo} placeholder="Name, phone, city or ID" />
       {isPending ? (
         <LoadingState label="Loading applications…" />
       ) : isError ? (
@@ -141,6 +168,8 @@ export default function KycReviewDesk() {
             void changesRequested.refetch();
           }}
         />
+      ) : applications.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search." />
       ) : applications.length === 0 ? (
         <EmptyState
           title="Nothing to review"
@@ -157,7 +186,7 @@ export default function KycReviewDesk() {
                 <div>
                   <p className="font-medium">{application.profile.legalName}</p>
                   <p className="font-mono text-xs text-muted-foreground">
-                    {shortId(application.userId)} · {application.profile.city}
+                    <CopyableId value={application.userId} /> · {application.profile.city}
                   </p>
                 </div>
                 <div className="flex flex-col items-end gap-2">
@@ -316,6 +345,11 @@ export default function KycReviewDesk() {
           ))}
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={pageInfo}
+        isUpdating={submitted.isPlaceholderData || changesRequested.isPlaceholderData}
+      />
 
       {verifyMutation.isError || rejectMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">

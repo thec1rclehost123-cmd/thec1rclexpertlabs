@@ -49,7 +49,7 @@ export default function SettingsDesk() {
 
   const admins = useQuery({
     queryKey: ['admin', 'admins', 'self'],
-    queryFn: () => listAdmins(100),
+    queryFn: () => listAdmins({ limit: 100 }),
     enabled: user !== null,
   });
 

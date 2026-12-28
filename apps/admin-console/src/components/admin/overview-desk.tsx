@@ -120,8 +120,11 @@ function StatCard({
   );
 }
 
-function LiveStatsCards() {
+export function LiveStatsCards() {
   const { user } = useSession();
+  // Keyed on the id: every token refresh stores a new `user` object for the
+  // same admin, which must not re-request the summary.
+  const userId = user?.id ?? null;
   const [stats, setStats] = useState<LiveStats | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [reloadAttempt, setReloadAttempt] = useState(0);
@@ -136,7 +139,7 @@ function LiveStatsCards() {
   useEffect(() => {
     // No signed-in admin → nothing to fetch (also keeps the jsdom smoke test
     // offline and silent).
-    if (user === null) {
+    if (userId === null) {
       return;
     }
     let cancelled = false;
@@ -148,10 +151,10 @@ function LiveStatsCards() {
     // pending refunds or 100 admins, which is a known, accepted gap rather
     // than a paginated true total.
     Promise.all([
-      listProposals('pending', 1),
-      listRefunds('pending', 100),
-      listOnboardingApplications('submitted', 1),
-      listAdmins(100),
+      listProposals({ status: 'pending', limit: 1 }),
+      listRefunds({ status: 'pending', limit: 100 }),
+      listOnboardingApplications({ status: 'submitted', limit: 1 }),
+      listAdmins({ limit: 100 }),
     ])
       .then(([proposals, refunds, onboarding, admins]) => {
         if (cancelled) {
@@ -168,9 +171,9 @@ function LiveStatsCards() {
     return () => {
       cancelled = true;
     };
-  }, [reloadAttempt, user]);
+  }, [reloadAttempt, userId]);
 
-  if (!mounted || user === null) {
+  if (!mounted || userId === null) {
     return null;
   }
 

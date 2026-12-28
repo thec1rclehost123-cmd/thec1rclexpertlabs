@@ -1,42 +1,39 @@
 'use client';
 
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type SyntheticEvent } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
-import { PageHeader } from '@/components/admin/page-header';
-import { StatusFilter } from '@/components/admin/status-filter';
+import { CopyableId, LabeledId } from '@/components/admin/labeled-id';
 import {
-  exportOrdersCsv,
-  findOrderByBookingReference,
-  listOrders,
-  ORDER_STATUSES,
-  statusFilterOptions,
-} from '@/lib/admin/admin-api';
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
+import { PageHeader } from '@/components/admin/page-header';
+import { useRecordDetails } from '@/components/admin/record-details';
+import { exportOrdersCsv, findOrderByBookingReference, listOrders } from '@/lib/admin/admin-api';
 import {
   formatDateTime,
   formatPaise,
   orderStatusTone,
   ORDER_STATUS_LABELS,
-  shortId,
   StatusBadge,
 } from '@/lib/admin/format';
 
-import type { OrderStatus } from '@/lib/admin/contract-types';
-
-type Filter = OrderStatus | 'all';
-
 export default function OrdersDesk() {
-  const [filter, setFilter] = useState<Filter>('all');
   const [bookingReferenceInput, setBookingReferenceInput] = useState('');
   const [investigationReference, setInvestigationReference] = useState<string | null>(null);
 
+  const controls = useListControls({ status: '' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'orders', filter],
-    queryFn: () => listOrders(100),
-    select: (page) =>
-      filter === 'all' ? page.items : page.items.filter((order) => order.status === filter),
+    queryKey: ['admin', 'orders', 'list', controls.params],
+    queryFn: () => listOrders(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const exportMutation = useMutation({
@@ -67,15 +64,6 @@ export default function OrdersDesk() {
           description="Platform-wide orders, newest first. Read-only — refunding happens on the Refunds desk; the order's refund state (refundedPaise and the refund_requested/refunded status) is carried on the order itself."
         />
         <div className="flex items-center gap-2">
-          <StatusFilter
-            id="order-status"
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: 'all', label: 'All' },
-              ...statusFilterOptions(ORDER_STATUS_LABELS, ORDER_STATUSES),
-            ]}
-          />
           <Button
             type="button"
             size="sm"
@@ -190,6 +178,13 @@ export default function OrdersDesk() {
         ) : null}
       </section>
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[{ key: 'status', label: 'Status', options: labelOptions(ORDER_STATUS_LABELS) }]}
+        placeholder="Customer, email, booking reference or ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading orders…" />
       ) : list.isError ? (
@@ -197,7 +192,9 @@ export default function OrdersDesk() {
           description="Orders could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
-      ) : list.data.length === 0 ? (
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
+      ) : list.data.items.length === 0 ? (
         <EmptyState title="No orders" description="Nothing matches this filter." />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-border">
@@ -231,14 +228,12 @@ export default function OrdersDesk() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {list.data.map((order) => (
-                <tr key={order.id}>
+              {list.data.items.map((order) => (
+                <tr key={order.id} {...rowProps(`Order from ${order.contact.name}`, order)}>
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                    {shortId(order.id)}
-                    <p className="font-sans text-xs">
-                      <span className="capitalize">{shortId(order.eventId)}</span> event ·{' '}
-                      {shortId(order.organizationId)} org
-                    </p>
+                    <LabeledId label="Order ID" value={order.id} />
+                    <LabeledId label="Event ID" value={order.eventId} />
+                    <LabeledId label="Host ID" value={order.organizationId} />
                   </td>
                   <td className="px-4 py-3">
                     <p className="font-medium">{order.contact.name}</p>
@@ -258,7 +253,7 @@ export default function OrdersDesk() {
                     )}
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                    {order.paymentId !== null ? shortId(order.paymentId) : '—'}
+                    {order.paymentId !== null ? <CopyableId value={order.paymentId} /> : '—'}
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge
@@ -275,6 +270,11 @@ export default function OrdersDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {exportMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">

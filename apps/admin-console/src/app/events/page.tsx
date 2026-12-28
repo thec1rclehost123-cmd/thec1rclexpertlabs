@@ -1,12 +1,20 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
 import { useConfirm } from '@/components/admin/confirm-dialog';
+import { LabeledId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
+import { useRecordDetails } from '@/components/admin/record-details';
 import {
   listEvents,
   getEventCoverReconciliation,
@@ -18,7 +26,6 @@ import {
 import {
   formatDateTime,
   formatPaise,
-  shortId,
   StatusBadge,
   EVENT_STATUS_LABELS,
   eventStatusTone,
@@ -31,9 +38,13 @@ export default function EventsDesk() {
   const [reconciliationEventId, setReconciliationEventId] = useState<string | null>(null);
   const { confirm, dialog } = useConfirm();
 
+  const controls = useListControls({ status: '' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'events'],
-    queryFn: () => listEvents(),
+    queryKey: ['admin', 'events', 'list', controls.params],
+    queryFn: () => listEvents(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const invalidate = () => {
@@ -171,6 +182,13 @@ export default function EventsDesk() {
         </section>
       ) : null}
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[{ key: 'status', label: 'Status', options: labelOptions(EVENT_STATUS_LABELS) }]}
+        placeholder="Title, handle or event, host or venue ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading events…" />
       ) : list.isError ? (
@@ -180,6 +198,8 @@ export default function EventsDesk() {
             void list.refetch();
           }}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No events" description="Nothing is published yet." />
       ) : (
@@ -212,13 +232,16 @@ export default function EventsDesk() {
             </thead>
             <tbody className="divide-y divide-border">
               {list.data.items.map((event) => (
-                <tr key={event.id}>
+                <tr key={event.id} {...rowProps(event.title, event)}>
                   <td className="px-4 py-3">
                     <p className="font-medium">{event.title}</p>
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {event.slug} · {event.venueId === null ? 'no venue' : shortId(event.venueId)}{' '}
-                      venue
-                    </p>
+                    <div className="mt-0.5 flex flex-col gap-0.5">
+                      <LabeledId label="Event ID" value={event.id} />
+                      <LabeledId label="Handle" value={event.slug} copyable={false} />
+                      {event.venueId === null ? null : (
+                        <LabeledId label="Venue ID" value={event.venueId} />
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge
@@ -357,6 +380,11 @@ export default function EventsDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {pauseMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">

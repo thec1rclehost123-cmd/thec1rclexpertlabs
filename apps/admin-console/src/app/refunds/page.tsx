@@ -1,37 +1,34 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
 import { CheckIcon, CloseIcon, WarningIcon } from '@c1rcle/icons';
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
+import { CopyableId, LabeledId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
 import { Modal } from '@/components/admin/modal';
 import { PageHeader } from '@/components/admin/page-header';
+import { useRecordDetails } from '@/components/admin/record-details';
 import { RefundPolicyAction } from '@/components/admin/refund-policy-action';
 import { RefundRecovery } from '@/components/admin/refund-recovery';
-import { StatusFilter } from '@/components/admin/status-filter';
-import {
-  approveRefund,
-  exportRefundsCsv,
-  listRefunds,
-  REFUND_STATUSES,
-  rejectRefund,
-  statusFilterOptions,
-} from '@/lib/admin/admin-api';
+import { approveRefund, exportRefundsCsv, listRefunds, rejectRefund } from '@/lib/admin/admin-api';
 import {
   formatDateTime,
   formatPaise,
   refundStatusTone,
   REFUND_STATUS_LABELS,
-  shortId,
   StatusBadge,
 } from '@/lib/admin/format';
 
 import type { AdminRefundRequestPage } from '@/lib/admin/admin-api';
-import type { AdminRefundRequestStatus } from '@/lib/admin/contract-types';
 
-type Filter = AdminRefundRequestStatus | 'all';
 type RefundRequest = AdminRefundRequestPage['items'][number];
 
 interface Rejecting {
@@ -140,7 +137,6 @@ function NoticeBanner({
 
 export default function RefundsDesk() {
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState<Filter>('pending');
   const [rejecting, setRejecting] = useState<Rejecting | null>(null);
   const [reason, setReason] = useState('');
   const [confirming, setConfirming] = useState<RefundRequest | null>(null);
@@ -169,9 +165,13 @@ export default function RefundsDesk() {
     };
   }, [notice]);
 
+  const controls = useListControls({ status: 'pending' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'refunds', filter],
-    queryFn: () => listRefunds(filter),
+    queryKey: ['admin', 'refunds', 'list', controls.params],
+    queryFn: () => listRefunds(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const invalidate = () => {
@@ -237,15 +237,6 @@ export default function RefundsDesk() {
           description="Approve the request first, then execute the provider refund. Settlement requires authoritative provider confirmation. Uncertain executions require provider reconciliation before processing can resume."
         />
         <div className="flex items-center gap-2">
-          <StatusFilter
-            id="refund-status"
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: 'all', label: 'All' },
-              ...statusFilterOptions(REFUND_STATUS_LABELS, REFUND_STATUSES),
-            ]}
-          />
           <Button
             type="button"
             size="sm"
@@ -270,6 +261,13 @@ export default function RefundsDesk() {
         />
       )}
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[{ key: 'status', label: 'Status', options: labelOptions(REFUND_STATUS_LABELS) }]}
+        placeholder="Reason or refund, order or host ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading refund requests…" />
       ) : list.isError ? (
@@ -277,6 +275,8 @@ export default function RefundsDesk() {
           description="Refund requests could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No refund requests" description="Nothing matches this filter." />
       ) : (
@@ -309,10 +309,11 @@ export default function RefundsDesk() {
             </thead>
             <tbody className="divide-y divide-border">
               {list.data.items.map((request) => (
-                <tr key={request.id}>
+                <tr key={request.id} {...rowProps('Refund request', request)}>
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                    {shortId(request.orderId)}
-                    <p className="font-sans text-xs">{shortId(request.organizationId)} org</p>
+                    <LabeledId label="Refund ID" value={request.id} />
+                    <LabeledId label="Order ID" value={request.orderId} />
+                    <LabeledId label="Host ID" value={request.organizationId} />
                   </td>
                   <td className="px-4 py-3 font-medium">{stagedAmount(request.amountPaise)}</td>
                   <td className="max-w-md px-4 py-3 text-muted-foreground">
@@ -320,7 +321,8 @@ export default function RefundsDesk() {
                     {request.remedyForRefundRequestId ? (
                       <p className="mt-1 text-xs">
                         Original-fee supplement for refund{' '}
-                        {shortId(request.remedyForRefundRequestId)}; approval is required.
+                        <CopyableId value={request.remedyForRefundRequestId} />; approval is
+                        required.
                       </p>
                     ) : null}
                     <p className="mt-1 text-xs text-muted-foreground/70">
@@ -415,9 +417,13 @@ export default function RefundsDesk() {
                       <RefundRecovery request={request} onUpdated={invalidate} />
                     ) : (
                       <p className="text-right text-xs text-muted-foreground">
-                        {request.providerRefundId === null
-                          ? '—'
-                          : `Provider ${shortId(request.providerRefundId)}`}
+                        {request.providerRefundId === null ? (
+                          '—'
+                        ) : (
+                          <>
+                            Provider <CopyableId value={request.providerRefundId} />
+                          </>
+                        )}
                       </p>
                     )}
                   </td>
@@ -427,6 +433,11 @@ export default function RefundsDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {rejectMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">
@@ -453,7 +464,9 @@ export default function RefundsDesk() {
 
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
               <dt className="text-muted-foreground">Order</dt>
-              <dd className="font-mono text-xs leading-5">{shortId(confirming.orderId)}</dd>
+              <dd className="font-mono text-xs leading-5">
+                <CopyableId value={confirming.orderId} />
+              </dd>
               <dt className="text-muted-foreground">Reason</dt>
               <dd>{confirming.reason === '' ? '—' : confirming.reason}</dd>
               <dt className="text-muted-foreground">Approvals</dt>

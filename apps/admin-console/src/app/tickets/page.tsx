@@ -1,12 +1,19 @@
 'use client';
 
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
+import { LabeledId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
-import { StatusFilter } from '@/components/admin/status-filter';
+import { useRecordDetails } from '@/components/admin/record-details';
 import {
   exportTicketsCsv,
   createComplimentaryAllocation,
@@ -22,24 +29,16 @@ import {
   listTicketTransferHistory,
   listWaitlistForAdmin,
   releaseFrozenTicketTransfer,
-  statusFilterOptions,
-  TICKET_STATUSES,
 } from '@/lib/admin/admin-api';
 import {
   formatDateTime,
   formatPaise,
-  shortId,
   StatusBadge,
   ticketStatusTone,
   TICKET_STATUS_LABELS,
 } from '@/lib/admin/format';
 
-import type { TicketStatus } from '@/lib/admin/contract-types';
-
-type Filter = TicketStatus | 'all';
-
 export default function TicketsDesk() {
-  const [filter, setFilter] = useState<Filter>('all');
   const [ticketSearchId, setTicketSearchId] = useState('');
   const [transferId, setTransferId] = useState('');
   const [reason, setReason] = useState('');
@@ -62,11 +61,13 @@ export default function TicketsDesk() {
   const [waitlistTierId, setWaitlistTierId] = useState('');
   const [waitlistMessage, setWaitlistMessage] = useState<string | null>(null);
 
+  const controls = useListControls({ status: '' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'tickets', filter],
-    queryFn: () => listTickets(100),
-    select: (page) =>
-      filter === 'all' ? page.items : page.items.filter((ticket) => ticket.status === filter),
+    queryKey: ['admin', 'tickets', 'list', controls.params],
+    queryFn: () => listTickets(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
   const transferHistory = useQuery({
     queryKey: ['admin', 'ticket-transfer-history', ticketSearchId.trim()],
@@ -130,7 +131,7 @@ export default function TicketsDesk() {
       ),
     onSuccess: (result) => {
       setCoverReversalMessage(
-        `Reversed ${String(result.amountPaise)} paise. The restored cover remains held from settlement.`,
+        `Reversed ${formatPaise(result.amountPaise)}. The restored cover remains held from settlement.`,
       );
       setCoverReversalReason('');
       void coverReconciliation.refetch();
@@ -198,15 +199,6 @@ export default function TicketsDesk() {
           description="Platform-wide ticket ledger and audited transfer recovery controls. The entitlement a guest presents at the door — distinct from a support ticket."
         />
         <div className="flex items-center gap-2">
-          <StatusFilter
-            id="ticket-status"
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: 'all', label: 'All' },
-              ...statusFilterOptions(TICKET_STATUS_LABELS, TICKET_STATUSES),
-            ]}
-          />
           <Button
             type="button"
             size="sm"
@@ -769,7 +761,7 @@ export default function TicketsDesk() {
                       >
                         {coverReversalMutation.isPending
                           ? 'Reversing…'
-                          : `Reverse capture ${shortId(captureEntryId)}`}
+                          : `Reverse capture ${captureEntryId}`}
                       </Button>
                     </li>
                   ))}
@@ -805,6 +797,13 @@ export default function TicketsDesk() {
         </p>
       ) : null}
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[{ key: 'status', label: 'Status', options: labelOptions(TICKET_STATUS_LABELS) }]}
+        placeholder="Holder, tier or ticket, order or event ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading tickets…" />
       ) : list.isError ? (
@@ -812,7 +811,9 @@ export default function TicketsDesk() {
           description="Tickets could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
-      ) : list.data.length === 0 ? (
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
+      ) : list.data.items.length === 0 ? (
         <EmptyState title="No tickets" description="Nothing matches this filter." />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-border">
@@ -843,13 +844,12 @@ export default function TicketsDesk() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {list.data.map((ticket) => (
-                <tr key={ticket.id}>
+              {list.data.items.map((ticket) => (
+                <tr key={ticket.id} {...rowProps(`Ticket for ${ticket.holderName}`, ticket)}>
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                    {shortId(ticket.id)}
-                    <p className="font-sans text-xs">
-                      {shortId(ticket.orderId)} order · {shortId(ticket.eventId)} event
-                    </p>
+                    <LabeledId label="Ticket ID" value={ticket.id} />
+                    <LabeledId label="Order ID" value={ticket.orderId} />
+                    <LabeledId label="Event ID" value={ticket.eventId} />
                   </td>
                   <td className="px-4 py-3">
                     <p className="font-medium">{ticket.holderName}</p>
@@ -876,6 +876,11 @@ export default function TicketsDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {exportMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">

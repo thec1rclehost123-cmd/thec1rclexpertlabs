@@ -1,13 +1,20 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
 import { useConfirm } from '@/components/admin/confirm-dialog';
 import { LabeledId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
+import { useRecordDetails } from '@/components/admin/record-details';
 import {
   exportHostsCsv,
   listHosts,
@@ -30,9 +37,13 @@ export default function HostsDesk() {
   const { confirm, dialog } = useConfirm();
   const [suspending, setSuspending] = useState<Suspending | null>(null);
 
+  const controls = useListControls({ status: '' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'hosts'],
-    queryFn: () => listHosts(),
+    queryKey: ['admin', 'hosts', 'list', controls.params],
+    queryFn: () => listHosts(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const invalidate = () => {
@@ -84,6 +95,13 @@ export default function HostsDesk() {
         </Button>
       </div>
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[{ key: 'status', label: 'Status', options: labelOptions(HOST_STATUS_LABELS) }]}
+        placeholder="Name, handle or host or owner ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading hosts…" />
       ) : list.isError ? (
@@ -91,6 +109,8 @@ export default function HostsDesk() {
           description="Hosts could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No hosts" description="No organizer organizations yet." />
       ) : (
@@ -120,7 +140,7 @@ export default function HostsDesk() {
             </thead>
             <tbody className="divide-y divide-border">
               {list.data.items.map((host) => (
-                <tr key={host.id}>
+                <tr key={host.id} {...rowProps(host.name, host)}>
                   <td className="px-4 py-3">
                     <p className="font-medium">{host.name}</p>
                     <div className="mt-0.5 flex flex-col gap-0.5">
@@ -221,6 +241,11 @@ export default function HostsDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {suspendMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">

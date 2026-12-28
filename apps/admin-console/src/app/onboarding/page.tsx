@@ -1,23 +1,28 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
+import { CopyableId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
 import { OnboardingApplicationDetail } from '@/components/admin/onboarding-application-detail';
 import { PageHeader } from '@/components/admin/page-header';
-import { StatusFilter } from '@/components/admin/status-filter';
+import { clickableRow } from '@/components/admin/record-details';
 import {
   approveOnboardingApplication,
   getOnboardingApplication,
   getOnboardingDocumentReadUrl,
   listOnboardingApplications,
-  ONBOARDING_STATUSES,
   rejectOnboardingApplication,
   requestOnboardingChanges,
-  statusFilterOptions,
 } from '@/lib/admin/admin-api';
 import { describeAdminError } from '@/lib/admin/describe-error';
 import { useDocumentWindow } from '@/lib/admin/document-window';
@@ -25,14 +30,11 @@ import {
   formatDateTime,
   onboardingStatusTone,
   ONBOARDING_STATUS_LABELS,
-  shortId,
   StatusBadge,
 } from '@/lib/admin/format';
 
 import type { OnboardingStatus } from '@/lib/admin/contract-types';
 import type { OnboardingRequestDto } from '@c1rcle/contracts';
-
-type Filter = OnboardingStatus;
 
 interface Reviewing {
   readonly applicationId: string;
@@ -133,14 +135,16 @@ function ApprovalBlockedReason({
 
 export default function OnboardingDesk() {
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState<Filter>('submitted');
   const [reviewing, setReviewing] = useState<Reviewing | null>(null);
   const [note, setNote] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
+  const controls = useListControls({ status: 'submitted' });
   const list = useQuery({
-    queryKey: ['admin', 'onboarding', filter],
-    queryFn: () => listOnboardingApplications(filter),
+    queryKey: ['admin', 'onboarding', 'list', controls.params],
+    queryFn: () => listOnboardingApplications(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const detail = useQuery({
@@ -228,14 +232,16 @@ export default function OnboardingDesk() {
           title="Onboarding"
           description="The application decision — approve, reject, or request changes. Approving provisions the organization; it's blocked until every required document is verified on the KYC desk."
         />
-        <StatusFilter
-          id="onboarding-status"
-          value={filter}
-          onChange={setFilter}
-          options={statusFilterOptions(ONBOARDING_STATUS_LABELS, ONBOARDING_STATUSES)}
-        />
       </div>
 
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[
+          { key: 'status', label: 'Status', options: labelOptions(ONBOARDING_STATUS_LABELS) },
+        ]}
+        placeholder="Name, phone, city or ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading applications…" />
       ) : list.isError ? (
@@ -243,6 +249,8 @@ export default function OnboardingDesk() {
           description="Applications could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState
           title="Nothing in this queue"
@@ -283,7 +291,10 @@ export default function OnboardingDesk() {
                 return (
                   <tr
                     key={application.id}
-                    className={selectedId === application.id ? 'bg-muted/30' : undefined}
+                    {...clickableRow(() => {
+                      setSelectedId(application.id);
+                    })}
+                    aria-current={selectedId === application.id ? 'true' : undefined}
                   >
                     <td className="px-4 py-3">
                       <button
@@ -296,7 +307,7 @@ export default function OnboardingDesk() {
                         {application.profile.legalName}
                       </button>
                       <p className="font-mono text-xs text-muted-foreground">
-                        {shortId(application.userId)} · {application.profile.city}
+                        <CopyableId value={application.userId} /> · {application.profile.city}
                       </p>
                     </td>
                     <td className="px-4 py-3">
@@ -417,9 +428,13 @@ export default function OnboardingDesk() {
                         </div>
                       ) : (
                         <p className="text-right text-xs text-muted-foreground">
-                          {application.provisionedOrganizationId === null
-                            ? '—'
-                            : `Org ${shortId(application.provisionedOrganizationId)}`}
+                          {application.provisionedOrganizationId === null ? (
+                            '—'
+                          ) : (
+                            <>
+                              Host <CopyableId value={application.provisionedOrganizationId} />
+                            </>
+                          )}
                         </p>
                       )}
                     </td>
@@ -430,6 +445,11 @@ export default function OnboardingDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {approveMutation.isError || rejectMutation.isError || changesMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">

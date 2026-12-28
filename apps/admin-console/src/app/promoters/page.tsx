@@ -1,11 +1,19 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
+import { CopyableId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
+import { useRecordDetails } from '@/components/admin/record-details';
 import {
   exportPromotersCsv,
   deactivatePromoterReferralLink,
@@ -24,7 +32,6 @@ import {
   formatPaise,
   promoterAssignmentStatusTone,
   PROMOTER_ASSIGNMENT_STATUS_LABELS,
-  shortId,
   StatusBadge,
 } from '@/lib/admin/format';
 
@@ -41,14 +48,18 @@ export default function PromotersDesk() {
   const [auditTargetId, setAuditTargetId] = useState<string | null>(null);
   const [linkAction, setLinkAction] = useState<{ linkId: string; reason: string } | null>(null);
 
+  const controls = useListControls({ status: '' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'promoters'],
-    queryFn: () => listPromoterAssignments(100),
+    queryKey: ['admin', 'promoters', 'list', controls.params],
+    queryFn: () => listPromoterAssignments(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const audit = useQuery({
     queryKey: ['admin', 'promoters', 'audit', auditTargetId],
-    queryFn: () => listAudit(50, auditTargetId ?? undefined),
+    queryFn: () => listAudit({ limit: 50, targetId: auditTargetId ?? undefined }),
     enabled: auditTargetId !== null,
   });
 
@@ -128,6 +139,19 @@ export default function PromotersDesk() {
         </Button>
       </div>
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[
+          {
+            key: 'status',
+            label: 'Status',
+            options: labelOptions(PROMOTER_ASSIGNMENT_STATUS_LABELS),
+          },
+        ]}
+        placeholder="Assignment, promoter or event ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading promoter assignments…" />
       ) : list.isError ? (
@@ -135,6 +159,8 @@ export default function PromotersDesk() {
           description="Promoter assignments could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No promoter assignments" description="Nothing has been assigned yet." />
       ) : (
@@ -170,12 +196,12 @@ export default function PromotersDesk() {
             </thead>
             <tbody className="divide-y divide-border">
               {list.data.items.map((assignment) => (
-                <tr key={assignment.id}>
+                <tr key={assignment.id} {...rowProps('Promoter assignment', assignment)}>
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                    {shortId(assignment.promoterId)}
+                    <CopyableId value={assignment.promoterId} />
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                    {shortId(assignment.eventId)}
+                    <CopyableId value={assignment.eventId} />
                   </td>
                   <td className="px-4 py-3 text-right">{assignment.ratePercent}%</td>
                   <td className="px-4 py-3 text-right">
@@ -300,7 +326,7 @@ export default function PromotersDesk() {
                       <Button
                         size="sm"
                         variant="outline"
-                        aria-label={`View audit history for ${shortId(assignment.promoterId)}`}
+                        aria-label={`View audit history for ${assignment.promoterId}`}
                         onClick={() => {
                           setAuditTargetId(assignment.promoterId);
                         }}
@@ -315,6 +341,11 @@ export default function PromotersDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {auditTargetId !== null ? (
         <section
@@ -327,7 +358,7 @@ export default function PromotersDesk() {
                 Promoter audit history
               </h2>
               <p className="font-mono text-xs text-muted-foreground">
-                Target {shortId(auditTargetId)} · latest 50 records
+                Target <CopyableId value={auditTargetId} /> · latest 50 records
               </p>
             </div>
             <Button
@@ -364,7 +395,12 @@ export default function PromotersDesk() {
                       tone={auditActionTone(record.action)}
                     />
                     <span className="font-mono text-xs text-muted-foreground">
-                      Admin {shortId(record.adminId)} · {record.adminRole ?? 'role unavailable'}
+                      {record.adminName ?? (
+                        <>
+                          Admin <CopyableId value={record.adminId} />
+                        </>
+                      )}{' '}
+                      · {record.adminRole ?? 'role unavailable'}
                     </span>
                     <time
                       className="text-xs text-muted-foreground"
@@ -424,8 +460,8 @@ export default function PromotersDesk() {
                       <span>{formatPaise(flag.amountPaise)}</span>
                     </div>
                     <p className="font-mono text-xs text-muted-foreground">
-                      Booking {flag.bookingReference ?? shortId(flag.orderId)} · Event{' '}
-                      {shortId(flag.eventId)}
+                      Booking {flag.bookingReference ?? <CopyableId value={flag.orderId} />} · Event{' '}
+                      <CopyableId value={flag.eventId} />
                     </p>
                     <p className="font-mono text-xs text-muted-foreground">
                       Dispute {flag.disputeId}
@@ -465,7 +501,7 @@ export default function PromotersDesk() {
             ) : referralLinks.data.items.length === 0 ? (
               <EmptyState title="No referral links" description="This promoter has no links." />
             ) : (
-              <div className="overflow-x-auto rounded-md border border-border">
+              <div className="table-sticky-actions overflow-x-auto rounded-md border border-border">
                 <table className="w-full divide-y divide-border text-xs">
                   <thead className="bg-muted/50 text-left uppercase tracking-wide text-muted-foreground">
                     <tr>
@@ -493,7 +529,9 @@ export default function PromotersDesk() {
                     {referralLinks.data.items.map((link) => (
                       <tr key={link.id}>
                         <td className="px-3 py-2 font-mono">{link.code}</td>
-                        <td className="px-3 py-2">{link.eventTitle || shortId(link.eventId)}</td>
+                        <td className="px-3 py-2">
+                          {link.eventTitle || <CopyableId value={link.eventId} />}
+                        </td>
                         <td className="px-3 py-2">{link.isActive ? 'Active' : 'Inactive'}</td>
                         <td className="px-3 py-2 text-right">{link.clicks}</td>
                         <td className="px-3 py-2 text-right">{link.conversions}</td>

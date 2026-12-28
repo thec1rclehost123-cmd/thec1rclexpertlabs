@@ -1,14 +1,20 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
 import { useConfirm } from '@/components/admin/confirm-dialog';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
-import { StatusFilter } from '@/components/admin/status-filter';
+import { useRecordDetails } from '@/components/admin/record-details';
 import {
   adjustCommissionFromProposal,
   approveProposal,
@@ -22,7 +28,6 @@ import {
   PROPOSAL_STATUSES,
   provisionAdminFromProposal,
   rejectProposal,
-  statusFilterOptions,
   updateAdminRoleFromProposal,
 } from '@/lib/admin/admin-api';
 import {
@@ -36,8 +41,6 @@ import {
 import type { AdminProposalPage } from '@/lib/admin/admin-api';
 import type { ProposalStatus } from '@/lib/admin/contract-types';
 import type { ReactNode } from 'react';
-
-type Filter = ProposalStatus | 'all';
 
 type Proposal = AdminProposalPage['items'][number];
 type ResolveMode = 'approve' | 'reject' | 'cancel';
@@ -100,8 +103,8 @@ function payloadSummary(payload: Record<string, unknown>): string {
  * Reads the optional `?status=` filter (the Overview "Proposals" card links
  * here with `?status=pending`). Unknown values fall back to showing all.
  */
-function initialFilter(status: string | null): Filter {
-  return PROPOSAL_STATUSES.find((candidate) => candidate === status) ?? 'all';
+function initialStatus(status: string | null): string {
+  return PROPOSAL_STATUSES.find((candidate) => candidate === status) ?? '';
 }
 
 // `useSearchParams` must sit under a Suspense boundary or the production
@@ -118,13 +121,16 @@ export default function ProposalsPage() {
 function ProposalsDesk() {
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
-  const [filter, setFilter] = useState<Filter>(() => initialFilter(searchParams.get('status')));
   const { confirm, dialog } = useConfirm();
   const [provisioningId, setProvisioningId] = useState<string | null>(null);
 
+  const controls = useListControls({ status: initialStatus(searchParams.get('status')) });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'proposals', filter],
-    queryFn: () => listProposals(filter),
+    queryKey: ['admin', 'proposals', 'list', controls.params],
+    queryFn: () => listProposals(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const invalidate = () => {
@@ -220,17 +226,17 @@ function ProposalsDesk() {
           title="Proposals"
           description="Tier 3 actions need a second admin’s confirmation before execution. Resolve with a reason — it is locked into the audit trail."
         />
-        <StatusFilter
-          id="proposal-status"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'all', label: 'All' },
-            ...statusFilterOptions(PROPOSAL_STATUS_LABELS, PROPOSAL_STATUSES),
-          ]}
-        />
       </div>
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[
+          { key: 'status', label: 'Status', options: labelOptions(PROPOSAL_STATUS_LABELS) },
+        ]}
+        placeholder="Action, reason, details or ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading proposals…" />
       ) : list.isError ? (
@@ -238,6 +244,8 @@ function ProposalsDesk() {
           description="Proposals could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No proposals" description="There is nothing waiting in this filter." />
       ) : (
@@ -265,7 +273,10 @@ function ProposalsDesk() {
             <tbody className="divide-y divide-border">
               {list.data.items.map((proposal) => {
                 return (
-                  <tr key={proposal.id}>
+                  <tr
+                    key={proposal.id}
+                    {...rowProps(ADMIN_ACTION_LABELS[proposal.action], proposal)}
+                  >
                     <td className="px-4 py-3 font-medium">
                       {ADMIN_ACTION_LABELS[proposal.action]}
                     </td>
@@ -452,6 +463,11 @@ function ProposalsDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {resolveMutation.isError ||
       payoutExecutionMutation.isError ||

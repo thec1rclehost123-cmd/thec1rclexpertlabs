@@ -1,17 +1,29 @@
 'use client';
 
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
+import { CopyableId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  YES_NO_OPTIONS,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
+import { useRecordDetails } from '@/components/admin/record-details';
 import { exportPromotionsCsv, listPromotions } from '@/lib/admin/admin-api';
-import { formatDateTime, formatPaise, shortId, StatusBadge } from '@/lib/admin/format';
+import { formatDateTime, formatPaise, StatusBadge } from '@/lib/admin/format';
 
 export default function PromotionsDesk() {
+  const controls = useListControls({ isActive: '' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'promotions'],
-    queryFn: () => listPromotions(100),
+    queryKey: ['admin', 'promotions', 'list', controls.params],
+    queryFn: () => listPromotions(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const exportMutation = useMutation({
@@ -39,6 +51,13 @@ export default function PromotionsDesk() {
         </Button>
       </div>
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[{ key: 'isActive', label: 'Active', options: YES_NO_OPTIONS }]}
+        placeholder="Code, name or promotion, event or host ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading promotions…" />
       ) : list.isError ? (
@@ -46,6 +65,8 @@ export default function PromotionsDesk() {
           description="Promotions could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No promo codes" description="No partner has created one yet." />
       ) : (
@@ -75,12 +96,18 @@ export default function PromotionsDesk() {
             </thead>
             <tbody className="divide-y divide-border">
               {list.data.items.map((promo) => (
-                <tr key={promo.id}>
+                <tr key={promo.id} {...rowProps('Promotion', promo)}>
                   <td className="px-4 py-3 font-mono text-xs">
                     {promo.code}
                     <p className="font-sans text-xs text-muted-foreground">
                       {promo.name} ·{' '}
-                      {promo.eventId !== null ? shortId(promo.eventId) : 'all events'}
+                      {promo.eventId !== null ? (
+                        <>
+                          event <CopyableId value={promo.eventId} />
+                        </>
+                      ) : (
+                        'all events'
+                      )}
                     </p>
                   </td>
                   <td className="px-4 py-3 capitalize text-muted-foreground">
@@ -110,6 +137,11 @@ export default function PromotionsDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {exportMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">

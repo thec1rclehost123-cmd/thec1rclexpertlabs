@@ -1,31 +1,30 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
-import { PageHeader } from '@/components/admin/page-header';
-import { StatusFilter } from '@/components/admin/status-filter';
+import { LabeledId } from '@/components/admin/labeled-id';
 import {
-  DISPUTE_STATUSES,
-  listDisputes,
-  resolveDispute,
-  statusFilterOptions,
-} from '@/lib/admin/admin-api';
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
+import { PageHeader } from '@/components/admin/page-header';
+import { useRecordDetails } from '@/components/admin/record-details';
+import { listDisputes, resolveDispute } from '@/lib/admin/admin-api';
 import {
   DISPUTE_RESOLUTION_LABELS,
   DISPUTE_STATUS_LABELS,
   disputeStatusTone,
   formatDateTime,
   formatPaise,
-  shortId,
   StatusBadge,
 } from '@/lib/admin/format';
 
-import type { DisputeResolutionOutcome, DisputeStatus } from '@/lib/admin/contract-types';
-
-type Filter = DisputeStatus | 'all';
+import type { DisputeResolutionOutcome } from '@/lib/admin/contract-types';
 
 interface Resolving {
   readonly disputeId: string;
@@ -34,13 +33,16 @@ interface Resolving {
 
 export default function DisputesDesk() {
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState<Filter>('open');
   const [resolving, setResolving] = useState<Resolving | null>(null);
   const [resolutionNote, setResolutionNote] = useState('');
 
+  const controls = useListControls({ status: 'open' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'disputes', filter],
-    queryFn: () => listDisputes(filter),
+    queryKey: ['admin', 'disputes', 'list', controls.params],
+    queryFn: () => listDisputes(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const invalidate = () => {
@@ -73,17 +75,15 @@ export default function DisputesDesk() {
           title="Disputes"
           description="Disputes are TIER2 — any admin may resolve. An upheld dispute writes a correcting ledger entry restoring the guest balance; a denied dispute leaves the ledger untouched."
         />
-        <StatusFilter
-          id="dispute-status"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'all', label: 'All' },
-            ...statusFilterOptions(DISPUTE_STATUS_LABELS, DISPUTE_STATUSES),
-          ]}
-        />
       </div>
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[{ key: 'status', label: 'Status', options: labelOptions(DISPUTE_STATUS_LABELS) }]}
+        placeholder="Reason or dispute, order or host ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading disputes…" />
       ) : list.isError ? (
@@ -91,6 +91,8 @@ export default function DisputesDesk() {
           description="Disputes could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No disputes" description="Nothing matches this filter." />
       ) : (
@@ -120,12 +122,13 @@ export default function DisputesDesk() {
             </thead>
             <tbody className="divide-y divide-border">
               {list.data.items.map((dispute) => (
-                <tr key={dispute.id}>
+                <tr key={dispute.id} {...rowProps('Dispute', dispute)}>
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                    {shortId(dispute.orderId)}
+                    <LabeledId label="Dispute ID" value={dispute.id} />
+                    <LabeledId label="Order ID" value={dispute.orderId} />
+                    <LabeledId label="Host ID" value={dispute.organizationId} />
                     <p className="font-sans text-xs">
-                      <span className="capitalize">{dispute.raisedBy}</span> ·{' '}
-                      {shortId(dispute.organizationId)} org
+                      <span className="capitalize">{dispute.raisedBy}</span>
                     </p>
                   </td>
                   <td className="px-4 py-3 font-medium">{formatPaise(dispute.amountPaise)}</td>
@@ -217,6 +220,11 @@ export default function DisputesDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {resolveMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">

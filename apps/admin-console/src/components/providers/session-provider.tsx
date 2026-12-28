@@ -3,14 +3,9 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
 
-import {
-  hydrateSession,
-  logout,
-  markAnonymous,
-  refresh,
-  setSession,
-  useSessionStore,
-} from '@c1rcle/auth';
+import { logout, markAnonymous, refresh, setSession, useSessionStore } from '@c1rcle/auth';
+
+import { recoverSession } from '@/lib/api';
 
 import type { User } from '@c1rcle/contracts';
 
@@ -46,7 +41,7 @@ export function SessionProvider({ initialUser, children }: SessionProviderProps)
        * the refresh cookie for an in-memory access token.
        */
       setSession(initialUser, null, 0);
-      void hydrateSession().then((recovered) => {
+      void recoverSession().then((recovered) => {
         if (!recovered) {
           markAnonymous();
         }

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { isApiClientError } from '@c1rcle/api-client';
 import { login } from '@c1rcle/auth';
 import {
   Button,
@@ -21,6 +22,14 @@ import type { SyntheticEvent } from 'react';
  * gateway's `AdminAuthorityService` on every admin API call (the console UI
  * only navigates the user to the error surfaced on a non-admin account).
  */
+
+/** True when the sign-in service could not be reached or failed, so the credentials were never judged. */
+function isServiceFailure(error: unknown): boolean {
+  return (
+    isApiClientError(error) &&
+    (error.code === 'server' || error.code === 'network' || error.code === 'timeout')
+  );
+}
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -42,8 +51,12 @@ export default function LoginPage() {
       // A client-side transition can land on a Router Cache entry from
       // before the login cookie was set, bouncing straight back to /login.
       window.location.assign('/');
-    } catch {
-      setError('Invalid email or password. Please try again.');
+    } catch (cause) {
+      setError(
+        isServiceFailure(cause)
+          ? 'Service unavailable, please try again.'
+          : 'Invalid email or password. Please try again.',
+      );
       setLoading(false);
     }
   };

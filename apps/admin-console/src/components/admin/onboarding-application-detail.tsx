@@ -2,16 +2,17 @@
 
 import { Button } from '@c1rcle/ui';
 
+import { CopyableId } from '@/components/admin/labeled-id';
 import {
   formatDateTime,
   onboardingStatusTone,
   ONBOARDING_STATUS_LABELS,
-  shortId,
   StatusBadge,
 } from '@/lib/admin/format';
 
 import type { OnboardingDocumentStatus } from '@/lib/admin/contract-types';
 import type { OnboardingRequestDto } from '@c1rcle/contracts';
+import type { ReactNode } from 'react';
 
 const DOCUMENT_STATUS_TONE: Record<
   OnboardingDocumentStatus,
@@ -28,7 +29,7 @@ const DOCUMENT_STATUS_LABEL: Record<OnboardingDocumentStatus, string> = {
   rejected: 'Rejected',
 };
 
-function Field({ label, value }: { readonly label: string; readonly value: string }) {
+function Field({ label, value }: { readonly label: string; readonly value: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
       <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
@@ -54,8 +55,8 @@ export function OnboardingApplicationDetail({
         <div>
           <h2 className="text-base font-semibold">{profile.legalName}</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {shortId(application.id)} · {shortId(application.userId)} · {application.requestedType}{' '}
-            · {application.plan}
+            <CopyableId value={application.id} /> · <CopyableId value={application.userId} /> ·{' '}
+            {application.requestedType} · {application.plan}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -97,7 +98,7 @@ export function OnboardingApplicationDetail({
                       </p>
                     ) : null}
                     <p className="mt-1 text-muted-foreground">
-                      Accepted by {shortId(acceptance.acceptedBy)} on{' '}
+                      Accepted by <CopyableId value={acceptance.acceptedBy} /> on{' '}
                       {formatDateTime(acceptance.acceptedAt)} · SHA-256 {acceptance.textSha256}
                     </p>
                   </li>
@@ -117,7 +118,9 @@ export function OnboardingApplicationDetail({
           />
           <Field
             label="Reviewed by"
-            value={application.reviewedBy === null ? '—' : shortId(application.reviewedBy)}
+            value={
+              application.reviewedBy === null ? '—' : <CopyableId value={application.reviewedBy} />
+            }
           />
           <Field
             label="Reviewed at"
@@ -127,9 +130,11 @@ export function OnboardingApplicationDetail({
           <Field
             label="Provisioned org"
             value={
-              application.provisionedOrganizationId === null
-                ? '—'
-                : shortId(application.provisionedOrganizationId)
+              application.provisionedOrganizationId === null ? (
+                '—'
+              ) : (
+                <CopyableId value={application.provisionedOrganizationId} />
+              )
             }
           />
           <Field
@@ -244,7 +249,14 @@ export function OnboardingApplicationDetail({
                         {document.reviewedAt === null
                           ? ''
                           : ` · reviewed ${formatDateTime(document.reviewedAt)}`}
-                        {document.reviewedBy === null ? '' : ` by ${shortId(document.reviewedBy)}`}
+                        {document.reviewedBy === null ? (
+                          ''
+                        ) : (
+                          <>
+                            {' '}
+                            by <CopyableId value={document.reviewedBy} />
+                          </>
+                        )}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">

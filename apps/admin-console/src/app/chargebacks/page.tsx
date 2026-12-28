@@ -1,17 +1,34 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
+import { LabeledId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
+import { useRecordDetails } from '@/components/admin/record-details';
 import { listProviderChargebacks } from '@/lib/admin/admin-api';
-import { formatDateTime, formatPaise, shortId, StatusBadge } from '@/lib/admin/format';
+import {
+  CHARGEBACK_STATUS_LABELS,
+  formatDateTime,
+  formatPaise,
+  StatusBadge,
+} from '@/lib/admin/format';
 
 export default function ChargebacksDesk() {
+  const controls = useListControls({ status: '' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'chargebacks'],
-    queryFn: () => listProviderChargebacks(),
+    queryKey: ['admin', 'chargebacks', 'list', controls.params],
+    queryFn: () => listProviderChargebacks(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   return (
@@ -19,6 +36,15 @@ export default function ChargebacksDesk() {
       <PageHeader
         title="Provider chargebacks"
         description="Razorpay dispute cases and deadlines. Open cases hold related partner payable until provider resolution or reconciliation."
+      />
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[
+          { key: 'status', label: 'Status', options: labelOptions(CHARGEBACK_STATUS_LABELS) },
+        ]}
+        placeholder="Case, payment or order ID, or reason"
       />
       {list.isPending ? (
         <LoadingState label="Loading chargeback cases…" />
@@ -29,6 +55,8 @@ export default function ChargebacksDesk() {
             void list.refetch();
           }}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No chargeback cases" description="No provider disputes are recorded." />
       ) : (
@@ -46,10 +74,10 @@ export default function ChargebacksDesk() {
             </thead>
             <tbody className="divide-y divide-border">
               {list.data.items.map((item) => (
-                <tr key={`${item.paymentId}:${item.disputeId}`}>
+                <tr key={`${item.paymentId}:${item.disputeId}`} {...rowProps('Chargeback', item)}>
                   <td className="px-4 py-3 font-mono text-xs">
-                    {shortId(item.disputeId)}
-                    <p className="text-muted-foreground">payment {shortId(item.paymentId)}</p>
+                    <LabeledId label="Case ID" value={item.disputeId} />
+                    <LabeledId label="Payment ID" value={item.paymentId} />
                   </td>
                   <td className="px-4 py-3 font-medium">{formatPaise(item.amountPaise)}</td>
                   <td className="px-4 py-3">
@@ -78,6 +106,11 @@ export default function ChargebacksDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
     </div>
   );
 }

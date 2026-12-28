@@ -6,9 +6,10 @@ import { useState } from 'react';
 
 import { Button, TextField } from '@c1rcle/ui';
 
+import { CopyableId } from '@/components/admin/labeled-id';
 import { PageHeader } from '@/components/admin/page-header';
 import { postApprovedFinancialAdjustment, raiseProposal } from '@/lib/admin/admin-api';
-import { formatPaise, shortId } from '@/lib/admin/format';
+import { formatPaise } from '@/lib/admin/format';
 
 export default function AdjustmentsDesk() {
   const [organizationId, setOrganizationId] = useState('');
@@ -93,7 +94,8 @@ export default function AdjustmentsDesk() {
         </Button>
         {propose.data ? (
           <p className="text-sm text-muted-foreground">
-            Proposal {shortId(propose.data.id)} raised. A different super admin must approve it on{' '}
+            Proposal <CopyableId value={propose.data.id} /> raised. A different super admin must
+            approve it on{' '}
             <Link className="underline" href="/proposals">
               Proposals
             </Link>
@@ -122,7 +124,7 @@ export default function AdjustmentsDesk() {
         {execute.data ? (
           <p className="text-sm text-muted-foreground">
             Posted {formatPaise(execute.data.amountPaise)} {execute.data.direction} adjustment in
-            journal {shortId(execute.data.journalId)}.
+            journal <CopyableId value={execute.data.journalId} />.
           </p>
         ) : null}
       </section>

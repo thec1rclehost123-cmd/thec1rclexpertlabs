@@ -1,13 +1,20 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '@c1rcle/ui';
 
 import { useConfirm } from '@/components/admin/confirm-dialog';
 import { LabeledId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
+import { useRecordDetails } from '@/components/admin/record-details';
 import { exportVenuesCsv, listVenues, reinstateVenue, suspendVenue } from '@/lib/admin/admin-api';
 import {
   formatDateTime,
@@ -25,9 +32,13 @@ export default function VenuesDesk() {
   const { confirm, dialog } = useConfirm();
   const [suspending, setSuspending] = useState<Suspending | null>(null);
 
+  const controls = useListControls({ status: '' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'venues'],
-    queryFn: () => listVenues(),
+    queryKey: ['admin', 'venues', 'list', controls.params],
+    queryFn: () => listVenues(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const invalidate = () => {
@@ -79,6 +90,13 @@ export default function VenuesDesk() {
         </Button>
       </div>
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[{ key: 'status', label: 'Status', options: labelOptions(VENUE_STATUS_LABELS) }]}
+        placeholder="Name, handle, city or ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading venues…" />
       ) : list.isError ? (
@@ -86,6 +104,8 @@ export default function VenuesDesk() {
           description="Venues could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No venues" description="Nothing is registered yet." />
       ) : (
@@ -115,7 +135,7 @@ export default function VenuesDesk() {
             </thead>
             <tbody className="divide-y divide-border">
               {list.data.items.map((venue) => (
-                <tr key={venue.id}>
+                <tr key={venue.id} {...rowProps(venue.name, venue)}>
                   <td className="px-4 py-3">
                     <p className="font-medium">{venue.name}</p>
                     <div className="mt-0.5 flex flex-col gap-0.5">
@@ -216,6 +236,11 @@ export default function VenuesDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {suspendMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">

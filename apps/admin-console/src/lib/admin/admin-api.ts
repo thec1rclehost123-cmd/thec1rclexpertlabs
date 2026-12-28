@@ -15,6 +15,7 @@ import {
   adminHostDtoSchema,
   adminHostListResponseSchema,
   adminLookupResponseSchema,
+  adminLookupResultItemSchema,
   adminOrderDtoSchema,
   adminOrderListResponseSchema,
   adminPromoterOrderInvestigationSchema,
@@ -53,6 +54,7 @@ import {
   financialAdjustmentResultSchema,
   mergeSupportTicketSchema,
   onboardingRequestDtoSchema,
+  pageInfoSchema,
   paginatedSchema,
   payoutBatchResultSchema,
   payoutListResponseSchema,
@@ -61,6 +63,7 @@ import {
   reconciliationDiscrepancyListResponseSchema,
   type reconciliationDiscrepancyStateSchema,
   reconciliationRunDtoSchema,
+  reconciliationRunListResponseSchema,
   resolveReconciliationDiscrepancySchema,
   platformAdminDtoSchema,
   proposedActionDtoSchema,
@@ -118,11 +121,17 @@ export type OnboardingPage = z.infer<typeof onboardingPageSchema>;
 const adminPageSchema = paginatedSchema(platformAdminDtoSchema);
 export type AdminPage = z.infer<typeof adminPageSchema>;
 
-const adminAuditPageSchema = z.object({
-  items: z.array(adminAuditRecordDtoSchema),
+/** `adminName` is optional until every deployed API sends it. */
+const auditRecordSchema = adminAuditRecordDtoSchema.extend({
+  adminName: z.string().nullish(),
 });
+export type AdminAuditRecord = z.infer<typeof auditRecordSchema>;
+const adminAuditPageSchema = paginatedSchema(auditRecordSchema);
 const externalVenueReviewQueueSchema = z
-  .object({ items: z.array(externalVenueReviewQueueItemSchema) })
+  .object({
+    items: z.array(externalVenueReviewQueueItemSchema),
+    pageInfo: pageInfoSchema.optional(),
+  })
   .strict();
 export type ExternalVenueReviewQueue = z.infer<typeof externalVenueReviewQueueSchema>;
 export type AdminAuditPage = z.infer<typeof adminAuditPageSchema>;
@@ -133,11 +142,26 @@ export type AdminPromoterReferralLinkPage = z.infer<
 export type AdminRefundRequestPage = z.infer<typeof adminRefundRequestListResponseSchema>;
 export type RefundOutcome = z.infer<typeof refundOutcomeSchema>;
 
+/** Page, search text and filters of one admin list request. */
+export type AdminListParams = Readonly<Record<string, string | number | undefined>>;
+
+/** An empty value means "no filter", which the gateway expects to be left out. */
+function listQuery(params: AdminListParams): Record<string, string | number> {
+  return Object.fromEntries(
+    Object.entries(params).filter(
+      (entry): entry is [string, string | number] => entry[1] !== undefined && entry[1] !== '',
+    ),
+  );
+}
+
 const AUTHORIZED_ACTION: AdminAction = 'ADMIN_PROVISION';
 
-export function listExternalVenueRequests(): Promise<ExternalVenueReviewQueue> {
+export function listExternalVenueRequests(
+  params: AdminListParams = {},
+): Promise<ExternalVenueReviewQueue> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/external-venue-requests',
+    query: listQuery(params),
     schema: externalVenueReviewQueueSchema,
   });
 }
@@ -158,16 +182,10 @@ export function decideExternalVenueRequest(
 
 /* ─── Proposals (dual-control desk) ────────────────────────────────────────── */
 
-export function listProposals(
-  status: ProposalStatus | 'all',
-  limit = 100,
-): Promise<AdminProposalPage> {
+export function listProposals(params: AdminListParams = {}): Promise<AdminProposalPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/proposals',
-    query: {
-      ...(status === 'all' ? {} : { status }),
-      limit,
-    },
+    query: listQuery(params),
     schema: adminProposalPageSchema,
   });
 }
@@ -263,13 +281,10 @@ export function isRoleUpdateAction(action: AdminAction): boolean {
 
 /* ─── Onboarding queue ─────────────────────────────────────────────────────── */
 
-export function listOnboardingApplications(
-  status: OnboardingStatus,
-  limit = 100,
-): Promise<OnboardingPage> {
+export function listOnboardingApplications(params: AdminListParams = {}): Promise<OnboardingPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/onboarding/applications',
-    query: { status, limit },
+    query: listQuery(params),
     schema: onboardingPageSchema,
   });
 }
@@ -374,16 +389,10 @@ export function rejectOnboardingDocument(
 
 /* ─── Refunds ──────────────────────────────────────────────────────────────── */
 
-export function listRefunds(
-  status: AdminRefundRequestStatus | 'all',
-  limit = 100,
-): Promise<AdminRefundRequestPage> {
+export function listRefunds(params: AdminListParams = {}): Promise<AdminRefundRequestPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/refunds',
-    query: {
-      ...(status === 'all' ? {} : { status }),
-      limit,
-    },
+    query: listQuery(params),
     schema: adminRefundRequestListResponseSchema,
   });
 }
@@ -470,16 +479,10 @@ export type { AdminRefundRequestStatus };
 export type AdminDisputePage = z.infer<typeof disputeListResponseSchema>;
 export type AdminDispute = z.infer<typeof disputeResponseSchema>;
 
-export function listDisputes(
-  status: DisputeStatus | 'all',
-  limit = 100,
-): Promise<AdminDisputePage> {
+export function listDisputes(params: AdminListParams = {}): Promise<AdminDisputePage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/disputes',
-    query: {
-      ...(status === 'all' ? {} : { status }),
-      limit,
-    },
+    query: listQuery(params),
     schema: disputeListResponseSchema,
   });
 }
@@ -510,10 +513,10 @@ export const DISPUTE_STATUSES = ['open', 'under_review', 'resolved'] satisfies D
 export type AdminOrderPage = z.infer<typeof adminOrderListResponseSchema>;
 export type AdminOrder = z.infer<typeof adminOrderDtoSchema>;
 
-export function listOrders(limit = 100): Promise<AdminOrderPage> {
+export function listOrders(params: AdminListParams = {}): Promise<AdminOrderPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/orders',
-    query: { limit },
+    query: listQuery(params),
     schema: adminOrderListResponseSchema,
   });
 }
@@ -537,10 +540,10 @@ export const ORDER_STATUSES: readonly OrderStatus[] = adminOrderDtoSchema.shape.
 export type AdminTicketPage = z.infer<typeof adminTicketListResponseSchema>;
 export type AdminTicket = z.infer<typeof adminTicketDtoSchema>;
 
-export function listTickets(limit = 100): Promise<AdminTicketPage> {
+export function listTickets(params: AdminListParams = {}): Promise<AdminTicketPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/tickets',
-    query: { limit },
+    query: listQuery(params),
     schema: adminTicketListResponseSchema,
   });
 }
@@ -792,10 +795,10 @@ export const TICKET_STATUSES: readonly TicketStatus[] = adminTicketDtoSchema.sha
 export type AdminPromoPage = z.infer<typeof adminPromoListResponseSchema>;
 export type AdminPromo = z.infer<typeof adminPromoDtoSchema>;
 
-export function listPromotions(limit = 100): Promise<AdminPromoPage> {
+export function listPromotions(params: AdminListParams = {}): Promise<AdminPromoPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/promotions',
-    query: { limit },
+    query: listQuery(params),
     schema: adminPromoListResponseSchema,
   });
 }
@@ -805,10 +808,12 @@ export function listPromotions(limit = 100): Promise<AdminPromoPage> {
 export type AdminPromoterAssignmentPage = z.infer<typeof adminPromoterAssignmentListResponseSchema>;
 export type AdminPromoterAssignment = z.infer<typeof adminPromoterAssignmentDtoSchema>;
 
-export function listPromoterAssignments(limit = 100): Promise<AdminPromoterAssignmentPage> {
+export function listPromoterAssignments(
+  params: AdminListParams = {},
+): Promise<AdminPromoterAssignmentPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/promoters',
-    query: { limit },
+    query: listQuery(params),
     schema: adminPromoterAssignmentListResponseSchema,
   });
 }
@@ -880,10 +885,10 @@ export function reinstatePromoter(
 
 /* ─── Admins ───────────────────────────────────────────────────────────────── */
 
-export function listAdmins(limit = 100): Promise<AdminPage> {
+export function listAdmins(params: AdminListParams = {}): Promise<AdminPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/admins',
-    query: { limit },
+    query: listQuery(params),
     schema: adminPageSchema,
   });
 }
@@ -900,13 +905,10 @@ export type { AdminRole };
 
 /* ─── Audit trail ──────────────────────────────────────────────────────────── */
 
-export function listAudit(limit = 100, targetId?: string): Promise<AdminAuditPage> {
+export function listAudit(params: AdminListParams = {}): Promise<AdminAuditPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/audit',
-    query: {
-      limit,
-      ...(targetId === undefined || targetId === '' ? {} : { targetId }),
-    },
+    query: listQuery(params),
     schema: adminAuditPageSchema,
   });
 }
@@ -959,19 +961,21 @@ export const REFUND_STATUSES = [
   'failed',
 ] satisfies AdminRefundRequestStatus[];
 
-export function statusFilterOptions<T extends string>(
-  labels: Record<T, string>,
-  values: readonly T[],
-): { value: T; label: string }[] {
-  return values.map((value) => ({ value, label: labels[value] }));
-}
+/**
+ * `type` stays open text here: an unknown record type must show up as a plain
+ * result, not make the whole search fail, when the API ships a type first.
+ */
+const lookupResponseSchema = adminLookupResponseSchema.extend({
+  items: z.array(adminLookupResultItemSchema.extend({ type: z.string() })),
+});
+export type LookupResponse = z.infer<typeof lookupResponseSchema>;
 
-/** Global entity lookup (the "omnibox") — parallel doc-id fetches, not a scan. */
-export function globalLookup(query: string): Promise<z.infer<typeof adminLookupResponseSchema>> {
+/** Finds records by name, email, booking reference or exact ID. */
+export function globalLookup(query: string): Promise<LookupResponse> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/lookup',
     query: { q: query },
-    schema: adminLookupResponseSchema,
+    schema: lookupResponseSchema,
   });
 }
 
@@ -1057,10 +1061,10 @@ export function getSystemVersion(): Promise<z.infer<typeof versionResponseSchema
 
 export type AdminVenuePage = z.infer<typeof adminVenueListResponseSchema>;
 
-export function listVenues(limit = 100): Promise<AdminVenuePage> {
+export function listVenues(params: AdminListParams = {}): Promise<AdminVenuePage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/venues',
-    query: { limit },
+    query: listQuery(params),
     schema: adminVenueListResponseSchema,
   });
 }
@@ -1085,10 +1089,10 @@ export function reinstateVenue(venueId: string): Promise<z.infer<typeof adminVen
 
 export type AdminEventPage = z.infer<typeof adminEventListResponseSchema>;
 
-export function listEvents(limit = 100): Promise<AdminEventPage> {
+export function listEvents(params: AdminListParams = {}): Promise<AdminEventPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/events',
-    query: { limit },
+    query: listQuery(params),
     schema: adminEventListResponseSchema,
   });
 }
@@ -1130,10 +1134,10 @@ export function forceCompleteEvent(eventId: string): Promise<z.infer<typeof admi
 
 export type AdminHostPage = z.infer<typeof adminHostListResponseSchema>;
 
-export function listHosts(limit = 100): Promise<AdminHostPage> {
+export function listHosts(params: AdminListParams = {}): Promise<AdminHostPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/hosts',
-    query: { limit },
+    query: listQuery(params),
     schema: adminHostListResponseSchema,
   });
 }
@@ -1165,11 +1169,10 @@ export function reinstateOrganization(
 
 export type AdminUserPage = z.infer<typeof adminUserListResponseSchema>;
 
-/** `page` is 1-based, matching the gateway's `pageInfo.page`. */
-export function listUsers(limit = 100, page = 1): Promise<AdminUserPage> {
+export function listUsers(params: AdminListParams = {}): Promise<AdminUserPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/users',
-    query: { limit, page },
+    query: listQuery(params),
     schema: adminUserListResponseSchema,
   });
 }
@@ -1200,16 +1203,10 @@ export function unbanUser(userId: string): Promise<z.infer<typeof adminUserDtoSc
 
 export type AdminPayoutPage = z.infer<typeof payoutListResponseSchema>;
 
-export function listPayouts(
-  status: AdminPayoutStatus | 'all' = 'all',
-  limit = 100,
-): Promise<AdminPayoutPage> {
+export function listPayouts(params: AdminListParams = {}): Promise<AdminPayoutPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/payouts',
-    query: {
-      ...(status === 'all' ? {} : { status }),
-      limit,
-    },
+    query: listQuery(params),
     schema: payoutListResponseSchema,
   });
 }
@@ -1295,13 +1292,24 @@ export type ReconciliationDiscrepancyPage = z.infer<
 >;
 
 export function listReconciliationDiscrepancies(
-  state: ReconciliationDiscrepancyState | 'all' = 'open',
-  limit = 100,
+  params: AdminListParams = {},
 ): Promise<ReconciliationDiscrepancyPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/reconciliation/discrepancies',
-    query: { ...(state === 'all' ? {} : { state }), limit },
+    query: listQuery(params),
     schema: reconciliationDiscrepancyListResponseSchema,
+  });
+}
+
+export type ReconciliationRunPage = z.infer<typeof reconciliationRunListResponseSchema>;
+
+export function listReconciliationRuns(
+  params: AdminListParams = {},
+): Promise<ReconciliationRunPage> {
+  return getAdminApiClient().get({
+    path: '/api/v2/admin/reconciliation/runs',
+    query: listQuery(params),
+    schema: reconciliationRunListResponseSchema,
   });
 }
 
@@ -1337,10 +1345,12 @@ export function resolveReconciliationDiscrepancy(
 
 export type ProviderChargebackPage = z.infer<typeof providerChargebackListResponseSchema>;
 
-export function listProviderChargebacks(limit = 100): Promise<ProviderChargebackPage> {
+export function listProviderChargebacks(
+  params: AdminListParams = {},
+): Promise<ProviderChargebackPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/chargebacks',
-    query: { limit },
+    query: listQuery(params),
     schema: providerChargebackListResponseSchema,
   });
 }
@@ -1360,16 +1370,6 @@ export function postApprovedFinancialAdjustment(
 export type AdminSupportTicketPage = z.infer<typeof supportTicketListResponseSchema>;
 export type AdminSupportTicket = z.infer<typeof supportTicketDtoSchema>;
 
-export interface SupportTicketListFilter {
-  readonly status?: SupportTicketStatus;
-  readonly priority?: SupportTicketPriority;
-  readonly category?: SupportTicketCategory;
-  readonly assigneeUserId?: string;
-  readonly requesterUserId?: string;
-  readonly search?: string;
-  readonly includeDeleted?: boolean;
-}
-
 /** Ticket queues, derived from the wire schema so the enum can never drift. */
 export const SUPPORT_TICKET_STATUSES: readonly SupportTicketStatus[] =
   supportTicketDtoSchema.shape.status.options;
@@ -1378,22 +1378,14 @@ export const SUPPORT_TICKET_PRIORITIES: readonly SupportTicketPriority[] =
 export const SUPPORT_TICKET_CATEGORIES: readonly SupportTicketCategory[] =
   supportTicketDtoSchema.shape.category.options;
 
-export function listSupportTickets(
-  filter: SupportTicketListFilter = {},
-  limit = 100,
-): Promise<AdminSupportTicketPage> {
+/** Same parameters as every other list; this endpoint names the search `search`. */
+export function listSupportTickets({
+  q,
+  ...params
+}: AdminListParams = {}): Promise<AdminSupportTicketPage> {
   return getAdminApiClient().get({
     path: '/api/v2/admin/support/tickets',
-    query: {
-      ...(filter.status === undefined ? {} : { status: filter.status }),
-      ...(filter.priority === undefined ? {} : { priority: filter.priority }),
-      ...(filter.category === undefined ? {} : { category: filter.category }),
-      ...(filter.assigneeUserId === undefined ? {} : { assigneeUserId: filter.assigneeUserId }),
-      ...(filter.requesterUserId === undefined ? {} : { requesterUserId: filter.requesterUserId }),
-      ...(filter.search === undefined || filter.search === '' ? {} : { search: filter.search }),
-      ...(filter.includeDeleted === true ? { includeDeleted: 'true' } : {}),
-      limit,
-    },
+    query: listQuery({ ...params, search: q }),
     schema: supportTicketListResponseSchema,
   });
 }

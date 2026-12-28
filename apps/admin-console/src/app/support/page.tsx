@@ -1,13 +1,21 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
 import { useConfirm } from '@/components/admin/confirm-dialog';
+import { CopyableId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  labelOptions,
+  useListControls,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
-import { StatusFilter } from '@/components/admin/status-filter';
+import { clickableRow } from '@/components/admin/record-details';
 import { AdminTicketRefundReview } from '@/components/admin/ticket-refund-review';
 import {
   addSupportInternalNote,
@@ -25,13 +33,10 @@ import {
   resolveSupportTicket,
   restoreSupportTicket,
   sendAdminSupportReply,
-  SUPPORT_TICKET_CATEGORIES,
   SUPPORT_TICKET_PRIORITIES,
-  SUPPORT_TICKET_STATUSES,
 } from '@/lib/admin/admin-api';
 import {
   formatDateTime,
-  shortId,
   StatusBadge,
   SUPPORT_TICKET_CATEGORY_LABELS,
   SUPPORT_TICKET_PRIORITY_LABELS,
@@ -42,15 +47,7 @@ import {
 
 import type { ConfirmOptions } from '@/components/admin/confirm-dialog';
 import type { AdminSupportTicket, SupportTicketLinkInput } from '@/lib/admin/admin-api';
-import type {
-  SupportTicketCategory,
-  SupportTicketPriority,
-  SupportTicketStatus,
-} from '@/lib/admin/contract-types';
-
-type StatusFilterValue = SupportTicketStatus | 'all';
-type PriorityFilterValue = SupportTicketPriority | 'all';
-type CategoryFilterValue = SupportTicketCategory | 'all';
+import type { SupportTicketPriority } from '@/lib/admin/contract-types';
 
 /** Human labels for the closed set of timeline event types on the wire. */
 const TIMELINE_TYPE_LABELS: Record<string, string> = {
@@ -114,30 +111,26 @@ function overdueLabel(dueAt: string, breachedAt: string | null): string {
 export default function SupportDesk() {
   const queryClient = useQueryClient();
   const { confirm, dialog } = useConfirm();
-  const [status, setStatus] = useState<StatusFilterValue>('all');
-  const [priority, setPriority] = useState<PriorityFilterValue>('all');
-  const [category, setCategory] = useState<CategoryFilterValue>('all');
-  const [search, setSearch] = useState('');
-  const [includeDeleted, setIncludeDeleted] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Lookup links open one ticket directly.
+  const linkedTicketId = useSearchParams().get('ticket');
+  const controls = useListControls({
+    status: '',
+    priority: '',
+    category: '',
+    assigneeUserId: '',
+    requesterUserId: '',
+    includeDeleted: '',
+  });
+  const [selectedId, setSelectedId] = useState<string | null>(linkedTicketId);
 
   const invalidateTickets = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['admin', 'support'] });
   }, [queryClient]);
 
   const list = useQuery({
-    queryKey: ['admin', 'support', 'queue', { status, priority, category, search, includeDeleted }],
-    queryFn: () =>
-      listSupportTickets(
-        {
-          ...(status === 'all' ? {} : { status }),
-          ...(priority === 'all' ? {} : { priority }),
-          ...(category === 'all' ? {} : { category }),
-          ...(search === '' ? {} : { search }),
-          ...(includeDeleted ? { includeDeleted: true } : {}),
-        },
-        100,
-      ),
+    queryKey: ['admin', 'support', 'queue', controls.params],
+    queryFn: () => listSupportTickets(controls.params),
+    placeholderData: keepPreviousData,
   });
 
   const detail = useQuery({
@@ -153,7 +146,7 @@ export default function SupportDesk() {
 
   const admins = useQuery({
     queryKey: ['admin', 'admins', 'assignee-picker'],
-    queryFn: () => listAdmins(100),
+    queryFn: () => listAdmins({ limit: 100 }),
   });
 
   const assigneeOptions =
@@ -249,7 +242,7 @@ export default function SupportDesk() {
    * switching tickets without submitting must not leave ticket A's draft
    * attached to ticket B. Route every selectedId change through here.
    */
-  const selectTicket = useCallback((id: string | null, currentPriority?: SupportTicketPriority) => {
+  const selectTicket = (id: string | null, currentPriority?: SupportTicketPriority) => {
     setSelectedId(id);
     setAssigneeId('');
     setReplyText('');
@@ -261,7 +254,7 @@ export default function SupportDesk() {
     setLinkEventId('');
     setLinkVenueId('');
     setLinkUserId('');
-  }, []);
+  };
 
   const transitionMutation = useMutation({
     mutationFn: (action: 'escalate' | 'close' | 'reopen' | 'restore' | 'delete') => {
@@ -307,76 +300,43 @@ export default function SupportDesk() {
           title="Support"
           description="Guest and partner tickets flow into this desk from the intake routes. SLAs are set at creation from priority — the desk shows what is due, breached, or overdue."
         />
-        <div className="flex flex-wrap items-end gap-3">
-          <StatusFilter
-            id="support-status"
-            value={status}
-            onChange={setStatus}
-            options={[
-              { value: 'all', label: 'All' },
-              ...SUPPORT_TICKET_STATUSES.map((value) => ({
-                value,
-                label: SUPPORT_TICKET_STATUS_LABELS[value],
-              })),
-            ]}
-          />
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
-            Priority
-            <select
-              value={priority}
-              onChange={(event) => {
-                setPriority(event.target.value as PriorityFilterValue);
-              }}
-              className={selectClass}
-            >
-              <option value="all">All</option>
-              {SUPPORT_TICKET_PRIORITIES.map((value) => (
-                <option key={value} value={value}>
-                  {SUPPORT_TICKET_PRIORITY_LABELS[value]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
-            Category
-            <select
-              value={category}
-              onChange={(event) => {
-                setCategory(event.target.value as CategoryFilterValue);
-              }}
-              className={selectClass}
-            >
-              <option value="all">All</option>
-              {SUPPORT_TICKET_CATEGORIES.map((value) => (
-                <option key={value} value={value}>
-                  {SUPPORT_TICKET_CATEGORY_LABELS[value]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <TextField
-            label="Search"
-            labelHidden
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-            }}
-            placeholder="Search subject / requester…"
-            className="w-56"
-          />
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={includeDeleted}
-              onChange={(event) => {
-                setIncludeDeleted(event.target.checked);
-              }}
-              className="h-4 w-4 rounded border-input"
-            />
-            Include deleted
-          </label>
-        </div>
       </div>
+
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[
+          { key: 'status', label: 'Status', options: labelOptions(SUPPORT_TICKET_STATUS_LABELS) },
+          {
+            key: 'priority',
+            label: 'Priority',
+            options: labelOptions(SUPPORT_TICKET_PRIORITY_LABELS),
+          },
+          {
+            key: 'category',
+            label: 'Category',
+            options: labelOptions(SUPPORT_TICKET_CATEGORY_LABELS),
+          },
+          {
+            key: 'assigneeUserId',
+            label: 'Assignee',
+            options: assigneeOptions.map((admin) => ({ value: admin.id, label: admin.name })),
+          },
+          { key: 'requesterUserId', label: 'Requester ID' },
+        ]}
+        placeholder="Subject, description, email or ID"
+      />
+      <label className="flex items-center gap-2 text-sm text-muted-foreground">
+        <input
+          type="checkbox"
+          checked={controls.filters.includeDeleted === 'true'}
+          onChange={(event) => {
+            controls.setFilter('includeDeleted', event.target.checked ? 'true' : '');
+          }}
+          className="h-4 w-4 rounded border-input"
+        />
+        Include deleted
+      </label>
 
       {list.isPending ? (
         <LoadingState label="Loading tickets…" />
@@ -422,10 +382,10 @@ export default function SupportDesk() {
                 return (
                   <tr
                     key={ticket.id}
-                    onClick={() => {
+                    {...clickableRow(() => {
                       selectTicket(ticket.id, ticket.priority);
-                    }}
-                    className={`cursor-pointer ${isSelected ? 'bg-muted/60' : ''}`}
+                    })}
+                    aria-current={isSelected ? 'true' : undefined}
                   >
                     <td className="px-4 py-3">
                       <p className="font-medium">
@@ -435,8 +395,8 @@ export default function SupportDesk() {
                         ) : null}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {shortId(ticket.id)} ·{' '}
-                        {ticket.requester.email ?? shortId(ticket.requester.userId)}
+                        <CopyableId value={ticket.id} /> ·{' '}
+                        {ticket.requester.email ?? <CopyableId value={ticket.requester.userId} />}
                       </p>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
@@ -472,6 +432,11 @@ export default function SupportDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {selectedId !== null && detail.data !== undefined ? (
         <TicketDetail
@@ -877,7 +842,9 @@ function TicketDetail({
           <dl className="mt-3 space-y-2 text-sm">
             <div className="flex justify-between gap-2">
               <dt className="text-muted-foreground">Requester</dt>
-              <dd className="text-right">{shortId(ticket.requester.userId)}</dd>
+              <dd className="text-right">
+                <CopyableId value={ticket.requester.userId} />
+              </dd>
             </div>
             {ticket.requester.email !== null ? (
               <div className="flex justify-between gap-2">
@@ -888,7 +855,9 @@ function TicketDetail({
             {ticket.requester.organizationId !== null ? (
               <div className="flex justify-between gap-2">
                 <dt className="text-muted-foreground">Organization</dt>
-                <dd className="text-right">{shortId(ticket.requester.organizationId)}</dd>
+                <dd className="text-right">
+                  <CopyableId value={ticket.requester.organizationId} />
+                </dd>
               </div>
             ) : null}
             <div className="flex justify-between gap-2">
@@ -921,10 +890,10 @@ function TicketDetail({
               <dt className="text-muted-foreground">Links</dt>
               <dd className="text-right text-xs">
                 {[
-                  ticket.links.orderId !== null ? `order ${shortId(ticket.links.orderId)}` : null,
-                  ticket.links.eventId !== null ? `event ${shortId(ticket.links.eventId)}` : null,
-                  ticket.links.venueId !== null ? `venue ${shortId(ticket.links.venueId)}` : null,
-                  ticket.links.userId !== null ? `user ${shortId(ticket.links.userId)}` : null,
+                  ticket.links.orderId !== null ? `order ${ticket.links.orderId}` : null,
+                  ticket.links.eventId !== null ? `event ${ticket.links.eventId}` : null,
+                  ticket.links.venueId !== null ? `venue ${ticket.links.venueId}` : null,
+                  ticket.links.userId !== null ? `user ${ticket.links.userId}` : null,
                 ]
                   .filter((link): link is string => link !== null)
                   .join(', ') || 'None'}
@@ -933,13 +902,15 @@ function TicketDetail({
             {ticket.mergedInto !== null ? (
               <div className="flex justify-between gap-2">
                 <dt className="text-muted-foreground">Merged into</dt>
-                <dd className="text-right">{shortId(ticket.mergedInto)}</dd>
+                <dd className="text-right">
+                  <CopyableId value={ticket.mergedInto} />
+                </dd>
               </div>
             ) : null}
             {ticket.mergedFrom.length > 0 ? (
               <div className="flex justify-between gap-2">
                 <dt className="text-muted-foreground">Merged from</dt>
-                <dd className="text-right">{ticket.mergedFrom.map(shortId).join(', ')}</dd>
+                <dd className="text-right">{ticket.mergedFrom.join(', ')}</dd>
               </div>
             ) : null}
             {ticket.resolvedAt !== null ? (

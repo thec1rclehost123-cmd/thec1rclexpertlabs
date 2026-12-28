@@ -6,7 +6,15 @@ import { useState } from 'react';
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
 import { useConfirm } from '@/components/admin/confirm-dialog';
+import {
+  labelOptions,
+  ListPager,
+  ListToolbar,
+  useListControls,
+  YES_NO_OPTIONS,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
+import { useRecordDetails } from '@/components/admin/record-details';
 import { banUser, exportUsersCsv, listUsers, unbanUser } from '@/lib/admin/admin-api';
 import { formatEpochMs, StatusBadge } from '@/lib/admin/format';
 
@@ -14,29 +22,22 @@ interface Banning {
   readonly userId: string;
 }
 
-const PAGE_SIZE = 100;
+/** Account roles stored by sign-in; the API filters on the exact text. */
+const USER_ROLE_OPTIONS = labelOptions({ guest: 'Guest', partner: 'Partner', admin: 'Admin' });
 
 export default function UsersDesk() {
   const queryClient = useQueryClient();
   const { confirm, dialog } = useConfirm();
   const [banning, setBanning] = useState<Banning | null>(null);
   const [reason, setReason] = useState('');
-  // 1-based, matching the gateway's `pageInfo.page`.
-  const [page, setPage] = useState(1);
-
+  const controls = useListControls({ role: '', isBanned: '', emailVerified: '' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'users', page],
-    queryFn: () => listUsers(PAGE_SIZE, page),
-    // Keep the current rows on screen while the next page loads, instead of
-    // flashing the full-page loading state on every page change.
+    queryKey: ['admin', 'users', 'list', controls.params],
+    queryFn: () => listUsers(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
     placeholderData: keepPreviousData,
   });
-
-  const goToPage = (next: number) => {
-    setBanning(null);
-    setReason('');
-    setPage(next);
-  };
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
@@ -87,6 +88,17 @@ export default function UsersDesk() {
         </Button>
       </div>
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[
+          { key: 'role', label: 'Role', options: USER_ROLE_OPTIONS },
+          { key: 'isBanned', label: 'Banned', options: YES_NO_OPTIONS },
+          { key: 'emailVerified', label: 'Email verified', options: YES_NO_OPTIONS },
+        ]}
+        placeholder="Name, email or user ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading users…" />
       ) : list.isError ? (
@@ -94,7 +106,9 @@ export default function UsersDesk() {
           description="Users could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
-      ) : list.data.items.length === 0 && page === 1 ? (
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
+      ) : list.data.items.length === 0 ? (
         <EmptyState title="No users" description="Nobody has registered yet." />
       ) : (
         <div className="table-sticky-actions overflow-x-auto rounded-lg border border-border">
@@ -125,7 +139,7 @@ export default function UsersDesk() {
               {list.data.items.map((user) => {
                 const isBanning = banning?.userId === user.id;
                 return (
-                  <tr key={user.id}>
+                  <tr key={user.id} {...rowProps(user.name, user)}>
                     <td className="px-4 py-3">
                       <p className="font-medium">{user.name}</p>
                       <p className="font-mono text-xs text-muted-foreground">{user.email}</p>
@@ -233,45 +247,13 @@ export default function UsersDesk() {
               })}
             </tbody>
           </table>
-          <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-2">
-            <p className="text-xs text-muted-foreground" aria-live="polite">
-              {list.data.items.length === 0 ? (
-                <>No users on this page — {list.data.pageInfo.total} total</>
-              ) : (
-                <>
-                  Showing {(page - 1) * PAGE_SIZE + 1}–
-                  {(page - 1) * PAGE_SIZE + list.data.items.length} of {list.data.pageInfo.total}
-                </>
-              )}
-            </p>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={page <= 1 || list.isPlaceholderData}
-                onClick={() => {
-                  goToPage(page - 1);
-                }}
-              >
-                Previous
-              </Button>
-              <span className="text-xs text-muted-foreground">Page {page}</span>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!list.data.pageInfo.hasNextPage || list.isPlaceholderData}
-                onClick={() => {
-                  goToPage(page + 1);
-                }}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {banMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">

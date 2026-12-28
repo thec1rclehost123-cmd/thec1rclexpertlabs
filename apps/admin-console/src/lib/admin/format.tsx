@@ -144,6 +144,21 @@ export const REFUND_STATUS_LABELS: Record<AdminRefundRequestStatus, string> = {
   failed: 'Failed',
 };
 
+export const CHARGEBACK_STATUS_LABELS = {
+  open: 'Open',
+  under_review: 'Under review',
+  won: 'Won',
+  lost: 'Lost',
+  closed: 'Closed',
+} as const;
+
+export const DISCREPANCY_STATE_LABELS = {
+  open: 'Open',
+  finance_review: 'Finance review',
+  support_required: 'Support required',
+  resolved: 'Resolved',
+} as const;
+
 export const ONBOARDING_STATUS_LABELS: Record<OnboardingStatus, string> = {
   draft: 'Draft',
   submitted: 'Submitted',
@@ -292,10 +307,6 @@ const AUDIT_ACTION_TONES: Record<string, Tone> = {
 /** Tones an audit action. Unknown (backend-internal) actions stay muted. */
 export function auditActionTone(action: string): Tone {
   return AUDIT_ACTION_TONES[action] ?? 'muted';
-}
-
-export function shortId(id: string): string {
-  return id.length > 12 ? `${id.slice(0, 12)}…` : id;
 }
 
 export const DISPUTE_STATUS_LABELS: Record<DisputeStatus, string> = {

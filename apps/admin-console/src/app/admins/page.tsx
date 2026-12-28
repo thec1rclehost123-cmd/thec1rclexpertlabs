@@ -1,13 +1,22 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { Button, EmptyState, ErrorState, LoadingState, TextField } from '@c1rcle/ui';
 
+import { LabeledId } from '@/components/admin/labeled-id';
+import {
+  ListPager,
+  ListToolbar,
+  useListControls,
+  labelOptions,
+  YES_NO_OPTIONS,
+} from '@/components/admin/list-controls';
 import { PageHeader } from '@/components/admin/page-header';
+import { useRecordDetails } from '@/components/admin/record-details';
 import { ADMIN_ROLES, listAdmins, raiseProposal, revokeAdmin } from '@/lib/admin/admin-api';
-import { ADMIN_ROLE_LABELS, formatDateTime, shortId, StatusBadge } from '@/lib/admin/format';
+import { ADMIN_ROLE_LABELS, formatDateTime, StatusBadge } from '@/lib/admin/format';
 
 import type { AdminRole } from '@/lib/admin/contract-types';
 
@@ -35,9 +44,13 @@ export default function AdminsDesk() {
   const [changingRole, setChangingRole] = useState<RoleChange | null>(null);
   const [roleChangeReason, setRoleChangeReason] = useState('');
 
+  const controls = useListControls({ role: '', isActive: '' });
+  const { rowProps, detailsDialog } = useRecordDetails();
   const list = useQuery({
-    queryKey: ['admin', 'admins'],
-    queryFn: () => listAdmins(),
+    queryKey: ['admin', 'admins', 'list', controls.params],
+    queryFn: () => listAdmins(controls.params),
+    // Keep the current rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
   });
 
   const invalidate = () => {
@@ -78,6 +91,16 @@ export default function AdminsDesk() {
         description="Platform admin roster. Provisioning and role changes happen through the Proposals desk (Tier-3, dual control); here you can audit roles, raise a role-change proposal, and revoke access."
       />
 
+      {detailsDialog}
+      <ListToolbar
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        filters={[
+          { key: 'role', label: 'Role', options: labelOptions(ADMIN_ROLE_LABELS) },
+          { key: 'isActive', label: 'Active', options: YES_NO_OPTIONS },
+        ]}
+        placeholder="Email or admin ID"
+      />
       {list.isPending ? (
         <LoadingState label="Loading admins…" />
       ) : list.isError ? (
@@ -85,6 +108,8 @@ export default function AdminsDesk() {
           description="The admin roster could not be loaded. Please retry."
           onRetry={() => void list.refetch()}
         />
+      ) : list.data.items.length === 0 && controls.isNarrowed ? (
+        <EmptyState title="No matches" description="Try another search or filter." />
       ) : list.data.items.length === 0 ? (
         <EmptyState title="No admins" description="No platform admin accounts exist yet." />
       ) : (
@@ -111,10 +136,10 @@ export default function AdminsDesk() {
             </thead>
             <tbody className="divide-y divide-border">
               {list.data.items.map((admin) => (
-                <tr key={admin.id}>
+                <tr key={admin.id} {...rowProps(admin.email, admin)}>
                   <td className="px-4 py-3">
                     <p className="font-medium">{admin.email}</p>
-                    <p className="font-mono text-xs text-muted-foreground">{shortId(admin.id)}</p>
+                    <LabeledId label="Admin ID" value={admin.id} />
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge
@@ -243,6 +268,11 @@ export default function AdminsDesk() {
           </table>
         </div>
       )}
+      <ListPager
+        controls={controls}
+        pageInfo={list.data?.pageInfo}
+        isUpdating={list.isPlaceholderData}
+      />
 
       {revokeMutation.isError ? (
         <p role="alert" className="text-sm text-destructive">

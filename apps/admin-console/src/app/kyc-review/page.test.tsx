@@ -81,8 +81,8 @@ function renderDesk() {
 describe('KYC review desk', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(api.listOnboardingApplications).mockImplementation((status) =>
-      Promise.resolve(page(status === 'submitted' ? [app] : []) as never),
+    vi.mocked(api.listOnboardingApplications).mockImplementation((params) =>
+      Promise.resolve(page(params?.['status'] === 'submitted' ? [app] : []) as never),
     );
   });
 
