@@ -22,6 +22,7 @@ import { partnerPreviewFeatures } from '@/lib/partner/preview-features';
 
 import { ThemedSelect } from '../ThemedSelect';
 
+import { ClockTimeField } from './ClockTimeField';
 import { todayInIndia } from './event-date-selection';
 import styles from './event-editor.module.css';
 import {
@@ -101,6 +102,7 @@ const hostSteps: readonly EventEditorStep[] = [
   'media',
   'review',
 ];
+const DRAFT_RESTORE_TIMEOUT_MS = 8000;
 const acceptedHostSteps: readonly EventEditorStep[] = [
   'basics',
   'tickets',
@@ -188,6 +190,13 @@ export function PartnerEventEditor({
     if (restoredHostDraftOrganization.current === organizationId) return;
     restoredHostDraftOrganization.current = organizationId;
     const generation = ++hostDraftRestoreGeneration.current;
+    // Never leave the editor stuck behind the restore screen: if the draft API
+    // or local poster storage stalls, open a fresh editor and ignore the late result.
+    const restoreTimeout = window.setTimeout(() => {
+      if (generation !== hostDraftRestoreGeneration.current) return;
+      hostDraftRestoreGeneration.current += 1;
+      setDraftReady(true);
+    }, DRAFT_RESTORE_TIMEOUT_MS);
     getHostEventDraft(organizationId)
       .then(async ({ draft: saved }) => {
         if (generation !== hostDraftRestoreGeneration.current) return;
@@ -243,6 +252,7 @@ export function PartnerEventEditor({
       })
       .catch(() => undefined)
       .finally(() => {
+        window.clearTimeout(restoreTimeout);
         if (generation === hostDraftRestoreGeneration.current) setDraftReady(true);
       });
   }, [
@@ -663,7 +673,20 @@ export function PartnerEventEditor({
           ? 'Submit for approval'
           : 'Publish event'
       : 'Continue';
-  if (!draftReady) return <p role="status">Restoring your saved event draft…</p>;
+  if (!draftReady)
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-[60vh] w-full flex-col items-center justify-center gap-4 px-6 text-center"
+      >
+        <span
+          aria-hidden="true"
+          className="h-8 w-8 animate-spin rounded-full border-2 border-white/15 border-t-white/80 motion-reduce:animate-none"
+        />
+        <p className="text-sm text-white/70">Restoring your saved event draft…</p>
+      </div>
+    );
 
   const discardDraft = async () => {
     setDraftDiscarded(true);
@@ -1024,27 +1047,28 @@ function VenueStep({
               </div>
               <div className={styles['field']}>
                 <label htmlFor="external-start">Start time · IST</label>
-                <input
+                <ClockTimeField
                   id="external-start"
+                  label="Start time"
                   {...invalidFieldProps(issues, 'external-start')}
-                  type="time"
                   value={draft.time}
-                  onChange={(event) => {
-                    update({ time: event.target.value });
+                  onChange={(next) => {
+                    update({ time: next });
                   }}
                 />
                 <FieldErrorText issues={issues} field="external-start" />
               </div>
               <div className={styles['field']}>
                 <label htmlFor="external-end">End time · IST</label>
-                <input
+                <ClockTimeField
                   id="external-end"
+                  label="End time"
                   {...invalidFieldProps(issues, 'external-end')}
-                  type="time"
-                  value={draft.endTime ?? ''}
-                  onChange={(event) => {
-                    update({ endTime: event.target.value });
+                  value={draft.endTime}
+                  onChange={(next) => {
+                    update({ endTime: next });
                   }}
+                  optional
                 />
                 <FieldErrorText issues={issues} field="external-end" />
                 <EventEndTimeHint

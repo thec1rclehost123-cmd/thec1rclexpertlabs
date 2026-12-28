@@ -7,13 +7,13 @@ import {
   eventTimingHint,
   eventTimingIssue,
   eventTimingSummary,
-  toTimeInputValue,
 } from '@/lib/events/event-time';
 import { fieldErrorId, issueFor, issuesWithPrefix } from '@/lib/events/field-issues';
 import { shouldBypassEventImageOptimizer } from '@/lib/events/image-optimization';
 
 import { ThemedSelect } from '../ThemedSelect';
 
+import { ClockTimeField } from './ClockTimeField';
 import { canSelectEventDate, isPastEventDate, todayInIndia } from './event-date-selection';
 import styles from './event-editor.module.css';
 import {
@@ -440,12 +440,12 @@ export function EventBasicDetails({
               <label htmlFor="event-time">
                 Start time {editMode ? <span aria-label="Time locked"> · locked</span> : null}
               </label>
-              <input
+              <ClockTimeField
                 id="event-time"
-                type="time"
-                value={toTimeInputValue(draft.time)}
-                onChange={(event) => {
-                  update({ time: event.target.value });
+                label="Start time"
+                value={draft.time}
+                onChange={(next) => {
+                  update({ time: next });
                 }}
                 disabled={editMode}
               />
@@ -454,13 +454,14 @@ export function EventBasicDetails({
               <label htmlFor="event-end-time">
                 End time {editMode ? <span aria-label="Time locked"> · locked</span> : null}
               </label>
-              <input
+              <ClockTimeField
                 id="event-end-time"
-                type="time"
-                value={toTimeInputValue(draft.endTime)}
-                onChange={(event) => {
-                  update({ endTime: event.target.value });
+                label="End time"
+                value={draft.endTime}
+                onChange={(next) => {
+                  update({ endTime: next });
                 }}
+                optional
                 disabled={editMode}
               />
               <EventEndTimeHint
@@ -793,26 +794,23 @@ export function EventDateTimeSection({
         <div className={styles['twoColumns']}>
           <div className={styles['field']}>
             <label htmlFor="event-time">Start time</label>
-            <input
+            <ClockTimeField
               id="event-time"
-              type="time"
-              value={toTimeInputValue(time)}
-              onChange={(event) => {
-                onTime(event.target.value);
-              }}
+              label="Start time"
+              value={time}
+              onChange={onTime}
               {...invalidFieldProps(issues, EVENT_TIME_FIELD)}
             />
             <FieldErrorText issues={issues} field={EVENT_TIME_FIELD} />
           </div>
           <div className={styles['field']}>
             <label htmlFor="event-end-time">End time (optional)</label>
-            <input
+            <ClockTimeField
               id="event-end-time"
-              type="time"
-              value={toTimeInputValue(endTime)}
-              onChange={(event) => {
-                onEndTime(event.target.value);
-              }}
+              label="End time"
+              value={endTime}
+              onChange={onEndTime}
+              optional
               {...invalidFieldProps(issues, EVENT_END_TIME_FIELD)}
             />
             <FieldErrorText issues={issues} field={EVENT_END_TIME_FIELD} />

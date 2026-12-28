@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { clickMeridiem, clockValue, setClockTime } from './clock-time-test-utils';
 import { EventTimeTimeline } from './EventTimeTimeline';
 
 import type { AvailabilitySlot } from '@/data/partner-data-source';
@@ -15,6 +16,11 @@ const slot: AvailabilitySlot = {
   timezone: 'Asia/Kolkata',
 };
 
+function pickOption(name: string, option: string) {
+  fireEvent.click(screen.getByRole('combobox', { name }));
+  fireEvent.click(screen.getByRole('option', { name: option }));
+}
+
 describe('Event time timeline', () => {
   it('selects an overnight end using the end time and labels the next day', () => {
     const onSelect = vi.fn();
@@ -23,12 +29,12 @@ describe('Event time timeline', () => {
         date="2030-11-16"
         slots={[slot]}
         time="21:00"
-        endTime="23:00"
+        endTime="14:00"
         selectedSlotId={slot.id}
         onSelect={onSelect}
       />,
     );
-    fireEvent.change(screen.getByLabelText('Event end time'), { target: { value: '02:00' } });
+    clickMeridiem('Event end time', 'AM');
     expect(onSelect).toHaveBeenCalledWith(slot, '21:00', '02:00');
     rerender(
       <EventTimeTimeline
@@ -50,12 +56,12 @@ describe('Event time timeline', () => {
         date="2030-11-16"
         slots={[shortenedSlot]}
         time="21:00"
-        endTime="23:00"
+        endTime="14:00"
         selectedSlotId={slot.id}
         onSelect={onSelect}
       />,
     );
-    fireEvent.change(screen.getByLabelText('Event end time'), { target: { value: '02:00' } });
+    clickMeridiem('Event end time', 'AM');
     expect(onSelect).toHaveBeenCalledWith(shortenedSlot, '21:00', '02:00');
     expect(screen.getByRole('alert')).toHaveTextContent('available interval');
   });
@@ -96,12 +102,12 @@ describe('Event time timeline', () => {
     };
     render(<Harness />);
 
-    fireEvent.change(screen.getByLabelText('Event end time'), { target: { value: '21:30' } });
+    setClockTime('Event end time', '21:30');
     expect(screen.getByRole('alert')).toHaveTextContent('available interval');
-    fireEvent.change(screen.getByLabelText('Event end time'), { target: { value: '19:00' } });
+    setClockTime('Event end time', '19:00');
 
-    expect(screen.getByLabelText('Event start time')).toHaveValue('18:00');
-    expect(screen.getByLabelText('Event end time')).toHaveValue('19:00');
+    expect(clockValue('Event start time')).toBe('18:00');
+    expect(clockValue('Event end time')).toBe('19:00');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
   it('renders only the available portions of a real window and keeps the conflict red', () => {
@@ -132,9 +138,9 @@ describe('Event time timeline', () => {
       (element) => element.localName === 'rect',
     );
     expect(availableRects).toHaveLength(2);
-    fireEvent.change(screen.getByLabelText('Event end time'), { target: { value: '21:00' } });
+    pickOption('Event end time hour', '9');
     expect(onSelect).toHaveBeenLastCalledWith(window, '20:00', '21:00');
-    fireEvent.change(screen.getByLabelText('Event end time'), { target: { value: '22:00' } });
+    pickOption('Event end time hour', '10');
     expect(screen.getByRole('alert')).toHaveTextContent('available interval');
   });
   it('keeps exact time inputs without redundant sliders or duration', () => {
@@ -151,9 +157,9 @@ describe('Event time timeline', () => {
     );
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Event duration')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Event start time'), { target: { value: '20:00' } });
+    pickOption('Event start time hour', '8');
     expect(onSelect).toHaveBeenLastCalledWith(slot, '20:00', '22:00');
-    fireEvent.change(screen.getByLabelText('Event end time'), { target: { value: '01:00' } });
-    expect(onSelect).toHaveBeenLastCalledWith(slot, '21:00', '01:00');
+    clickMeridiem('Event end time', 'AM');
+    expect(onSelect).toHaveBeenLastCalledWith(slot, '21:00', '11:00');
   });
 });

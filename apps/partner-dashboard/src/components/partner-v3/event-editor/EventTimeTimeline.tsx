@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 
 import { eventEndAtFromDraft, eventStartAtFromDraft } from '@/lib/events/event-time';
 
+import { ClockTimeField } from './ClockTimeField';
 import styles from './event-editor.module.css';
 
 import type { AvailabilitySlot } from '@/data/partner-data-source';
@@ -199,38 +200,37 @@ export function EventTimeTimeline({
         <span>Your event</span>
       </div>
       <div className={styles['timePlannerFields']}>
-        <label>
-          Start time
-          <input
-            type="time"
-            aria-label="Event start time"
+        <div className={styles['timePlannerFieldGroup']}>
+          <span aria-hidden="true">Start time</span>
+          <ClockTimeField
+            label="Event start time"
             value={selectedSlotId ? clock(start) : ''}
-            onChange={(event) => {
-              if (!event.target.value) return;
-              const [h = 0, m = 0] = event.target.value.split(':').map(Number);
+            onChange={(next) => {
+              if (!next) return;
+              const [h = 0, m = 0] = next.split(':').map(Number);
               const from = h * 60 + m;
               changeTime(from, from + Math.max(15, end - start));
             }}
           />
-        </label>
-        <label>
-          End time (optional)
-          <input
-            type="time"
-            aria-label="Event end time"
+        </div>
+        <div className={styles['timePlannerFieldGroup']}>
+          <span aria-hidden="true">End time (optional)</span>
+          <ClockTimeField
+            label="Event end time"
             value={selectedSlotId ? clock(end) : ''}
-            onChange={(event) => {
-              if (!event.target.value) {
+            optional
+            onChange={(next) => {
+              if (!next) {
                 changeTime(start, start + 240);
                 return;
               }
-              const [h = 0, m = 0] = event.target.value.split(':').map(Number);
+              const [h = 0, m = 0] = next.split(':').map(Number);
               let to = h * 60 + m;
               if (to <= start) to += 1440;
               changeTime(start, to);
             }}
           />
-        </label>
+        </div>
       </div>
       {error ? (
         <p className={styles['timeError']} role="alert">

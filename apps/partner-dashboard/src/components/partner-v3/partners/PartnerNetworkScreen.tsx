@@ -334,7 +334,7 @@ function StaffList({
         setResendNotice({
           id: invite.id,
           failed: false,
-          message: 'Invite sent again. Any earlier temporary password no longer works.',
+          message: `Invite resent to ${invite.email}. Use the password from this latest email; any earlier temporary password no longer works.`,
         });
       })
       .catch((error: unknown) => {
@@ -433,7 +433,17 @@ function StaffList({
                       <p role="alert">{revokeError}</p>
                     ) : null}
                     {resendNotice?.id === invite.id ? (
-                      <p role={resendNotice.failed ? 'alert' : 'status'}>{resendNotice.message}</p>
+                      <p
+                        className={`${styles['resendNotice']} ${
+                          resendNotice.failed
+                            ? styles['resendNoticeError']
+                            : styles['resendNoticeSuccess']
+                        }`}
+                        role={resendNotice.failed ? 'alert' : 'status'}
+                      >
+                        <span aria-hidden="true">{resendNotice.failed ? '!' : '✓'}</span>
+                        <span>{resendNotice.message}</span>
+                      </p>
                     ) : null}
                   </div>
                 </div>

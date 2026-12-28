@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fixturePartnerDataSource } from '@/data/fixture-partner-data-source';
 
+import { clockValue, setClockTime } from './clock-time-test-utils';
 import { PartnerEventEditor } from './PartnerEventEditor';
 
 import type { EventEditorDraft, HostAvailabilityData } from '@/data/partner-data-source';
@@ -177,7 +178,7 @@ describe('PartnerEventEditor sequential workflow', () => {
     );
     if (!date) throw new Error('Expected an available fixture date');
     await user.click(screen.getByRole('button', { name: String(date.day) }));
-    fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '20:00' } });
+    setClockTime('Start time', '20:00');
     await continueStep(user);
     expect(screen.getByText('How will guests join?')).toBeInTheDocument();
     await continueStep(user);
@@ -231,7 +232,7 @@ describe('PartnerEventEditor sequential workflow', () => {
     );
     if (!date) throw new Error('Expected an available fixture date');
     await user.click(screen.getByRole('button', { name: String(date.day) }));
-    fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '20:00' } });
+    setClockTime('Start time', '20:00');
     for (let step = 0; step < 5; step += 1) await continueStep(user);
     await waitFor(() => {
       expect(hostDraftMocks.save).toHaveBeenCalled();
@@ -399,7 +400,7 @@ describe('PartnerEventEditor sequential workflow', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByLabelText('Event start time')).toHaveValue(
+      expect(clockValue('Event start time')).toBe(
         new Intl.DateTimeFormat('en-GB', {
           timeZone: 'Asia/Kolkata',
           hour: '2-digit',
@@ -437,12 +438,12 @@ describe('PartnerEventEditor sequential workflow', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByLabelText('Event start time')).not.toHaveValue('');
+      expect(clockValue('Event start time')).not.toBe('');
     });
     await userEvent.setup().click(screen.getByRole('button', { name: String(nextDay.day) }));
 
-    expect(screen.getByLabelText('Event start time')).toHaveValue('');
-    expect(screen.getByLabelText('Event end time')).toHaveValue('');
+    expect(clockValue('Event start time')).toBe('');
+    expect(clockValue('Event end time')).toBe('');
   });
 
   it('lets Hosts choose an external venue while keeping the existing venue flow intact', async () => {

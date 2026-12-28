@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { eventMediaIssues } from '@/lib/events/event-media';
 import { promoDraftIssues } from '@/lib/events/event-promo-codes';
 
+import { clockValue } from './clock-time-test-utils';
 import {
   compensationIssues,
   scheduleIssues,
@@ -163,7 +164,7 @@ describe('field errors render under their fields', () => {
     );
   });
 
-  it('uses time inputs and shows the end time error under the end time input', () => {
+  it('uses 12 hour time pickers and shows the end time error under the end time input', () => {
     render(
       <EventDateTimeSection
         months={[
@@ -185,9 +186,8 @@ describe('field errors render under their fields', () => {
         issues={[{ field: 'event-end-time', message: 'Enter a valid event end time.' }]}
       />,
     );
-    expect(screen.getByLabelText('Start time')).toHaveAttribute('type', 'time');
-    expect(screen.getByLabelText('Start time')).toHaveValue('21:00');
-    expect(screen.getByLabelText('End time (optional)')).toHaveValue('01:00');
+    expect(clockValue('Start time')).toBe('21:00');
+    expect(clockValue('End time')).toBe('01:00');
     expect(screen.getByLabelText('End time (optional)')).toHaveAccessibleDescription(
       'Enter a valid event end time.',
     );

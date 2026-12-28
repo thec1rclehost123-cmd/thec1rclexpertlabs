@@ -10,6 +10,7 @@ import {
   validateEventMedia,
 } from '@/lib/events/event-media';
 
+import { ClockTimeField } from './ClockTimeField';
 import styles from './event-editor.module.css';
 import { FieldErrorText, invalidFieldProps } from './EventEditorParts';
 
@@ -253,26 +254,28 @@ export function EventMediaStep({
               </div>
             ) : null}
             <div className={styles['promoFields']}>
-              <label>
-                Start time (IST)
-                <input
-                  type="time"
+              <div className={styles['promoTimeField']}>
+                <span aria-hidden="true">Start time (IST)</span>
+                <ClockTimeField
+                  label="Start time (IST)"
                   value={editing.startTime}
-                  onChange={(event) => {
-                    setEditing({ ...editing, startTime: event.target.value });
+                  optional
+                  onChange={(next) => {
+                    setEditing({ ...editing, startTime: next });
                   }}
                 />
-              </label>
-              <label>
-                End time (IST)
-                <input
-                  type="time"
+              </div>
+              <div className={styles['promoTimeField']}>
+                <span aria-hidden="true">End time (IST)</span>
+                <ClockTimeField
+                  label="End time (IST)"
                   value={editing.endTime}
-                  onChange={(event) => {
-                    setEditing({ ...editing, endTime: event.target.value });
+                  optional
+                  onChange={(next) => {
+                    setEditing({ ...editing, endTime: next });
                   }}
                 />
-              </label>
+              </div>
             </div>
             <label>
               Description (optional)

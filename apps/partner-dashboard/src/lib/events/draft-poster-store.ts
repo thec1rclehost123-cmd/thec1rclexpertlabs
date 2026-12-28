@@ -13,6 +13,10 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onerror = () => {
       reject(request.error ?? new Error('Could not open poster draft storage.'));
     };
+    // Another tab holding an older connection would otherwise leave this pending forever.
+    request.onblocked = () => {
+      reject(new Error('Poster draft storage is blocked by another tab.'));
+    };
   });
 }
 

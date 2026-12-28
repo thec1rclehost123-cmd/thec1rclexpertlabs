@@ -1948,3 +1948,30 @@
   font-size: 12px;
   line-height: 1.4;
 }
+
+/* Inline result of resending a pending staff invite. */
+.requestCard .resendNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.requestCard .resendNotice > span:first-child {
+  flex: none;
+  font-weight: 700;
+}
+.requestCard .resendNoticeSuccess {
+  border: 1px solid rgb(52 211 153 / 30%);
+  background: rgb(52 211 153 / 10%);
+  color: #6ee7b7;
+}
+.requestCard .resendNoticeError {
+  border: 1px solid rgb(239 68 68 / 30%);
+  background: rgb(239 68 68 / 10%);
+  color: #fca5a5;
+}

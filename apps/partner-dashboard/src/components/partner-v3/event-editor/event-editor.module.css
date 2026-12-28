@@ -2908,7 +2908,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
-.promoFields label {
+.promoFields :is(label, .promoTimeField) {
   display: grid;
   align-content: start;
   gap: 8px;
@@ -3281,4 +3281,68 @@
 }
 .selectTrigger:disabled {
   color: #6a6a66;
+}
+
+/* 12 hour time picker: hour, minute, AM/PM. */
+.clockTime {
+  display: flex;
+  min-width: 0;
+  align-items: stretch;
+  gap: 8px;
+}
+.clockTimeHour,
+.clockTimeMinute {
+  flex: 1 1 0;
+}
+.meridiemToggle {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 11px;
+  background: #0d0d0d;
+  padding: 3px;
+}
+.meridiemToggle button {
+  min-width: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #8a8a86;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 0 10px;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.meridiemToggle button:hover:not(:disabled) {
+  color: #f5f5f3;
+}
+.meridiemToggle button[aria-pressed='true'] {
+  background: var(--editor-accent, #ff5a1f);
+  color: #fff;
+}
+.meridiemToggle button:focus-visible {
+  outline: 2px solid var(--editor-accent, #ff5a1f);
+  outline-offset: 1px;
+}
+.meridiemToggle button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+@media (prefers-reduced-motion: reduce) {
+  .meridiemToggle button {
+    transition: none;
+  }
+}
+.timePlannerFieldGroup {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ccc;
 }
