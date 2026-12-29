@@ -66,3 +66,9 @@ vi.mock('@c1rcle/providers', () => ({
 afterEach(() => {
   cleanup();
 });
+
+// jsdom has no layout, so it leaves this out. Tests that run in Node have no Element at all.
+if (typeof Element !== 'undefined') {
+  Element.prototype.scrollIntoView = () => undefined;
+  window.scrollTo = () => undefined;
+}

@@ -6,32 +6,57 @@ import {
   socialMutationReceiptSchema,
   guestSocialPrivacyStateSchema,
 } from '@c1rcle/contracts/guest-social';
-import { Button } from '@c1rcle/ui';
-import { cn } from '@c1rcle/utils';
 
-import { authButtonClass } from '@/features/auth/components/AuthShell';
+import account from '@/features/profile/components/Account.module.css';
+import settings from '@/features/profile/components/Settings.module.css';
 import { csrfHeaders } from '@/lib/bff/csrf';
 
 import { socialClient } from './social-client';
 
 import type { GuestSocialPrivacyState } from '@c1rcle/contracts/guest-social';
 
+const LOAD_ERROR = 'We couldn’t load your privacy settings. Try again.';
+
+const switches = [
+  ['profileVisible', 'Show my profile', 'Other guests can open your profile.'],
+  [
+    'showOnGuestlists',
+    'Show me on Who’s going',
+    'Your name and photo show on nights you’ve booked.',
+  ],
+  [
+    'showUpcomingEvents',
+    'Show my next nights on my profile',
+    'Guests who open your profile see what you’ve booked.',
+  ],
+] as const;
+
+type Choices = Pick<GuestSocialPrivacyState, (typeof switches)[number][0]>;
+
+function choicesOf(state: GuestSocialPrivacyState): Choices {
+  const { profileVisible, showOnGuestlists, showUpcomingEvents } = state;
+  return { profileVisible, showOnGuestlists, showUpcomingEvents };
+}
+
 export function SocialPrivacyPanel() {
   const [state, setState] = useState<GuestSocialPrivacyState | null>(null);
+  /** What the server last confirmed, to know if there is anything to save. */
+  const [confirmed, setConfirmed] = useState<Choices | null>(null);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   async function load() {
     setError('');
     try {
-      setState(
-        await socialClient.get({
-          path: '/api/social/privacy',
-          schema: guestSocialPrivacyStateSchema,
-        }),
-      );
+      const fresh = await socialClient.get({
+        path: '/api/social/privacy',
+        schema: guestSocialPrivacyStateSchema,
+      });
+      // Switches the guest has flipped but not saved yet stay as they are.
+      setState((current) => (current ? { ...fresh, ...choicesOf(current) } : fresh));
+      setConfirmed(choicesOf(fresh));
     } catch {
-      setError('Privacy settings could not be loaded. Try again.');
+      setError(LOAD_ERROR);
     }
   }
   useEffect(() => {
@@ -39,10 +64,12 @@ export function SocialPrivacyPanel() {
     void socialClient
       .get({ path: '/api/social/privacy', schema: guestSocialPrivacyStateSchema })
       .then((value) => {
-        if (active) setState(value);
+        if (!active) return;
+        setState(value);
+        setConfirmed(choicesOf(value));
       })
       .catch(() => {
-        if (active) setError('Privacy settings could not be loaded. Try again.');
+        if (active) setError(LOAD_ERROR);
       });
     return () => {
       active = false;
@@ -54,21 +81,17 @@ export function SocialPrivacyPanel() {
     setError('');
     setSaved(false);
     try {
-      setState(
-        await socialClient.put({
-          path: '/api/social/privacy',
-          body: {
-            profileVisible: state.profileVisible,
-            showOnGuestlists: state.showOnGuestlists,
-            showUpcomingEvents: state.showUpcomingEvents,
-          },
-          headers: csrfHeaders(),
-          schema: guestSocialPrivacyStateSchema,
-        }),
-      );
+      const fresh = await socialClient.put({
+        path: '/api/social/privacy',
+        body: choicesOf(state),
+        headers: csrfHeaders(),
+        schema: guestSocialPrivacyStateSchema,
+      });
+      setState(fresh);
+      setConfirmed(choicesOf(fresh));
       setSaved(true);
     } catch {
-      setError('Your privacy settings could not be saved. Try again.');
+      setError('We couldn’t save your privacy settings. Try again.');
     } finally {
       setBusy(false);
     }
@@ -89,134 +112,136 @@ export function SocialPrivacyPanel() {
       });
       await load();
     } catch {
-      setError('That privacy change could not be saved. Try again.');
+      setError('We couldn’t save that change. Try again.');
     } finally {
       setBusy(false);
     }
   }
+  const isDirty =
+    state !== null && switches.some(([key]) => confirmed !== null && state[key] !== confirmed[key]);
+
   return (
-    <section aria-labelledby="social-privacy-title" className="min-w-0 max-w-xl">
-      <h2 id="social-privacy-title" className="text-xl font-semibold text-white">
+    <section aria-labelledby="social-privacy-title">
+      <h2 id="social-privacy-title" className={settings['heading']}>
         Privacy
       </h2>
-      {error && (
-        <p role="alert" className="mt-4 text-sm text-red-300">
-          {error}
-        </p>
-      )}
       {!state ? (
         error ? (
-          <Button variant="outline" className="mt-5 min-h-11" onClick={() => void load()}>
-            Retry privacy settings
-          </Button>
+          <>
+            <p role="alert" className={account['note']}>
+              {error}
+            </p>
+            <button
+              type="button"
+              className={`${account['orange'] ?? ''} ${account['gapTop'] ?? ''}`}
+              onClick={() => void load()}
+            >
+              Try again
+            </button>
+          </>
         ) : (
-          <p role="status" className="mt-5 text-sm text-white/60">
-            Loading privacy settings…
+          <p role="status" className={account['note']}>
+            Loading your privacy settings…
           </p>
         )
       ) : (
         <>
-          <div className="mt-4">
-            {(
-              [
-                ['profileVisible', 'Show my social profile'],
-                ['showOnGuestlists', 'Show me on event guestlists'],
-                ['showUpcomingEvents', 'Show upcoming events on my profile'],
-              ] as const
-            ).map(([key, label]) => (
-              <label
-                aria-label={label}
-                key={key}
-                htmlFor={`social-${key}`}
-                className="flex min-h-12 cursor-pointer items-center gap-3 py-2 text-sm text-white/90 has-disabled:cursor-default has-disabled:text-white/40"
-              >
+          <div className={settings['list']}>
+            {switches.map(([key, label, detail]) => (
+              <label key={key} htmlFor={`social-${key}`} className={account['line']}>
+                <span className={account['words']}>
+                  <span className={account['key']}>{label}</span>
+                  <span id={`social-${key}-detail`} className={account['detail']}>
+                    {detail}
+                  </span>
+                </span>
                 <input
                   id={`social-${key}`}
                   type="checkbox"
+                  role="switch"
+                  aria-label={label}
+                  aria-describedby={`social-${key}-detail`}
                   checked={state[key]}
                   disabled={busy || (key !== 'profileVisible' && !state.profileVisible)}
-                  onChange={(e) => {
-                    setState({ ...state, [key]: e.target.checked });
+                  onChange={(event) => {
+                    setState({ ...state, [key]: event.target.checked });
                     setSaved(false);
                   }}
-                  className="size-[18px] shrink-0 accent-[#FF4400]"
+                  className={account['switch']}
                 />
-                <span>{label}</span>
               </label>
             ))}
           </div>
-          <p className="mt-4 text-sm leading-6 text-white/60">
-            Your email, phone and birthday are always private.
+          <p className={settings['help']}>
+            Other guests never see your email, phone number or birthday.
           </p>
-          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
+          <div className={settings['save']}>
             <button
-              className={cn(authButtonClass, 'min-h-11 w-auto px-5')}
-              disabled={busy}
+              type="button"
+              className={account['orange']}
+              disabled={busy || !isDirty}
               onClick={() => void save()}
             >
-              {busy ? 'Saving…' : 'Save privacy settings'}
+              {busy ? 'Saving…' : 'Save changes'}
             </button>
-            {saved && (
-              <p role="status" className="text-sm text-white/70">
-                Privacy settings saved.
-              </p>
-            )}
           </div>
-          <section
-            aria-labelledby="blocked-guests-heading"
-            className="mt-9 border-t border-white/10 pt-6"
-          >
-            <h3 id="blocked-guests-heading" className="text-base font-semibold text-white">
-              Blocked guests
+          {error && (
+            <p role="alert" className={account['alert']}>
+              {error}
+            </p>
+          )}
+          {saved && (
+            <p role="status" className={account['good']}>
+              Privacy settings saved
+            </p>
+          )}
+          <section aria-labelledby="blocked-guests-heading">
+            <h3 id="blocked-guests-heading" className={settings['small']}>
+              Blocked people
             </h3>
             {state.blockedUsers.length === 0 ? (
-              <p className="mt-3 text-sm text-white/60">No blocked guests.</p>
+              <p className={settings['plain']}>You haven’t blocked anyone.</p>
             ) : (
-              <ul className="mt-2 divide-y divide-white/10">
+              <ul>
                 {state.blockedUsers.map((guest) => (
-                  <li
-                    key={guest.id}
-                    className="flex min-h-14 items-center justify-between gap-4 py-1"
-                  >
-                    <span className="min-w-0 break-words text-sm text-white/85">
+                  <li key={guest.id} className={account['line']}>
+                    <span className={`${account['words'] ?? ''} ${account['key'] ?? ''}`}>
                       {guest.displayName}
                     </span>
-                    <Button
-                      variant="ghost"
-                      className="min-h-11 shrink-0 rounded-full px-3 text-sm text-white/70 hover:text-white"
+                    <button
+                      type="button"
+                      aria-label={`Unblock ${guest.displayName}`}
+                      className={account['link']}
                       disabled={busy}
                       onClick={() => void remove('blocks', guest.id)}
                     >
                       Unblock
-                    </Button>
+                    </button>
                   </li>
                 ))}
               </ul>
             )}
           </section>
           {state.hiddenEvents.length > 0 && (
-            <section
-              aria-labelledby="hidden-events-heading"
-              className="mt-7 border-t border-white/10 pt-6"
-            >
-              <h3 id="hidden-events-heading" className="text-base font-semibold text-white">
-                Hidden events
+            <section aria-labelledby="hidden-events-heading">
+              <h3 id="hidden-events-heading" className={settings['small']}>
+                Nights you’re hidden on
               </h3>
-              <ul className="mt-2 divide-y divide-white/10">
+              <ul>
                 {state.hiddenEvents.map((event) => (
-                  <li
-                    key={event.id}
-                    className="flex min-h-14 items-center justify-between gap-4 py-1"
-                  >
-                    <span className="min-w-0 break-words text-sm text-white/85">{event.title}</span>
-                    <Button
-                      variant="ghost"
-                      className="min-h-11 shrink-0 rounded-full px-3 text-sm text-white/70 hover:text-white"
+                  <li key={event.id} className={account['line']}>
+                    <span className={`${account['words'] ?? ''} ${account['key'] ?? ''}`}>
+                      {event.title}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Show me on ${event.title}`}
+                      className={account['link']}
                       disabled={busy}
                       onClick={() => void remove('events', event.id)}
                     >
-                      Unhide
-                    </Button>
+                      Show me
+                    </button>
                   </li>
                 ))}
               </ul>

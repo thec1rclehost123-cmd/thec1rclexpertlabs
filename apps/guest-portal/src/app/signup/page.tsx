@@ -1,5 +1,7 @@
 import { Suspense } from 'react';
 
+import { AuthShell } from '@/features/auth/components/AuthShell';
+
 import { SignupClient } from './signup-client';
 
 import type { Metadata } from 'next';
@@ -12,7 +14,7 @@ export const metadata: Metadata = {
 
 export default function SignupPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AuthShell title="You’re new here" />}>
       <SignupClient />
     </Suspense>
   );

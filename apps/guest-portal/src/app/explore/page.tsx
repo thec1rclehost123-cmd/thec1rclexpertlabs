@@ -50,21 +50,16 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
     search: first(query['q']),
     city: first(query['city']),
     category: first(query['category']),
-    date: date === 'today' || date === 'weekend' ? date : 'any',
+    date: date === 'today' || date === 'weekend' || date === 'nye' ? date : 'any',
     sort: sort === 'newest' || sort === 'price-low' ? sort : 'soonest',
   };
 
   return (
-    <div className="relative z-10 min-h-screen overflow-x-clip bg-transparent pb-24 text-white md:pb-0">
-      <section aria-label="Featured events">
-        <ExploreHeroCarouselClient events={events.slice(0, 3)} />
-      </section>
-
-      <ExploreDiscoveryClient
-        events={events}
-        cities={deriveCities(events)}
-        initialFilters={initialFilters}
-      />
-    </div>
+    <ExploreDiscoveryClient
+      events={events}
+      cities={deriveCities(events)}
+      initialFilters={initialFilters}
+      hero={<ExploreHeroCarouselClient key="hero" events={events.slice(0, 5)} />}
+    />
   );
 }

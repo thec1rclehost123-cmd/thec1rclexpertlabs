@@ -11,7 +11,7 @@ export function MobileBottomNav() {
   const { isAuthenticated } = useSession();
 
   if (
-    /^\/(checkout|confirmation|event|login|signup|forgot-password|reset-password)(\/|$)/.test(
+    /^\/(checkout|confirmation|event|login|signup|forgot-password|reset-password|verify-email|onboarding)(\/|$)/.test(
       pathname,
     )
   ) {

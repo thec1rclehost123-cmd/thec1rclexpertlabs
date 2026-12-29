@@ -2,8 +2,11 @@ import Link from 'next/link';
 
 import { SocialPrivacyPanel } from '@/features/social/SocialPrivacyPanel';
 
-import { ChangePasswordFormClient } from './ChangePasswordFormClient';
+import account from './Account.module.css';
+import { BackLink } from './AccountPage';
+import { ChangePasswordControl } from './ChangePasswordFormClient';
 import { PersonalProfileFormClient } from './PersonalProfileFormClient';
+import styles from './Settings.module.css';
 import { SignOutControl } from './SignOutControl';
 
 import type { ProfileIdentity, ProfileSettingsSection } from '../types/profile.types';
@@ -14,13 +17,13 @@ const settingsSections: readonly {
   label: string;
   value: ProfileSettingsSection;
 }[] = [
-  { href: '/profile?view=settings&section=personal', label: 'Personal profile', value: 'personal' },
+  { href: '/profile?view=settings&section=personal', label: 'Profile', value: 'personal' },
+  { href: '/profile?view=settings&section=social', label: 'Privacy', value: 'social' },
   {
-    href: '/profile?view=settings&section=social',
-    label: 'Privacy',
-    value: 'social',
+    href: '/profile?view=settings&section=account',
+    label: 'Account and security',
+    value: 'account',
   },
-  { href: '/profile?view=settings&section=account', label: 'Account & security', value: 'account' },
 ];
 
 export function ProfileSettings({
@@ -36,55 +39,45 @@ export function ProfileSettings({
     <section
       id="profile-settings"
       aria-labelledby="profile-settings-heading"
-      className="mx-auto max-w-4xl"
+      className={styles['split']}
     >
-      <Link
-        href="/profile"
-        className="mb-5 inline-flex min-h-11 items-center text-sm text-white/60 hover:text-white"
-      >
-        ← Profile
-      </Link>
-      <h1
-        id="profile-settings-heading"
-        className="text-3xl font-bold uppercase tracking-[-0.04em] text-white sm:text-4xl"
-      >
-        Settings
-      </h1>
-
-      <div className="mt-6 grid gap-8 lg:mt-9 lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-12">
-        <nav
-          aria-label="Settings categories"
-          className="flex flex-wrap gap-x-5 gap-y-1 border-b border-white/10 lg:flex-col lg:gap-x-0 lg:gap-y-1 lg:self-start lg:border-b-0"
+      <div className={styles['side']}>
+        <BackLink />
+        <h1
+          id="profile-settings-heading"
+          className={`${account['live'] ?? ''} ${styles['title'] ?? ''}`}
         >
-          {settingsSections.map((section) => {
-            const active = section.value === activeSection;
-            return (
-              <Link
-                key={section.value}
-                href={section.href}
-                aria-current={active ? 'page' : undefined}
-                className={`inline-flex min-h-11 items-center border-b-2 text-sm transition-colors lg:border-b-0 lg:border-l-2 lg:pl-4 ${
-                  active
-                    ? 'border-[#FF4400] font-semibold text-white'
-                    : 'border-transparent text-white/60 hover:text-white'
-                }`}
-              >
-                {section.label}
-              </Link>
-            );
-          })}
+          Settings
+        </h1>
+        <nav aria-label="Settings" className={styles['nav']}>
+          {settingsSections.map((section) => (
+            <Link
+              key={section.value}
+              href={section.href}
+              aria-current={section.value === activeSection ? 'page' : undefined}
+            >
+              {section.label}
+            </Link>
+          ))}
         </nav>
+      </div>
 
+      <div className={styles['main']}>
         {activeSection === 'personal' ? (
           profileFields ? (
             <PersonalProfileFormClient identity={identity} profileFields={profileFields} />
           ) : (
-            <div
-              role="status"
-              className="rounded-[1.75rem] border border-white/10 p-6 text-sm text-white/60"
-            >
-              Complete profile onboarding before editing these details. Profile setup is not
-              available for this account yet.
+            <div role="status">
+              <h2 className={styles['heading']}>Profile</h2>
+              <p className={account['note']}>
+                Finish setting up your account to edit your profile.
+              </p>
+              <Link
+                href={`/onboarding?next=${encodeURIComponent('/profile?view=settings&section=personal')}`}
+                className={`${account['orange'] ?? ''} ${account['gapTop'] ?? ''}`}
+              >
+                Finish setup
+              </Link>
             </div>
           )
         ) : activeSection === 'social' ? (
@@ -97,109 +90,91 @@ export function ProfileSettings({
   );
 }
 
+function Row({
+  name,
+  detail,
+  action,
+  href,
+  label,
+}: {
+  readonly name: string;
+  readonly detail: string;
+  readonly action: string;
+  readonly href: string;
+  readonly label: string;
+}) {
+  return (
+    <Link href={href} aria-label={label} className={account['line']}>
+      <span className={account['words']}>
+        <span className={account['key']}>{name}</span>
+        <span className={account['detail']}>{detail}</span>
+      </span>
+      <span className={account['action']}>{action}</span>
+    </Link>
+  );
+}
+
+function Fact({ name, detail }: { readonly name: string; readonly detail: string }) {
+  return (
+    <div className={account['line']}>
+      <div className={account['words']}>
+        <span className={account['key']}>{name}</span>
+        <span className={account['detail']}>{detail}</span>
+      </div>
+    </div>
+  );
+}
+
 function AccountSecurityPanel({ identity }: { identity: ProfileIdentity }) {
   return (
-    <div className="space-y-4">
-      <div className="rounded-[1.75rem] border border-white/10 bg-white/[0.035] p-6 sm:p-8">
-        <p className="text-[9px] font-black uppercase tracking-[0.25em] text-white/35">
-          Sign-in identity
-        </p>
-        <dl className="mt-6 grid gap-6 sm:grid-cols-2">
-          <div>
-            <dt className="text-[8px] font-black uppercase tracking-[0.2em] text-white/30">
-              Method
-            </dt>
-            <dd className="mt-2 text-sm font-bold text-white">{identity.signInMethod}</dd>
-          </div>
-          <div>
-            <dt className="text-[8px] font-black uppercase tracking-[0.2em] text-white/30">
-              Email
-            </dt>
-            <dd className="mt-2 break-all text-sm font-bold text-white">{identity.email}</dd>
-          </div>
-          <div>
-            <dt className="text-[8px] font-black uppercase tracking-[0.2em] text-white/30">
-              Phone
-            </dt>
-            <dd className="mt-2 text-sm font-bold text-white">
-              {identity.phoneNumber ?? 'Not provided'}
-            </dd>
-          </div>
-        </dl>
-        <p className="mt-7 border-t border-white/10 pt-5 text-xs leading-6 text-white/50">
-          Email and phone changes are not available for this account yet.
-        </p>
-      </div>
-
-      <ChangePasswordFormClient />
-
-      <div className="rounded-[1.75rem] border border-white/10 bg-white/[0.035] p-6 sm:p-8">
-        <h3 className="text-xl font-black uppercase tracking-[-0.03em] text-white">
-          Checkout payments
-        </h3>
-        <p className="mt-2 text-sm leading-6 text-white/50">
-          Card, UPI, and bank payment details are entered in Razorpay during checkout. They are not
-          stored as profile settings. Guest accounts do not receive payouts, so bank payout details
-          do not belong here.
-        </p>
-      </div>
-
-      <div className="rounded-[1.75rem] border border-white/10 bg-white/[0.035] p-6 sm:p-8">
-        <h3 className="text-xl font-black uppercase tracking-[-0.03em] text-white">
-          Account recovery
-        </h3>
-        <p className="mt-2 text-sm leading-6 text-white/50">
-          Forgot your current password? Request a secure reset link for your account email.
-        </p>
-        <Link
+    <>
+      <h2 className={styles['heading']}>Account and security</h2>
+      <div className={styles['list']}>
+        <Fact name="Phone" detail={identity.phoneNumber ?? 'Not added'} />
+        <Fact name="Email" detail={identity.email ?? 'Not added'} />
+        <Row
+          name="Need to change your phone or email?"
+          detail="You can’t change them here yet"
+          action="Get help"
+          href="/help"
+          label="Get help with your phone or email"
+        />
+        <ChangePasswordControl />
+        <Row
+          name="Forgot your password?"
+          detail="We’ll email you a link to set a new one"
+          action="Get a link"
           href="/forgot-password"
-          className="mt-5 inline-flex min-h-11 items-center rounded-full border border-white/20 px-5 text-xs font-bold text-white hover:bg-white/10"
-        >
-          Reset with email
-        </Link>
-      </div>
-
-      <div className="rounded-[1.75rem] border border-white/10 bg-white/[0.035] p-6 sm:p-8">
-        <h3 className="text-xl font-black uppercase tracking-[-0.03em] text-white">
-          Account deletion
-        </h3>
-        <p className="mt-2 text-sm leading-6 text-white/50">
-          Account deletion is handled by C1RCLE support. Send a request and support will verify your
-          identity and explain the next steps. This does not delete your account immediately.
-        </p>
-        <Link
+          label="Forgot your password? Get a link by email"
+        />
+        <Row
+          name="Orders"
+          detail="Every ticket you’ve bought"
+          action="Open"
+          href="/tickets"
+          label="Open your orders"
+        />
+        <Fact
+          name="Payments"
+          detail="You enter card, UPI or bank details with Razorpay at checkout. They aren’t saved in your profile."
+        />
+        <Row
+          name="Delete account"
+          detail="Our team checks it’s you, then tells you what happens next. Nothing is deleted right away."
+          action="Ask us"
           href="/help?request=account-deletion"
-          className="mt-5 inline-flex min-h-11 items-center rounded-full border border-white/20 px-5 text-xs font-bold text-white hover:bg-white/10"
-        >
-          Request account deletion
-        </Link>
-      </div>
-
-      <div className="rounded-[1.75rem] border border-white/10 bg-black/55 p-6 sm:p-8">
-        <h3 className="text-xl font-black uppercase tracking-[-0.03em] text-white">Legal</h3>
-        <div className="mt-5 flex flex-wrap gap-3">
-          <Link
-            href="/privacy"
-            className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-5 text-[9px] font-black uppercase tracking-[0.2em] text-white/60 hover:text-white"
-          >
-            Privacy
+          label="Request account deletion"
+        />
+        <div className={styles['end']}>
+          <SignOutControl />
+          <Link href="/privacy" className={account['link']}>
+            Privacy policy
           </Link>
-          <Link
-            href="/terms"
-            className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-5 text-[9px] font-black uppercase tracking-[0.2em] text-white/60 hover:text-white"
-          >
+          <Link href="/terms" className={account['link']}>
             Terms
           </Link>
         </div>
       </div>
-
-      <div className="flex flex-col gap-5 rounded-[1.75rem] border border-red-400/15 bg-red-400/[0.04] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
-        <div>
-          <h3 className="text-xl font-black uppercase tracking-[-0.03em] text-white">Session</h3>
-          <p className="mt-2 text-sm text-white/40">Leave this account and return to login.</p>
-        </div>
-        <SignOutControl />
-      </div>
-    </div>
+    </>
   );
 }

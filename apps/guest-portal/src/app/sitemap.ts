@@ -20,7 +20,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     getPublicHostsForSitemap(),
   ]);
 
-  const staticPaths = ['/', '/app', ...(events.length > 0 ? ['/explore'] : [])];
+  const staticPaths = ['/', '/app', '/refunds', ...(events.length > 0 ? ['/explore'] : [])];
   const staticEntries: MetadataRoute.Sitemap = staticPaths.map((path) => ({
     url: absoluteUrl(path),
   }));

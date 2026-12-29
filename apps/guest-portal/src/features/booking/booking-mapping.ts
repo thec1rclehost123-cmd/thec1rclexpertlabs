@@ -76,6 +76,7 @@ export function toBookingEventFromPublicDetail(
     title: event.title,
     category: event.tags[0] ?? FALLBACK_CATEGORY,
     image: event.imageUrl ?? '',
+    ...(event.media?.titleFont ? { titleFont: event.media.titleFont } : {}),
     accentTone: ACCENT_TONES[event.title.length % ACCENT_TONES.length] ?? 'purple',
     startsAt: event.startAt,
     venue: event.externalLocation?.name ?? event.venue?.name ?? FALLBACK_VENUE,

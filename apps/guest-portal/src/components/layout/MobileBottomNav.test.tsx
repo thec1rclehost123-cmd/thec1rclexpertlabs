@@ -32,6 +32,12 @@ describe('MobileBottomNav', () => {
     expect(screen.queryByRole('navigation', { name: 'Mobile navigation' })).not.toBeInTheDocument();
   });
 
+  it.each(['/onboarding', '/verify-email', '/signup'])('keeps the dock off %s', (pathname) => {
+    state.pathname = pathname;
+    render(<MobileBottomNav />);
+    expect(screen.queryByRole('navigation', { name: 'Mobile navigation' })).not.toBeInTheDocument();
+  });
+
   it('links to the owner profile when signed in', () => {
     state.isAuthenticated = true;
     state.pathname = '/profile';

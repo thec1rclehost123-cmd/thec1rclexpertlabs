@@ -1,11 +1,24 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { deriveCategories, filterExploreEvents, filtersToQuery } from '../explore-filtering';
+import { EventCard } from '@/components/ui/EventCards';
+import { Icon } from '@/components/ui/Icon';
+import ui from '@/components/ui/ui.module.css';
 
-import { ExploreEventCard } from './ExploreEventCard';
+import {
+  categoryLabel,
+  cityName,
+  countEvents,
+  deriveCategories,
+  filterExploreEvents,
+  filtersToQuery,
+  isNewYearsEve,
+} from '../explore-filtering';
+
+import styles from './Explore.module.css';
+import { ExploreMessage, messageButtonClass } from './ExploreMessage';
 
 import type {
   ExploreCity,
@@ -14,221 +27,262 @@ import type {
   ExploreFilters,
   ExploreSort,
 } from '../types/explore.types';
+import type { ReactNode } from 'react';
 
-const PAGE_SIZE = 12;
+/** Fills whole rows at 5, 4 and 2 cards across. */
+const PAGE_SIZE = 20;
+const ALL_CITIES = 'All cities';
 
 export function ExploreDiscoveryClient({
   events,
   cities,
   initialFilters,
+  hero,
 }: {
   events: readonly ExploreEvent[];
   cities: readonly ExploreCity[];
   initialFilters: ExploreFilters;
+  hero?: ReactNode;
 }) {
   const pathname = usePathname();
-  const [search, setSearch] = useState(initialFilters.search);
-  const [city, setCity] = useState(initialFilters.city);
-  const [category, setCategory] = useState(initialFilters.category);
-  const [date, setDate] = useState<ExploreDateFilter>(initialFilters.date);
-  const [sort, setSort] = useState<ExploreSort>(initialFilters.sort);
+  const router = useRouter();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [filters, setFilters] = useState<ExploreFilters>(initialFilters);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const categories = useMemo(() => deriveCategories(events), [events]);
-  const filters = useMemo<ExploreFilters>(
-    () => ({ search, city, category, date, sort }),
-    [category, city, date, search, sort],
-  );
+  const { search, city, category, date, sort } = filters;
 
+  const realCities = cities.filter((option) => option.value);
   const filteredEvents = useMemo(() => filterExploreEvents(events, filters), [events, filters]);
-  const visibleEvents = filteredEvents.slice(0, visibleCount);
-  const resetVisibleEvents = () => {
+  const categories = useMemo(() => {
+    const found = deriveCategories(events);
+    // A type from the address bar stays in the list, so the control shows what is chosen.
+    return category && !found.includes(category) ? [...found, category] : found;
+  }, [events, category]);
+  const hasNye = date === 'nye' || events.some((event) => isNewYearsEve(event.startsAt));
+
+  const change = (next: Partial<ExploreFilters>) => {
+    setFilters((current) => ({ ...current, ...next }));
     setVisibleCount(PAGE_SIZE);
+  };
+  // The pressed button goes away with the message, so the keyboard moves to the heading.
+  const changeFromMessage = (next: Partial<ExploreFilters>) => {
+    change(next);
+    headingRef.current?.focus();
   };
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const query = filtersToQuery(filters);
-      const nextUrl = query ? `${pathname}?${query}` : pathname;
-      window.history.replaceState(null, '', nextUrl);
+      window.history.replaceState(null, '', query ? `${pathname}?${query}` : pathname);
     }, 150);
     return () => {
       window.clearTimeout(timer);
     };
   }, [filters, pathname]);
 
-  const activeCity = cities.find((option) => option.value === city)?.label ?? 'All Cities';
-  const clearFilters = () => {
-    setSearch('');
-    setCity('');
-    setCategory('');
-    setDate('any');
-    setSort('soonest');
-    resetVisibleEvents();
-  };
+  const knownCity = realCities.find((option) => option.value === city);
+  const cityLabel = city ? (knownCity?.label ?? cityName(city)) : ALL_CITIES;
+  const noEvents = events.length === 0;
+  const awayCity = !noEvents && city !== '' && !knownCity;
+  const showHero = Boolean(hero) && !noEvents && !awayCity;
+  const onlyCity = realCities.length === 1 ? realCities[0] : undefined;
 
   return (
-    <section
-      aria-labelledby="explore-results-heading"
-      className="relative z-20 -mt-12 bg-transparent px-5 pb-12 pt-4 sm:-mt-20 sm:px-6 sm:pt-5 lg:-mt-24 lg:px-8"
+    <div
+      className={`${ui['page'] ?? ''} ${styles['page'] ?? ''} ${showHero ? (styles['glow'] ?? '') : ''}`}
     >
-      <div className="mx-auto max-w-[1600px]">
-        {/* Results heading and compact filters follow the floating rail pattern. */}
-        <div className="mb-3 grid grid-cols-1 gap-y-4 sm:mb-4 sm:gap-y-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:grid-rows-[auto_auto] xl:items-center xl:gap-x-6 xl:gap-y-2">
-          <div className="min-w-0 xl:col-start-1 xl:row-start-1">
-            <h2
+      {showHero ? hero : null}
+      <section
+        aria-labelledby="explore-results-heading"
+        data-hero={showHero}
+        className={styles['results']}
+      >
+        <div className={styles['top']}>
+          <div className={styles['headline']}>
+            <h1
               id="explore-results-heading"
-              className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[1.65rem] font-bold leading-[1.05] tracking-[-0.04em] sm:text-[2rem] lg:text-[2.25rem]"
+              ref={headingRef}
+              tabIndex={-1}
+              className={styles['heading']}
             >
-              <span>What&apos;s on in</span>
-              <span className="text-[#FF4400]">{activeCity}</span>
-              <span className="text-[0.38em] font-black uppercase leading-none tracking-[0.14em] text-white/45 sm:text-[0.34em]">
-                {filteredEvents.length} {filteredEvents.length === 1 ? 'event' : 'events'} found
-              </span>
-            </h2>
+              What’s on in <span>{cityLabel}</span>
+            </h1>
+            <span role="status" className={styles['count']}>
+              {filteredEvents.length > 0 ? countEvents(filteredEvents.length) : ''}
+            </span>
           </div>
 
-          {/* Search remains available from the immersive Search route. */}
-          <div className="relative z-20 grid w-full grid-cols-2 overflow-hidden rounded-[1.35rem] border border-white/12 bg-black/35 shadow-[0_8px_24px_rgba(0,0,0,0.16)] backdrop-blur-xl xl:col-start-2 xl:row-start-1 xl:w-auto xl:grid-cols-4 xl:items-center xl:rounded-full">
+          <div role="group" aria-label="Filter events" className={styles['bar']}>
             <ExploreSelect
-              label="Category"
-              className="border-b border-r border-white/10 xl:border-b-0"
+              label="Type"
               value={category}
               onChange={(value) => {
-                setCategory(value);
-                resetVisibleEvents();
+                change({ category: value });
               }}
             >
               <option value="">All types</option>
               {categories.map((option) => (
                 <option key={option} value={option}>
-                  {option}
+                  {categoryLabel(option)}
                 </option>
               ))}
             </ExploreSelect>
-
             <ExploreSelect
-              label="Sort"
-              className="border-b border-white/10 xl:border-b-0 xl:border-r"
+              label="Sort by"
               value={sort}
               onChange={(value) => {
-                setSort(value as ExploreSort);
-                resetVisibleEvents();
+                change({ sort: value as ExploreSort });
               }}
             >
               <option value="soonest">Soonest</option>
-              <option value="newest">Newest</option>
-              <option value="price-low">Price: low to high</option>
+              <option value="price-low">Lowest price</option>
+              <option value="newest">Latest date</option>
             </ExploreSelect>
-
             <ExploreSelect
               label="Date"
-              className="border-r border-white/10"
               value={date}
               onChange={(value) => {
-                setDate(value as ExploreDateFilter);
-                resetVisibleEvents();
+                change({ date: value as ExploreDateFilter });
               }}
             >
               <option value="any">Any date</option>
               <option value="today">Today</option>
-              <option value="weekend">Weekend</option>
+              <option value="weekend">This weekend</option>
+              {hasNye ? <option value="nye">New Year’s Eve</option> : null}
             </ExploreSelect>
-
             <ExploreSelect
               label="City"
               value={city}
               onChange={(value) => {
-                setCity(value);
-                resetVisibleEvents();
+                change({ city: value });
               }}
             >
-              {cities.map((option) => (
-                <option key={option.value || 'all'} value={option.value}>
+              <option value="">{ALL_CITIES}</option>
+              {realCities.map((option) => (
+                <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
               ))}
+              {city && !knownCity ? <option value={city}>{cityLabel}</option> : null}
             </ExploreSelect>
           </div>
         </div>
 
-        {/* Results Grid / Empty State */}
+        {search.trim() ? (
+          <button
+            type="button"
+            aria-label={`Clear search for ${search.trim()}`}
+            onClick={() => {
+              changeFromMessage({ search: '' });
+            }}
+            className={`${ui['grey'] ?? ''} ${styles['searched'] ?? ''}`}
+          >
+            <span>“{search.trim()}”</span>
+            <Icon name="close" size={18} />
+          </button>
+        ) : null}
+
         {filteredEvents.length > 0 ? (
           <>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
-              {visibleEvents.map((event) => (
-                <ExploreEventCard key={event.id} event={event} />
+            <div className={styles['grid']}>
+              {filteredEvents.slice(0, visibleCount).map((event) => (
+                <EventCard key={event.id} event={event} />
               ))}
             </div>
             {visibleCount < filteredEvents.length ? (
-              <div className="mt-10 text-center">
+              <div className={styles['more']}>
                 <button
                   type="button"
                   onClick={() => {
                     setVisibleCount((count) => count + PAGE_SIZE);
                   }}
-                  className="min-h-11 rounded-full border border-white/20 px-7 py-3 text-xs font-black uppercase tracking-[0.2em] text-white"
+                  className={ui['grey']}
                 >
                   Show more events
                 </button>
               </div>
             ) : null}
           </>
-        ) : (
-          <div className="rounded-[2rem] border border-white/10 bg-white/[0.04] px-6 py-20 text-center">
-            <p className="text-xs font-black uppercase tracking-[0.3em] text-[#FF6B4A]">
-              No events found
-            </p>
-            <h3 className="mt-4 text-3xl font-black uppercase">Try another ritual</h3>
-            <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-white/55">
-              Adjust your filters to discover more events.
-            </p>
+        ) : noEvents ? (
+          <ExploreMessage title="No events yet" text="Check back soon for new nights.">
             <button
               type="button"
-              onClick={clearFilters}
-              className="mt-7 min-h-11 rounded-full border border-white/20 px-6 py-3 text-xs font-black uppercase tracking-[0.2em] transition-colors hover:bg-white hover:text-black"
+              onClick={() => {
+                router.refresh();
+              }}
+              className={messageButtonClass}
             >
-              Clear filters
+              Check again
             </button>
-          </div>
+          </ExploreMessage>
+        ) : awayCity ? (
+          <ExploreMessage
+            title={`Not in ${cityLabel} yet`}
+            text={
+              onlyCity
+                ? `We’re live in ${onlyCity.label} for now. More cities are on the way.`
+                : 'More cities are on the way.'
+            }
+          >
+            <button
+              type="button"
+              onClick={() => {
+                changeFromMessage({ city: onlyCity?.value ?? '' });
+              }}
+              className={messageButtonClass}
+            >
+              {onlyCity ? `See ${onlyCity.label}` : 'See all cities'}
+            </button>
+          </ExploreMessage>
+        ) : (
+          <ExploreMessage title="No events match" text="Try another type or date.">
+            <button
+              type="button"
+              onClick={() => {
+                changeFromMessage({
+                  search: '',
+                  city: '',
+                  category: '',
+                  date: 'any',
+                  sort: 'soonest',
+                });
+              }}
+              className={messageButtonClass}
+            >
+              Show all events
+            </button>
+          </ExploreMessage>
         )}
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
 
 function ExploreSelect({
   label,
-  className,
   value,
   onChange,
   children,
 }: {
   label: string;
-  className?: string;
   value: string;
   onChange: (value: string) => void;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <label
-      className={`group relative flex min-h-12 min-w-0 cursor-pointer items-center px-3.5 py-2 transition-colors duration-200 hover:bg-white/[0.045] focus-within:bg-white/[0.06] sm:min-h-14 sm:px-4 xl:min-w-[142px] ${className ?? ''}`}
-    >
+    <div className={styles['filter']}>
       <select
         aria-label={label}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
         }}
-        className="min-h-7 min-w-0 flex-1 cursor-pointer appearance-none truncate bg-transparent pr-4 text-[10px] font-semibold text-white/85 outline-none sm:text-xs"
       >
         {children}
       </select>
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute right-3.5 text-[10px] text-white/45 transition-colors group-hover:text-white/80 sm:right-4"
-      >
-        ▼
+      <span aria-hidden="true" className={styles['arrow']}>
+        <Icon name="down" />
       </span>
-    </label>
+    </div>
   );
 }

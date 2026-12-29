@@ -8,12 +8,18 @@ import {
   guestProfileDtoSchema,
   ordersListResponseSchema,
 } from '@c1rcle/contracts';
+import { savedEventPageSchema } from '@c1rcle/contracts/saved-events';
 
 import { getOrderStatusPresentation } from '@/features/booking/status-presentation';
+import { FALLBACK_IMAGE } from '@/features/event-detail/event-detail-mapping';
+import { AccountPage } from '@/features/profile/components/AccountPage';
+import styles from '@/features/profile/components/Profile.module.css';
 import { ProfileEvents } from '@/features/profile/components/ProfileEvents';
 import { ProfileHeader } from '@/features/profile/components/ProfileHeader';
 import { ProfileOverview } from '@/features/profile/components/ProfileOverview';
 import { ProfileSettings } from '@/features/profile/components/ProfileSettings';
+import { nextNight } from '@/features/profile/next-night';
+import { loadSavedCards } from '@/features/saved-events/load-saved-cards';
 import { isMobileOnlyAccount } from '@/lib/auth/mobile-account';
 import { requireGuestSession } from '@/lib/auth/require-session';
 import { buildPrivateMetadata } from '@/lib/seo/metadata';
@@ -60,14 +66,27 @@ function resolveSettingsSection(value: string | undefined): ProfileSettingsSecti
   return value === 'account' || value === 'social' ? value : 'personal';
 }
 
-function initialsFor(displayName: string): string {
-  const initials = displayName
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join('');
-  return initials || 'C1';
+const SAVED_SHOWN = 4;
+
+/** The next few saved nights, or null when the list could not be read. */
+async function loadSavedPreview(cookie: string, now: number) {
+  try {
+    const page = await createApiClient().get({
+      path: '/api/v2/saved-events',
+      schema: savedEventPageSchema,
+      headers: { cookie },
+    });
+    const next = page.items
+      .filter(({ event }) => event !== null && Date.parse(event.startAt) > now)
+      .toSorted(
+        (left, right) =>
+          Date.parse(left.event?.startAt ?? '') - Date.parse(right.event?.startAt ?? ''),
+      )
+      .slice(0, SAVED_SHOWN);
+    return await loadSavedCards(next);
+  } catch {
+    return null;
+  }
 }
 
 async function collectPages<T>(
@@ -99,8 +118,11 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
       if (isApiClientError(error) && error.status === 404) return null;
       throw error;
     });
+  const params = (await searchParams) ?? {};
+  const activeSection = resolveProfileSection(firstValue(params.view));
+  const now = new Date().getTime();
   const client = createApiClient();
-  const [orders, entitlements] = await Promise.all([
+  const [orders, entitlements, savedEvents] = await Promise.all([
     collectPages<OrdersListResponse['items'][number]>((cursor) =>
       client.get({
         path: `/api/v2/orders?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
@@ -115,6 +137,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
         headers: { cookie: cookieHeader },
       }),
     ).catch(() => null),
+    activeSection === 'overview' ? loadSavedPreview(cookieHeader, now) : null,
   ]);
   const attendedTickets = new Map(
     (entitlements ?? [])
@@ -134,24 +157,22 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
         }),
       )
     : [];
-  const now = new Date().getTime();
   const history = orderEvents.map(({ order, event }) => ({
     id: order.id,
     slug: event?.slug ?? order.eventId,
     detailHref: event
       ? `/event/${encodeURIComponent(event.slug)}`
       : `/confirmation/${encodeURIComponent(order.id)}`,
-    title: event?.title ?? order.eventCancellation?.eventTitle ?? 'Event details unavailable',
-    image: event?.imageUrl ?? '/c1rcle-logo.webp',
+    title: event?.title ?? order.eventCancellation?.eventTitle ?? 'Event no longer listed',
+    image: event?.imageUrl ?? FALLBACK_IMAGE,
     startsAt: event?.startAt ?? attendedTickets.get(order.id)?.scannedAt[0] ?? order.createdAt,
-    venue: event?.venue?.name ?? 'Venue unavailable',
-    city: event?.venue?.address.city ?? '',
-    participationLabel: getOrderStatusPresentation(
-      order.eventCancellation && order.status === 'paid' ? 'cancelled' : order.status,
-    ).label,
-    bookingReference: order.bookingReference,
-    bookingHref: `/confirmation/${encodeURIComponent(order.id)}`,
-    amountPaise: order.grandTotalPaise,
+    venue: event?.venue?.name ?? event?.externalLocation?.name ?? '',
+    participationLabel:
+      order.status === 'failed'
+        ? 'Payment failed'
+        : getOrderStatusPresentation(
+            order.eventCancellation && order.status === 'paid' ? 'cancelled' : order.status,
+          ).label,
     isAttended:
       Date.parse(event?.startAt ?? attendedTickets.get(order.id)?.scannedAt[0] ?? '') <= now &&
       attendedTickets.has(order.id) &&
@@ -163,76 +184,66 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
     id: session.user.id,
     avatarUrl: session.user.avatarUrl,
     displayName: guestProfile?.displayName ?? session.user.displayName,
-    initials: initialsFor(guestProfile?.displayName ?? session.user.displayName),
-    email: isMobileOnlyAccount(session.user) ? 'Not provided' : session.user.email,
+    email: isMobileOnlyAccount(session.user) ? null : session.user.email,
     phoneNumber: guestProfile?.phoneNumber ?? null,
     city: guestProfile?.city ?? null,
-    instagram: null,
-    gender: null,
-    memberSince: guestProfile?.createdAt ?? null,
-    badges: ['Member'],
-    signInMethod: 'C1RCLE account',
   };
   const profile: ProfileFixture = {
-    identity,
+    nextNight: nextNight(orderEvents, entitlements ?? [], session.user.id, now),
+    savedEvents,
     upcomingEvents: history
       .filter((event) => Date.parse(event.startsAt) > now)
       .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt)),
     attendedEvents: history
       .filter((event) => event.isAttended)
       .filter((event, index, all) => all.findIndex((item) => item.slug === event.slug) === index)
-      .sort((left, right) => Date.parse(right.startsAt) - Date.parse(left.startsAt)),
+      .sort((left, right) => Date.parse(right.startsAt) - Date.parse(left.startsAt))
+      .map(({ participationLabel: _label, ...event }) => event),
     orderHistoryAvailable: orders !== null,
     attendanceHistoryAvailable: orders !== null && entitlements !== null,
   };
-  const params = (await searchParams) ?? {};
-  const activeSection = resolveProfileSection(firstValue(params.view));
   const activeEventFilter = resolveEventFilter(firstValue(params.filter));
   const activeSettingsSection = resolveSettingsSection(firstValue(params.section));
   const profileEvents =
     activeEventFilter === 'attended' ? profile.attendedEvents : profile.upcomingEvents;
 
+  if (activeSection === 'settings') {
+    return (
+      <AccountPage glow={false}>
+        <ProfileSettings
+          activeSection={activeSettingsSection}
+          identity={identity}
+          profileFields={
+            guestProfile
+              ? {
+                  dateOfBirth: guestProfile.dateOfBirth,
+                  tastes: guestProfile.tastes,
+                  intents: guestProfile.intents,
+                }
+              : null
+          }
+        />
+      </AccountPage>
+    );
+  }
   return (
-    <div className="relative isolate min-h-screen overflow-hidden bg-[#070807] px-4 pb-24 pt-28 text-white sm:px-6 sm:pt-32 lg:px-8">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-[-1] bg-[linear-gradient(to_bottom,rgba(0,0,0,0.48),rgba(0,0,0,0.7)_42%,#070807_100%)]"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-[-1] bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.42)_82%,rgba(0,0,0,0.62)_100%)]"
-      />
-      <div className="relative z-10 mx-auto max-w-[1500px]">
-        {activeSection !== 'settings' && <ProfileHeader identity={profile.identity} />}
-
-        {activeSection === 'overview' && <ProfileOverview profile={profile} />}
-        {activeSection === 'events' && (
-          <ProfileEvents
-            activeFilter={activeEventFilter}
-            events={profileEvents}
-            available={
-              activeEventFilter === 'attended'
-                ? (profile.attendanceHistoryAvailable ?? false)
-                : (profile.orderHistoryAvailable ?? false)
-            }
-          />
-        )}
-        {activeSection === 'settings' && (
-          <ProfileSettings
-            activeSection={activeSettingsSection}
-            identity={profile.identity}
-            profileFields={
-              guestProfile
-                ? {
-                    dateOfBirth: guestProfile.dateOfBirth,
-                    tastes: guestProfile.tastes,
-                    intents: guestProfile.intents,
-                  }
-                : null
-            }
-          />
-        )}
-      </div>
-    </div>
+    <AccountPage>
+      {activeSection === 'overview' ? (
+        <div className={styles['split']}>
+          <ProfileHeader identity={identity} nightsOut={profile.attendedEvents.length} />
+          <ProfileOverview profile={profile} />
+        </div>
+      ) : (
+        <ProfileEvents
+          activeFilter={activeEventFilter}
+          events={profileEvents}
+          available={
+            activeEventFilter === 'attended'
+              ? (profile.attendanceHistoryAvailable ?? false)
+              : (profile.orderHistoryAvailable ?? false)
+          }
+        />
+      )}
+    </AccountPage>
   );
 }

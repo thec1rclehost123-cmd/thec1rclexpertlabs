@@ -1,130 +1,149 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, type SyntheticEvent } from 'react';
+import { useCallback, useState, type SyntheticEvent } from 'react';
 
 import { isApiClientError } from '@c1rcle/api-client';
 import { changePassword } from '@c1rcle/auth';
 
-const inputClass =
-  'mt-2 min-h-12 w-full rounded-xl border border-white/15 bg-black/45 px-4 text-sm text-white outline-none focus:border-[#FF6842]';
+import ui from '@/components/ui/ui.module.css';
+import { EventSheet } from '@/features/event-detail/components/EventSheet';
 
-export function ChangePasswordFormClient() {
+import account from './Account.module.css';
+
+/** The password row in Settings. The form opens in a panel. */
+export function ChangePasswordControl() {
+  const [open, setOpen] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const close = useCallback(() => {
+    setOpen(false);
+  }, []);
+  const finish = useCallback(() => {
+    setOpen(false);
+    setSaved(true);
+  }, []);
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Change password"
+        className={account['line']}
+        onClick={() => {
+          setSaved(false);
+          setOpen(true);
+        }}
+      >
+        <span className={account['words']}>
+          <span className={account['key']}>Password</span>
+          <span className={account['detail']}>Changing it logs you out everywhere else</span>
+          {saved ? (
+            <span role="status" className={account['good']}>
+              Password changed
+            </span>
+          ) : null}
+        </span>
+        <span className={account['action']}>Change</span>
+      </button>
+      {open ? (
+        <EventSheet title="Change password" onClose={close}>
+          <ChangePasswordForm onCancel={close} onSaved={finish} />
+        </EventSheet>
+      ) : null}
+    </>
+  );
+}
+
+function ChangePasswordForm({
+  onCancel,
+  onSaved,
+}: {
+  readonly onCancel: () => void;
+  readonly onSaved: () => void;
+}) {
   const router = useRouter();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
 
   async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     setError(null);
-    setSaved(false);
+    if (!currentPassword) {
+      setError('Enter your current password.');
+      return;
+    }
     if (newPassword.length < 8) {
-      setError('Use at least eight characters.');
+      setError('Your new password needs at least 8 characters.');
       return;
     }
     if (newPassword === currentPassword) {
-      setError('Choose a different new password.');
+      setError('Pick a new password that’s different from the old one.');
       return;
     }
     if (newPassword !== confirmation) {
-      setError('New passwords do not match.');
+      setError('The new passwords don’t match.');
       return;
     }
 
     setPending(true);
     try {
       await changePassword({ currentPassword, newPassword });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmation('');
-      setSaved(true);
       router.refresh();
+      onSaved();
     } catch (caught) {
       setError(
         isApiClientError(caught) && caught.status === 401
-          ? 'Your session expired. Sign in again before changing your password.'
+          ? 'You’ve been logged out. Log in again to change your password.'
           : isApiClientError(caught) && caught.status === 400
-            ? 'Your current password could not be confirmed.'
-            : 'Your password could not be changed. Please try again.',
+            ? 'Your current password isn’t right.'
+            : 'We couldn’t change your password. Try again.',
       );
-    } finally {
       setPending(false);
     }
   }
 
+  const fields = [
+    ['Current password', 'current-password', currentPassword, setCurrentPassword],
+    ['New password', 'new-password', newPassword, setNewPassword],
+    ['New password again', 'new-password', confirmation, setConfirmation],
+  ] as const;
+
   return (
-    <form
-      onSubmit={(event) => void submit(event)}
-      className="rounded-[1.75rem] border border-white/10 bg-white/[0.035] p-5 sm:p-8"
-    >
-      <h3 className="text-xl font-black uppercase tracking-[-0.03em] text-white">
-        Change password
-      </h3>
-      <p className="mt-2 text-sm leading-6 text-white/50">
-        Your other signed-in sessions will be ended when this changes.
-      </p>
-      <div className="mt-6 grid gap-4 sm:grid-cols-2">
-        <label className="block sm:col-span-2">
-          <span className="text-xs font-semibold text-white/70">Current password</span>
+    <form noValidate onSubmit={(event) => void submit(event)}>
+      <p className={account['panelText']}>This logs you out everywhere else.</p>
+      {fields.map(([label, autoComplete, value, setValue]) => (
+        <label key={label} className={account['panelField']}>
+          {label}
           <input
             type="password"
-            autoComplete="current-password"
+            autoComplete={autoComplete}
             required
-            value={currentPassword}
+            value={value}
             onChange={(event) => {
-              setCurrentPassword(event.target.value);
+              setValue(event.target.value);
             }}
-            className={inputClass}
+            className={ui['field']}
           />
         </label>
-        <label className="block">
-          <span className="text-xs font-semibold text-white/70">New password</span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            minLength={8}
-            required
-            value={newPassword}
-            onChange={(event) => {
-              setNewPassword(event.target.value);
-            }}
-            className={inputClass}
-          />
-        </label>
-        <label className="block">
-          <span className="text-xs font-semibold text-white/70">Confirm new password</span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            value={confirmation}
-            onChange={(event) => {
-              setConfirmation(event.target.value);
-            }}
-            className={inputClass}
-          />
-        </label>
-      </div>
-      {error && (
-        <p role="alert" className="mt-4 text-sm text-red-300">
+      ))}
+      {error ? (
+        <p role="alert" className={account['alert']}>
           {error}
         </p>
-      )}
-      {saved && (
-        <p role="status" className="mt-4 text-sm text-emerald-300">
-          Password changed.
-        </p>
-      )}
+      ) : null}
       <button
         type="submit"
-        disabled={pending || !currentPassword || !newPassword || !confirmation}
-        className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-white px-6 text-xs font-black uppercase tracking-[0.14em] text-black disabled:opacity-45 sm:w-auto"
+        disabled={pending}
+        className={`${ui['cta'] ?? ''} ${account['panelMain'] ?? ''}`}
       >
-        {pending ? 'Updating…' : 'Update password'}
+        {pending ? 'Changing…' : 'Change password'}
+      </button>
+      <button type="button" onClick={onCancel} className={account['panelQuiet']}>
+        Cancel
       </button>
     </form>
   );

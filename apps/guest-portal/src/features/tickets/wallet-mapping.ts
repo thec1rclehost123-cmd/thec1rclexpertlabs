@@ -28,7 +28,7 @@ const timeFormatter = new Intl.DateTimeFormat('en-US', {
   timeZone: 'Asia/Kolkata',
 });
 
-const FALLBACK_POSTER = '/c1rcle-logo.webp';
+export const FALLBACK_POSTER = '/c1rcle-logo.webp';
 const EVENT_LOOKUP_CONCURRENCY = 4;
 
 function toTicketStatus(
@@ -205,6 +205,8 @@ export async function toTicketWalletData(
       venueName: event.externalLocation?.name ?? venue?.name ?? 'Venue TBA',
       city: event.externalLocation?.city ?? venue?.city ?? '',
       posterUrl: event.imageUrl ?? FALLBACK_POSTER,
+      ...(event.media?.titleFont ? { titleFont: event.media.titleFont } : {}),
+      ...(event.refundPolicy ? { refundPolicy: event.refundPolicy } : {}),
       tierName: first.tierName,
       tierId: first.tierId,
       isVip: /vip/i.test(first.tierName),
@@ -247,6 +249,8 @@ export async function toTicketWalletData(
       existing.holderName = managed.holderName ?? 'Unassigned';
       existing.venueName = managed.venueName ?? 'Venue details unavailable';
       existing.city = managed.venueCity ?? '';
+      if (existing.posterUrl === FALLBACK_POSTER && managed.posterUrl)
+        existing.posterUrl = managed.posterUrl;
       existing.eventTitle = managed.eventTitle;
       existing.eventSlug = managed.eventSlug;
       existing.startsAt = managed.startsAt;
@@ -325,6 +329,10 @@ export async function toTicketWalletData(
         upcomingTickets.push(item);
       else pastTickets.push(item);
     }
+  }
+  for (const item of [...upcomingTickets, ...pastTickets, ...unavailableTickets]) {
+    const refundedPaise = ordersById.get(item.orderId)?.refundedPaise;
+    if (refundedPaise) item.refundedPaise = refundedPaise;
   }
   return {
     upcomingTickets,

@@ -7,8 +7,22 @@ const { loadExploreEvents } = vi.hoisted(() => ({ loadExploreEvents: vi.fn() }))
 
 vi.mock('@/features/explore/explore-data', () => ({ loadExploreEvents }));
 
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+
 vi.mock('next/image', () => ({
-  default: ({ alt, fill: _fill, ...props }: React.ComponentProps<'img'> & { fill?: boolean }) => (
+  default: ({
+    alt,
+    fill: _fill,
+    preload: _preload,
+    unoptimized: _unoptimized,
+    ...props
+  }: React.ComponentProps<'img'> & {
+    fill?: boolean;
+    preload?: boolean;
+    unoptimized?: boolean;
+  }) => (
     // eslint-disable-next-line @next/next/no-img-element
     <img alt={alt} {...props} />
   ),
@@ -38,15 +52,18 @@ describe('HostsPage', () => {
     render(await HostsPage());
 
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Discover Hosts & Venues' }),
+      screen.getByRole('heading', { level: 1, name: 'Discover hosts & venues' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('searchbox', { name: 'Search hosts and venues' })).toBeInTheDocument();
     expect(
-      screen.getByRole('link', { name: /The Loft, Pune\. 2 upcoming events/i }),
-    ).toHaveAttribute('href', '/venue/the-loft');
+      screen.getByRole('searchbox', { name: 'Search venues, cities or events' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'The Loft, Pune, 2 events' })).toHaveAttribute(
+      'href',
+      '/venue/the-loft',
+    );
 
     fireEvent.click(screen.getByRole('tab', { name: 'Hosts' }));
-    expect(screen.getByText('No public hosts are available yet.')).toBeInTheDocument();
+    expect(screen.getByText('No hosts to show yet')).toBeInTheDocument();
     expect(screen.queryByText(/TABLES AVAILABLE/i)).not.toBeInTheDocument();
   });
 
@@ -66,7 +83,7 @@ describe('HostsPage', () => {
     ]);
 
     render(await HostsPage());
-    const search = screen.getByRole('searchbox', { name: 'Search hosts and venues' });
+    const search = screen.getByRole('searchbox', { name: 'Search venues, cities or events' });
     const loft = () => screen.queryByRole('link', { name: /The Loft/ });
     const seaRoom = () => screen.queryByRole('link', { name: /Sea Room/ });
 
@@ -83,7 +100,7 @@ describe('HostsPage', () => {
     expect(seaRoom()).not.toBeInTheDocument();
 
     fireEvent.change(search, { target: { value: 'nowhere' } });
-    expect(screen.getByText('No venues match your search.')).toBeInTheDocument();
+    expect(screen.getByText('No venues for “nowhere”')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(loft()).toBeInTheDocument();
@@ -96,8 +113,30 @@ describe('HostsPage', () => {
     render(await HostsPage());
 
     expect(
-      screen.getByText('We couldn’t load the public event feed. Please try again in a moment.'),
+      screen.getByRole('heading', { name: 'We couldn’t load the venues' }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /upcoming events/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('says so when there are no venues, and never shows a follow button', async () => {
+    loadExploreEvents.mockResolvedValue([]);
+    const { unmount } = render(await HostsPage());
+    expect(screen.getByRole('heading', { name: 'No venues yet' })).toBeInTheDocument();
+    unmount();
+
+    loadExploreEvents.mockResolvedValue([event]);
+    render(await HostsPage());
+    expect(screen.queryByRole('button', { name: /follow/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/followers/i)).not.toBeInTheDocument();
+  });
+
+  it('moves between the tabs with the arrow keys', async () => {
+    loadExploreEvents.mockResolvedValue([event]);
+    render(await HostsPage());
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Venues' }), { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Hosts' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Hosts' })).toHaveFocus();
   });
 });

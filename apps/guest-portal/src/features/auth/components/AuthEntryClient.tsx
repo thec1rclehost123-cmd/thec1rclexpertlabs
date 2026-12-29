@@ -9,7 +9,9 @@ import { guestDestination } from '@/lib/auth/continue-path';
 import { describeEmailCodeError, sendSignInCode } from '@/lib/auth/email-code-sign-in';
 
 import { AppleButton } from './AppleButton';
-import { AuthShell, authButtonClass, authErrorClass, authInputClass } from './AuthShell';
+import styles from './auth.module.css';
+import { AuthField } from './AuthField';
+import { AuthLegal, AuthShell } from './AuthShell';
 import { GoogleButton } from './GoogleButton';
 
 const SOCIAL_NAMES: Readonly<Record<string, string>> = { google: 'Google', apple: 'Apple' };
@@ -27,9 +29,7 @@ export function AuthEntryClient() {
     const input = emailInput.current;
     if (!input || input.validity.valid) return true;
     setEmailError(
-      input.validity.valueMissing
-        ? 'Enter your email address.'
-        : 'Enter a valid email address, like you@example.com.',
+      input.validity.valueMissing ? 'Enter your email.' : 'Enter an email like name@example.com.',
     );
     input.focus();
     return false;
@@ -74,69 +74,69 @@ export function AuthEntryClient() {
   const socialName = Object.hasOwn(SOCIAL_NAMES, reason) ? SOCIAL_NAMES[reason] : undefined;
   const next = guestDestination(params.get('next'));
   return (
-    <AuthShell eyebrow="Member access" title="Join the C1RCLE">
+    <AuthShell title="Join the C1RCLE">
       {reason === 'expired' && (
-        <p role="status" className="mb-4 text-sm text-white/70">
-          Your session expired. Sign in again to continue.
+        <p role="status" className={styles['note']}>
+          You were logged out. Log in again to carry on.
         </p>
       )}
       {socialName && (
-        <p role="alert" className="mb-4 text-sm text-white/70">
-          {socialName} sign-in was not completed. Try again or continue with email.
+        <p role="alert" className={styles['note']}>
+          {socialName} log-in didn’t finish. Try again or use your email.
         </p>
       )}
       <GoogleButton next={next} />
       <AppleButton next={next} />
-      <p className="mb-5 text-center text-sm text-white/50">or continue with email</p>
+      <p className={styles['or']}>or use your email</p>
       <form
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void sendCode();
         }}
-        className="space-y-5"
       >
-        <div className="space-y-2">
-          <label className="block text-sm text-white/70">
-            Email address
-            <input
-              ref={emailInput}
-              type="email"
-              aria-invalid={emailError !== null}
-              aria-describedby={emailError ? 'auth-email-error' : undefined}
-              required
-              autoComplete="email"
-              readOnly={pending}
-              value={email}
-              onChange={(event) => {
-                setEmail(event.target.value);
-                setEmailError(null);
-              }}
-              className={authInputClass}
-            />
-          </label>
-          {emailError && (
-            <p id="auth-email-error" role="alert" className={authErrorClass}>
-              {emailError}
-            </p>
-          )}
-        </div>
-        <div className="space-y-3">
-          <button type="submit" disabled={pending} className={authButtonClass}>
-            {pending ? 'Sending code…' : 'Email me a sign-in code'}
-          </button>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => {
-              setMethod('signup');
-            }}
-            className="min-h-12 w-full rounded-full border border-white/25 px-6 text-sm text-white disabled:opacity-50"
-          >
-            Create account
-          </button>
-        </div>
+        <AuthField
+          ref={emailInput}
+          id="auth-email"
+          label="Email"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          autoCapitalize="none"
+          enterKeyHint="go"
+          placeholder="name@example.com"
+          required
+          readOnly={pending}
+          bad={emailError !== null}
+          aria-describedby={emailError ? 'auth-email-error' : undefined}
+          value={email}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            setEmailError(null);
+          }}
+        />
+        {emailError && (
+          <p id="auth-email-error" role="alert" className={styles['error']}>
+            {emailError}
+          </p>
+        )}
+        <button type="submit" aria-disabled={pending} className={styles['go']}>
+          {pending ? 'Sending code…' : 'Continue'}
+        </button>
       </form>
+      <div className={styles['links']}>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            setMethod('signup');
+          }}
+          className={styles['link']}
+        >
+          New here? Create an account
+        </button>
+      </div>
+      <AuthLegal />
     </AuthShell>
   );
 }

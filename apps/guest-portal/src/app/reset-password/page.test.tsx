@@ -19,8 +19,8 @@ const mockReset = vi.mocked(resetPassword);
 
 function fill(password: string, confirm: string) {
   fireEvent.change(screen.getByLabelText(/new password/i), { target: { value: password } });
-  fireEvent.change(screen.getByLabelText(/confirm password/i), { target: { value: confirm } });
-  fireEvent.click(screen.getByRole('button', { name: /update password/i }));
+  fireEvent.change(screen.getByLabelText('Type it again'), { target: { value: confirm } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
 }
 
 describe('ResetPasswordClient', () => {
@@ -39,7 +39,7 @@ describe('ResetPasswordClient', () => {
   it('shows a request-new-link state when no token is present', async () => {
     search = '';
     render(<ResetPasswordClient />);
-    expect(await screen.findByRole('link', { name: /request a new link/i })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Send a new link' })).toHaveAttribute(
       'href',
       '/forgot-password',
     );
@@ -55,7 +55,7 @@ describe('ResetPasswordClient', () => {
     fill('short', 'short');
     expect(screen.getByRole('alert')).toHaveTextContent(/at least 8/i);
     fill('password123', 'different123');
-    expect(screen.getByRole('alert')).toHaveTextContent(/do not match/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/don’t match/i);
     expect(mockReset).not.toHaveBeenCalled();
   });
 
@@ -68,7 +68,7 @@ describe('ResetPasswordClient', () => {
 
     fill('password123', 'password123');
 
-    expect(await screen.findByRole('link', { name: /go to sign in/i })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Go to log in' })).toBeInTheDocument();
     expect(mockReset).toHaveBeenCalledWith({ token: 'secret-tok', newPassword: 'password123' });
   });
 

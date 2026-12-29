@@ -64,7 +64,7 @@ vi.mock('@c1rcle/api-client', () => ({
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/explore',
-  useRouter: () => ({ replace }),
+  useRouter: () => ({ replace, refresh: vi.fn() }),
 }));
 
 vi.mock('next/image', () => ({
@@ -115,28 +115,33 @@ function mockFeed(items: EventDto[], venues: VenueDto[] = [VENUE]) {
   });
 }
 
+/** Cards end with the price; the featured posters above them don't. */
+function cardName(title: string): RegExp {
+  return new RegExp(`^${title}, .*(₹|Free|See prices)`);
+}
+
 describe('ExplorePage', () => {
   it('renders real published events with resolved venues', async () => {
     mockFeed([EVENT, FREE_EVENT]);
     render(await ExplorePage({}));
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Real Night' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Real Night featured poster' })).toBeInTheDocument();
-    expect(screen.getByText('2 events found')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /^View Free Jam\b/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Real Night' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Real Night event poster' })).toBeInTheDocument();
+    expect(screen.getByText('2 events')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: cardName('Free Jam') })).toBeInTheDocument();
     // Venue name + city come from the venue lookup, not the event.
     expect(screen.getAllByText('Skyline Social, Pune').length).toBeGreaterThan(0);
     // Event without a venue renders the honest fallback, not a dummy.
-    expect(screen.getAllByText('Venue TBA, Location unavailable').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Venue TBA$/).length).toBeGreaterThan(0);
   });
 
   it('searches and filters real events without fixtures', async () => {
     mockFeed([EVENT, FREE_EVENT]);
     render(await ExplorePage({ searchParams: Promise.resolve({ q: 'jam' }) }));
 
-    expect(screen.getByText('1 event found')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /^View Free Jam\b/ })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /^View Real Night\b/ })).not.toBeInTheDocument();
+    expect(screen.getByText('1 event')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: cardName('Free Jam') })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: cardName('Real Night') })).not.toBeInTheDocument();
   });
 
   it('derives city options from real venues', async () => {
@@ -144,7 +149,7 @@ describe('ExplorePage', () => {
     render(await ExplorePage({}));
 
     const citySelect = screen.getByLabelText('City');
-    expect(citySelect).toHaveTextContent('All Cities');
+    expect(citySelect).toHaveTextContent('All cities');
     expect(citySelect).toHaveTextContent('Pune');
     expect(citySelect).not.toHaveTextContent('Mumbai');
   });
@@ -161,7 +166,7 @@ describe('ExplorePage', () => {
       slug: 'later-night',
       title: 'Later Night',
       startAt: '2026-09-25T21:00:00.000Z',
-      startingPricePaise: 50000,
+      currentStartingPricePaise: 50000,
     };
     const earlier = {
       ...EVENT,
@@ -169,24 +174,24 @@ describe('ExplorePage', () => {
       slug: 'earlier-night',
       title: 'Earlier Night',
       startAt: '2026-09-18T19:30:00.000Z',
-      startingPricePaise: 99900,
+      currentStartingPricePaise: 99900,
     };
     mockFeed([later, earlier]);
     render(await ExplorePage({}));
 
     const cardNames = () =>
       screen
-        .getAllByRole('link', { name: /View (Later|Earlier) Night/ })
+        .getAllByRole('link', { name: /^(Later|Earlier) Night.*(₹|Free|See prices)/ })
         .map((link) => link.getAttribute('aria-label'));
 
     // The default ranking is the authoritative soonest-starting order.
-    expect(cardNames()[0]).toMatch(/^View Earlier Night\b/);
+    expect(cardNames()[0]).toMatch(/^Earlier Night\b/);
 
-    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'soonest' } });
-    expect(cardNames()[0]).toMatch(/^View Earlier Night\b/);
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'soonest' } });
+    expect(cardNames()[0]).toMatch(/^Earlier Night\b/);
 
-    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'price-low' } });
-    expect(cardNames()[0]).toMatch(/^View Later Night\b/);
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'price-low' } });
+    expect(cardNames()[0]).toMatch(/^Later Night\b/);
   });
 
   it('filters real events by city option', async () => {
@@ -200,12 +205,12 @@ describe('ExplorePage', () => {
     };
     mockFeed([EVENT, mumbaiEvent], [VENUE, mumbaiVenue]);
     render(await ExplorePage({}));
-    expect(screen.getByText('2 events found')).toBeInTheDocument();
+    expect(screen.getByText('2 events')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('City'), { target: { value: 'mumbai' } });
-    expect(screen.getByText('1 event found')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /^View Mumbai Night\b/ })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /^View Real Night\b/ })).not.toBeInTheDocument();
+    expect(screen.getByText('1 event')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: cardName('Mumbai Night') })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: cardName('Real Night') })).not.toBeInTheDocument();
   });
 
   it('filters real events by today', async () => {
@@ -235,7 +240,7 @@ describe('ExplorePage', () => {
     render(await ExplorePage({}));
 
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: 'today' } });
-    expect(screen.getByText('1 event found')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /^View Today Night\b/ })).toBeInTheDocument();
+    expect(screen.getByText('1 event')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: cardName('Today Night') })).toBeInTheDocument();
   });
 });

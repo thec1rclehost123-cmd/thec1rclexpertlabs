@@ -1,14 +1,17 @@
 'use client';
 
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 
 import { createApiClient, isApiClientError } from '@c1rcle/api-client';
 import { guestProfileDtoSchema, upsertGuestProfileSchema } from '@c1rcle/contracts';
-import { Button } from '@c1rcle/ui';
+import { socialGuestIdentitySchema } from '@c1rcle/contracts/guest-social';
 
 import { csrfHeaders } from '@/lib/bff/csrf';
+
+import account from './Account.module.css';
+import { GuestAvatar } from './GuestAvatar';
+import styles from './Settings.module.css';
 
 import type { ProfileIdentity } from '../types/profile.types';
 import type { UpsertGuestProfileRequest } from '@c1rcle/contracts';
@@ -18,7 +21,7 @@ type PersonalProfileDraft = Pick<
   UpsertGuestProfileRequest,
   'displayName' | 'city' | 'dateOfBirth'
 > & {
-  tastes: string;
+  tastes: readonly string[];
   intents: string;
 };
 
@@ -26,8 +29,29 @@ const profileClient = createApiClient({
   baseUrl: typeof window === 'undefined' ? '' : window.location.origin,
 });
 
-const inputClass =
-  'mt-2 min-h-12 w-full rounded-lg border border-white/10 bg-black/50 px-4 text-sm font-bold text-white outline-none transition-colors focus:border-[#FF4400]';
+/** The scenes other guests can be shown. */
+const SCENES: readonly string[] = socialGuestIdentitySchema.shape.interests.element.options;
+
+function sceneKey(scene: string): string {
+  return scene.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/** Every known scene, spelled the way this guest already saved it, then any others they saved. */
+export function sceneChoices(saved: readonly string[]): string[] {
+  const own = new Map(saved.map((scene) => [sceneKey(scene), scene]));
+  const known = SCENES.map((scene) => own.get(sceneKey(scene)) ?? scene);
+  return [...new Set([...known, ...saved])];
+}
+
+function sameDraft(left: PersonalProfileDraft, right: PersonalProfileDraft): boolean {
+  return (
+    left.displayName === right.displayName &&
+    left.city === right.city &&
+    left.dateOfBirth === right.dateOfBirth &&
+    left.intents === right.intents &&
+    left.tastes.toSorted().join('\n') === right.tastes.toSorted().join('\n')
+  );
+}
 
 export function PersonalProfileFormClient({
   identity,
@@ -42,7 +66,7 @@ export function PersonalProfileFormClient({
       displayName: identity.displayName,
       city: identity.city ?? '',
       dateOfBirth: profileFields.dateOfBirth,
-      tastes: profileFields.tastes.join(', '),
+      tastes: profileFields.tastes,
       intents: profileFields.intents.join(', '),
     }),
     [identity.city, identity.displayName, profileFields],
@@ -54,17 +78,16 @@ export function PersonalProfileFormClient({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
-  const isDirty = (Object.keys(draft) as (keyof PersonalProfileDraft)[]).some(
-    (key) => draft[key] !== savedDraft[key],
-  );
+  const isDirty = !sameDraft(draft, savedDraft);
+  const scenes = sceneChoices(savedDraft.tastes);
 
   function validateName(value: string): string | null {
-    if (value.trim().length < 2) return 'Enter at least two characters.';
-    return value.trim().length > 200 ? 'Name must be 200 characters or fewer.' : null;
+    if (value.trim().length < 2) return 'Your name needs at least 2 characters.';
+    return value.trim().length > 200 ? 'Keep your name to 200 characters or less.' : null;
   }
 
   function validateCity(value: string): string | null {
-    return value.trim().length > 100 ? 'City must be 100 characters or fewer.' : null;
+    return value.trim().length > 100 ? 'Keep your city to 100 characters or less.' : null;
   }
 
   async function saveProfile() {
@@ -80,17 +103,18 @@ export function PersonalProfileFormClient({
       displayName: draft.displayName.trim(),
       city: draft.city.trim(),
       dateOfBirth: draft.dateOfBirth,
-      tastes: draft.tastes
-        .split(',')
-        .map((item) => item.trim())
-        .filter(Boolean),
+      tastes: draft.tastes,
       intents: draft.intents
         .split(',')
         .map((item) => item.trim())
         .filter(Boolean),
     });
     if (!parsed.success) {
-      setSaveError('Check your date of birth and enter at least one interest.');
+      setSaveError(
+        draft.tastes.length === 0
+          ? 'Pick at least one scene.'
+          : 'Check your date of birth and what brings you here.',
+      );
       return;
     }
 
@@ -106,7 +130,7 @@ export function PersonalProfileFormClient({
         displayName: updated.displayName,
         city: updated.city,
         dateOfBirth: updated.dateOfBirth,
-        tastes: updated.tastes.join(', '),
+        tastes: updated.tastes,
         intents: updated.intents.join(', '),
       };
       setDraft(nextDraft);
@@ -116,10 +140,10 @@ export function PersonalProfileFormClient({
     } catch (error) {
       setSaveError(
         isApiClientError(error) && error.status === 401
-          ? 'Your session expired. Sign in again to update your profile.'
+          ? 'You’ve been logged out. Log in again to save your profile.'
           : isApiClientError(error) && (error.status === 400 || error.status === 422)
-            ? 'Check your profile details and birth date. Guests must be at least 18 years old.'
-            : 'Your profile could not be saved. Check your connection and try again.',
+            ? 'Check your details and date of birth. Guests must be at least 18 years old.'
+            : 'We couldn’t save your profile. Check your connection and try again.',
       );
     } finally {
       setSaving(false);
@@ -134,172 +158,167 @@ export function PersonalProfileFormClient({
     setSaved(false);
   }
 
+  function change(next: Partial<PersonalProfileDraft>) {
+    setDraft((current) => ({ ...current, ...next }));
+    setSaveError(null);
+    setSaved(false);
+  }
+
   return (
-    <section aria-label="Personal profile" className="border-t border-white/10 py-5 sm:py-7">
-      <div className="flex items-center gap-5 border-b border-white/10 pb-7">
-        <div className="relative flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#FF4400]/40 bg-[#FF4400] text-2xl font-black text-white">
-          {identity.avatarUrl ? (
-            <Image
-              src={identity.avatarUrl}
-              alt="Current profile photo"
-              fill
-              unoptimized
-              sizes="80px"
-              className="object-cover"
-            />
-          ) : (
-            identity.initials
-          )}
-        </div>
-        <p className="max-w-lg text-sm leading-6 text-white/55">
-          Profile photo uploads are not available yet. Your saved photo is shown here when one
-          exists.
-        </p>
+    <form
+      noValidate
+      aria-label="Profile"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (isDirty && !saving) void saveProfile();
+      }}
+    >
+      <h2 className={styles['heading']}>Profile</h2>
+      <div className={styles['photo']}>
+        <GuestAvatar
+          name={identity.displayName}
+          url={identity.avatarUrl}
+          size="middle"
+          label="Your photo"
+        />
       </div>
 
-      <div className="mt-7 grid gap-5 sm:grid-cols-2">
-        <label className="block">
-          <span className="text-[9px] font-black uppercase tracking-[0.2em] text-white/40">
-            Full name
-          </span>
+      <div className={styles['two']}>
+        <label>
+          <span className={styles['label']}>Name</span>
           <input
             name="name"
             autoComplete="name"
             value={draft.displayName}
             aria-invalid={Boolean(nameError)}
             aria-describedby={nameError ? 'profile-name-error' : undefined}
-            className={inputClass}
+            className={styles['input']}
             onChange={(event) => {
-              const value = event.target.value;
-              setDraft((current) => ({ ...current, displayName: value }));
               setNameError(null);
-              setSaveError(null);
-              setSaved(false);
+              change({ displayName: event.target.value });
             }}
             onBlur={() => {
               setNameError(validateName(draft.displayName));
             }}
           />
           {nameError && (
-            <span id="profile-name-error" className="mt-2 block text-xs text-red-300">
+            <span id="profile-name-error" className={styles['wrong']}>
               {nameError}
             </span>
           )}
         </label>
 
-        <label className="block">
-          <span className="text-[9px] font-black uppercase tracking-[0.2em] text-white/40">
-            City (optional)
-          </span>
+        <label>
+          <span className={styles['label']}>City (optional)</span>
           <input
             name="address-level2"
             autoComplete="address-level2"
             value={draft.city}
             aria-invalid={Boolean(cityError)}
             aria-describedby={cityError ? 'profile-city-error' : undefined}
-            className={inputClass}
+            className={styles['input']}
             onChange={(event) => {
-              const value = event.target.value;
-              setDraft((current) => ({ ...current, city: value }));
               setCityError(null);
-              setSaveError(null);
-              setSaved(false);
+              change({ city: event.target.value });
             }}
             onBlur={() => {
               setCityError(validateCity(draft.city));
             }}
           />
           {cityError && (
-            <span id="profile-city-error" className="mt-2 block text-xs text-red-300">
+            <span id="profile-city-error" className={styles['wrong']}>
               {cityError}
             </span>
           )}
         </label>
       </div>
 
-      <div className="mt-5 grid gap-5 sm:grid-cols-2">
-        <label className="block">
-          <span className="text-[9px] font-black uppercase tracking-[0.2em] text-white/40">
-            Date of birth (private)
-          </span>
-          <input
-            type="date"
-            autoComplete="bday"
-            value={draft.dateOfBirth}
-            aria-describedby="profile-dob-help"
-            className={inputClass}
-            onChange={(event) => {
-              setDraft((current) => ({ ...current, dateOfBirth: event.target.value }));
-              setSaved(false);
-            }}
-          />
-          <span id="profile-dob-help" className="mt-1 block text-xs text-white/40">
-            Your birthday and contact details are private.
-          </span>
-        </label>
-        <label className="block">
-          <span className="text-[9px] font-black uppercase tracking-[0.2em] text-white/40">
-            Interests
-          </span>
-          <input
-            value={draft.tastes}
-            className={inputClass}
-            aria-describedby="profile-interests-help"
-            onChange={(event) => {
-              setDraft((current) => ({ ...current, tastes: event.target.value }));
-              setSaved(false);
-            }}
-          />
-          <span id="profile-interests-help" className="mt-1 block text-xs text-white/40">
-            Separate one or more interests with commas.
-          </span>
-        </label>
-        <label className="block sm:col-span-2">
-          <span className="text-[9px] font-black uppercase tracking-[0.2em] text-white/40">
-            What brings you here (optional)
-          </span>
-          <input
-            value={draft.intents}
-            className={inputClass}
-            aria-describedby="profile-intents-help"
-            onChange={(event) => {
-              setDraft((current) => ({ ...current, intents: event.target.value }));
-              setSaved(false);
-            }}
-          />
-          <span id="profile-intents-help" className="mt-1 block text-xs text-white/40">
-            Separate multiple reasons with commas.
-          </span>
-        </label>
+      <label className={styles['wide']}>
+        <span className={styles['label']}>Date of birth</span>
+        <input
+          type="date"
+          autoComplete="bday"
+          value={draft.dateOfBirth}
+          aria-describedby="profile-dob-help"
+          className={styles['input']}
+          onChange={(event) => {
+            change({ dateOfBirth: event.target.value });
+          }}
+        />
+      </label>
+      <span id="profile-dob-help" className={styles['help']}>
+        Used for age limits. Other guests never see it.
+      </span>
+
+      <label className={styles['wide']}>
+        <span className={styles['label']}>What brings you here (optional)</span>
+        <input
+          value={draft.intents}
+          autoComplete="off"
+          className={styles['input']}
+          aria-describedby="profile-intents-help"
+          onChange={(event) => {
+            change({ intents: event.target.value });
+          }}
+        />
+      </label>
+      <span id="profile-intents-help" className={styles['help']}>
+        Put a comma between each one.
+      </span>
+
+      <h3 id="profile-scenes" className={styles['small']}>
+        Your scenes
+      </h3>
+      <div role="group" aria-labelledby="profile-scenes" className={account['chips']}>
+        {scenes.map((scene) => {
+          const on = draft.tastes.includes(scene);
+          return (
+            <button
+              key={scene}
+              type="button"
+              aria-pressed={on}
+              className={account['chip']}
+              onClick={() => {
+                change({
+                  tastes: on
+                    ? draft.tastes.filter((taste) => taste !== scene)
+                    : [...draft.tastes, scene],
+                });
+              }}
+            >
+              {scene}
+            </button>
+          );
+        })}
       </div>
 
-      <div className="mt-7 flex flex-col gap-4 border-t border-white/10 pt-6 sm:flex-row sm:items-center sm:justify-between">
-        <div aria-live="polite" className="text-sm">
-          {saveError && (
-            <p role="alert" className="text-red-300">
-              {saveError}
-            </p>
-          )}
-          {saved && (
-            <p role="status" className="text-emerald-300">
-              Profile updated.
-            </p>
-          )}
-        </div>
-        <div className="flex justify-end gap-3">
-          <Button
+      <div className={styles['save']}>
+        <button type="submit" disabled={!isDirty || saving} className={account['orange']}>
+          {saving ? 'Saving…' : 'Save changes'}
+        </button>
+        {isDirty ? (
+          <button
             type="button"
-            variant="secondary"
-            disabled={!isDirty || saving}
+            disabled={saving}
             onClick={resetChanges}
+            className={account['soft']}
           >
-            Reset changes
-          </Button>
-          <Button type="button" disabled={!isDirty || saving} onClick={() => void saveProfile()}>
-            {saving ? 'Saving…' : 'Save changes'}
-          </Button>
-        </div>
+            Undo changes
+          </button>
+        ) : null}
       </div>
-    </section>
+      <div aria-live="polite">
+        {saveError && (
+          <p role="alert" className={account['alert']}>
+            {saveError}
+          </p>
+        )}
+        {saved && (
+          <p role="status" className={account['good']}>
+            Profile saved
+          </p>
+        )}
+      </div>
+    </form>
   );
 }

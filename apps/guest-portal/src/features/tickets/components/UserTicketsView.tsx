@@ -1,274 +1,405 @@
 'use client';
 
-import dynamic from 'next/dynamic';
+/* eslint-disable no-restricted-syntax -- the open night is coloured from its poster */
+
 import Link from 'next/link';
-import React, { Suspense, useState } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+
+import { Icon } from '@/components/ui/Icon';
+import ui from '@/components/ui/ui.module.css';
+import { useEventColour } from '@/features/event-detail/use-event-colour';
 
 import { groupTicketsByBooking } from '../booking-ticket-groups';
-import { printTickets } from '../print-tickets';
+import { isDead, orderChip, orderWhen, passCount, whenOf } from '../order-view';
+import { isNews, needsAnswer, useEventChanges } from '../use-event-changes';
+import { isOfferOpen, useWaitlist, type WaitlistPlace } from '../use-waitlist';
+import { SIDE_BY_SIDE, useWide } from '../use-wide';
+import { FALLBACK_POSTER } from '../wallet-mapping';
 
-import { UserTicketCard } from './UserTicketCard';
+import { NoticeCard } from './NoticeCard';
+import { OrderPane, type TicketOrder } from './OrderPane';
+import { colourSource, pictureOf, type PassPicture } from './PassArt';
+import { TicketRow } from './TicketRow';
+import styles from './Tickets.module.css';
+import { WaitlistPane } from './WaitlistPane';
+import { WalletFrame, WalletTitle } from './WalletFrame';
+import { WalletMessage } from './WalletMessage';
 
-import type { TicketTab, TicketWalletData, UserTicketItem } from '../types/tickets.types';
+import type { TicketTab, TicketWalletData } from '../types/tickets.types';
 
-const TicketDetailModal = dynamic(() =>
-  import('./TicketDetailModal').then((module) => module.TicketDetailModal),
-);
+/** Marks the open night in the address bar, so a phone's own Back button closes it. */
+const OPEN_HASH = '#order';
+
+type Entry =
+  | { readonly kind: 'order'; readonly key: string; readonly order: TicketOrder }
+  | { readonly kind: 'wait'; readonly key: string; readonly place: WaitlistPlace };
 
 export interface UserTicketsViewProps {
-  wallet: TicketWalletData;
-  onRefresh?: (() => void) | undefined;
+  readonly wallet: TicketWalletData;
+  readonly onRefresh?: (() => void) | undefined;
+  /** The last quiet refresh failed, so what is on screen may be old. */
+  readonly stale?: boolean;
 }
 
-export function UserTicketsView({ wallet, onRefresh }: UserTicketsViewProps) {
-  const [detailView, setDetailView] = useState<'booking' | 'details' | 'qr'>('details');
-  const [activeTab, setActiveTab] = useState<TicketTab>('upcoming');
-  const [selectedTicket, setSelectedTicket] = useState<UserTicketItem | null>(null);
+function pictureFor(entry: Entry): PassPicture {
+  if (entry.kind === 'order') return pictureOf(entry.order.primaryTicket);
+  const { event } = entry.place;
+  return {
+    title: event?.title ?? 'Waitlist',
+    image: event?.imageUrl ?? FALLBACK_POSTER,
+    titleFont: event?.media?.titleFont ?? undefined,
+  };
+}
 
-  const unavailableTickets = wallet.unavailableTickets ?? [];
-  const bookings = groupTicketsByBooking([
-    ...wallet.upcomingTickets,
-    ...wallet.pastTickets,
-    ...unavailableTickets,
-  ]);
+const startOf = (entry: Entry): number => {
+  const value =
+    entry.kind === 'order' ? entry.order.primaryTicket.startsAt : entry.place.event?.startAt;
+  const time = value ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time;
+};
+
+export function UserTicketsView({ wallet, onRefresh, stale = false }: UserTicketsViewProps) {
+  const sideBySide = useWide(SIDE_BY_SIDE);
+  const [tab, setTab] = useState<TicketTab>('upcoming');
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const changes = useEventChanges();
+  const waitlist = useWaitlist();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const listTop = useRef(0);
+  const lastRow = useRef<string | null>(null);
+  const list = useRef<HTMLElement>(null);
+
   const upcomingIds = new Set(wallet.upcomingTickets.map((ticket) => ticket.id));
   const pastIds = new Set(wallet.pastTickets.map((ticket) => ticket.id));
-  const visibleBookings = bookings.filter((booking) =>
-    activeTab === 'upcoming'
-      ? booking.tickets.some((ticket) => upcomingIds.has(ticket.id))
-      : booking.tickets.every((ticket) => pastIds.has(ticket.id)),
+  const orders: TicketOrder[] = groupTicketsByBooking([
+    ...wallet.upcomingTickets,
+    ...wallet.pastTickets,
+    ...(wallet.unavailableTickets ?? []),
+  ]);
+  const asEntry = (order: TicketOrder): Entry => ({ kind: 'order', key: order.key, order });
+  const isUpcoming = (order: TicketOrder) =>
+    order.tickets.some((ticket) => upcomingIds.has(ticket.id));
+  const isPast = (order: TicketOrder) => order.tickets.every((ticket) => pastIds.has(ticket.id));
+
+  const upcoming: Entry[] = [
+    ...orders.filter(isUpcoming).map(asEntry),
+    ...waitlist.places.map((place): Entry => ({
+      kind: 'wait',
+      key: `wait ${place.entry.id}`,
+      place,
+    })),
+  ].sort((a, b) => {
+    // An offer runs out, so it comes before everything else.
+    const offer = (entry: Entry) =>
+      entry.kind === 'wait' && isOfferOpen(entry.place.entry) ? 0 : 1;
+    return offer(a) - offer(b) || (startOf(a) < startOf(b) ? -1 : startOf(a) > startOf(b) ? 1 : 0);
+  });
+  const finished = orders
+    .filter(isPast)
+    .map(asEntry)
+    .sort((a, b) => startOf(b) - startOf(a) || 0);
+  const waiting = orders.filter((order) => !isUpcoming(order) && !isPast(order)).map(asEntry);
+
+  const past = tab === 'past';
+  const shown = past ? finished : upcoming;
+  const everything = past ? shown : [...shown, ...waiting];
+  const chosen = everything.find((entry) => entry.key === openKey) ?? null;
+  const opened =
+    chosen ??
+    (sideBySide ? (everything.find((entry) => entry.kind === 'order') ?? everything[0]) : null) ??
+    null;
+  const fullScreen = !sideBySide && opened !== null;
+  const { colour } = useEventColour(opened ? colourSource(pictureFor(opened).image) : null);
+
+  const known = new Set(orders.flatMap((order) => order.tickets.map((ticket) => ticket.id)));
+  const loose = changes.notices.filter(
+    (notice) =>
+      isNews(notice) && !(notice.eventChange && known.has(notice.eventChange.entitlementId)),
   );
-  const unresolvedBookings = bookings.filter(
-    (booking) =>
-      !booking.tickets.some((ticket) => upcomingIds.has(ticket.id)) &&
-      !booking.tickets.every((ticket) => pastIds.has(ticket.id)),
-  );
-  const selectedBooking = selectedTicket
-    ? bookings.find((booking) => booking.tickets.some((ticket) => ticket.id === selectedTicket.id))
-    : undefined;
-  return (
-    <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col overflow-x-clip px-4 pb-24 pt-32 text-white sm:px-8 sm:pt-36">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-[-20vw] top-[-8rem] z-0 h-[38rem] bg-[radial-gradient(ellipse_at_50%_0%,rgba(255,68,0,0.24)_0%,rgba(255,68,0,0.09)_42%,transparent_72%)] blur-2xl"
-      />
-      {/* Header & Tab Selector */}
-      <div className="relative z-10 mb-7 grid gap-4 sm:mb-10 md:grid-cols-[1fr_auto_1fr] md:items-center">
-        <div className="hidden md:block" aria-hidden="true" />
-        <h1 className="text-center text-3xl font-semibold tracking-[-0.05em] text-white sm:text-4xl">
-          My Orders
-        </h1>
 
-        {/* Tab Buttons */}
-        <div className="flex w-full gap-1 rounded-full border border-white/10 bg-black/55 p-1 backdrop-blur-xl sm:mx-auto sm:w-fit sm:gap-2 sm:p-1.5 md:mx-0 md:justify-self-end">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('upcoming');
-            }}
-            className={`min-h-10 flex-1 rounded-full px-3 text-[9px] font-black uppercase tracking-[0.14em] transition-colors motion-reduce:transition-none sm:min-h-11 sm:flex-none sm:px-6 sm:text-xs sm:tracking-widest ${
-              activeTab === 'upcoming'
-                ? 'bg-white text-black shadow-md'
-                : 'text-white/50 hover:text-white'
-            }`}
-          >
-            CURRENT PASSES
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('past');
-            }}
-            className={`min-h-10 flex-1 rounded-full px-3 text-[9px] font-black uppercase tracking-[0.14em] transition-colors motion-reduce:transition-none sm:min-h-11 sm:flex-none sm:px-6 sm:text-xs sm:tracking-widest ${
-              activeTab === 'past'
-                ? 'bg-white text-black shadow-md'
-                : 'text-white/50 hover:text-white'
-            }`}
-          >
-            HISTORY
-          </button>
-        </div>
-      </div>
+  useEffect(() => {
+    const onBack = () => {
+      if (window.location.hash !== OPEN_HASH) setOpenKey(null);
+    };
+    window.addEventListener('popstate', onBack);
+    return () => {
+      window.removeEventListener('popstate', onBack);
+    };
+  }, []);
+  // The phone swaps the list for the order, so both the scroll and the keyboard have to follow.
+  useLayoutEffect(() => {
+    if (fullScreen) {
+      window.scrollTo(0, 0);
+      heading.current?.focus({ preventScroll: true });
+    } else if (lastRow.current !== null) {
+      window.scrollTo(0, listTop.current);
+      list.current
+        ?.querySelector<HTMLElement>(`[data-row="${CSS.escape(lastRow.current)}"] button`)
+        ?.focus({ preventScroll: true });
+      lastRow.current = null;
+    }
+    if (!fullScreen && window.location.hash === OPEN_HASH)
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }, [fullScreen]);
 
-      {wallet.ownershipAvailable === false ? (
-        <p role="status" className="relative z-10 mb-5 text-sm text-white/60">
-          Some booking ownership details could not be loaded.{' '}
-          {onRefresh ? (
-            <button
-              type="button"
-              onClick={onRefresh}
-              className="min-h-11 underline underline-offset-4"
-            >
-              Retry
-            </button>
-          ) : null}
-        </p>
-      ) : null}
-      {/* Ticket List Grid */}
-      {visibleBookings.length > 0 ? (
-        <div className="relative z-10 grid w-full grid-cols-2 items-stretch gap-3 sm:gap-5 lg:grid-cols-3">
-          {visibleBookings.map((booking) => (
-            <UserTicketCard
-              key={booking.key}
-              ticket={booking.primaryTicket}
-              bookingTickets={booking.tickets}
-              isPast={activeTab === 'past'}
-              isSelected={booking.tickets.some((ticket) => selectedTicket?.id === ticket.id)}
-              onSelect={(item) => {
-                setDetailView(booking.tickets.length > 1 ? 'booking' : 'details');
-                setSelectedTicket(item);
-              }}
-              onShowQr={(item) => {
-                setDetailView('qr');
-                setSelectedTicket(item);
-              }}
-              onPrint={printTickets}
-            />
-          ))}
-        </div>
-      ) : unresolvedBookings.length === 0 ? (
-        /* Empty State */
-        <div className="relative z-10 flex flex-col items-center justify-center rounded-[1.75rem] border border-white/10 bg-black/45 px-4 py-16 text-center backdrop-blur-xl sm:py-20">
-          <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-2xl">
-            🎟️
-          </div>
-          <h3 className="mb-2 text-xl font-black uppercase tracking-tight text-white sm:text-2xl">
-            NO {activeTab === 'upcoming' ? 'CURRENT PASSES' : 'PAST TICKETS'} YET
-          </h3>
-          <p className="mb-8 max-w-sm text-xs font-medium text-white/50">
-            {activeTab === 'upcoming'
-              ? 'Your confirmed event tickets will appear here.'
-              : 'Used, refunded, cancelled, and past tickets will appear here.'}
-          </p>
-          <Link
-            href="/explore"
-            className="rounded-full bg-white px-8 py-3.5 text-xs font-black uppercase tracking-widest text-black shadow-lg transition-all hover:bg-white/90"
-          >
-            EXPLORE EVENTS
-          </Link>
-        </div>
-      ) : null}
+  const open = (key: string) => {
+    setSaid(null);
+    if (!sideBySide) {
+      listTop.current = window.scrollY;
+      lastRow.current = key;
+      window.history.pushState(null, '', OPEN_HASH);
+    }
+    setOpenKey(key);
+  };
+  const close = () => {
+    if (window.location.hash === OPEN_HASH) window.history.back();
+    else setOpenKey(null);
+  };
+  const choose = (next: TicketTab) => {
+    setTab(next);
+    setOpenKey(null);
+    setSaid(null);
+  };
 
-      {unresolvedBookings.length > 0 ? (
-        <section aria-labelledby="unavailable-tickets-heading" className="relative z-10 mt-8">
-          <h2 id="unavailable-tickets-heading" className="text-xl font-semibold">
-            Passes awaiting event details
-          </h2>
-          <p role="status" className="mt-2 text-sm text-white/70">
-            Event timing is unavailable. These passes have not been marked past.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              if (onRefresh) onRefresh();
-              else window.location.reload();
-            }}
-            className="my-4 min-h-11 rounded-full border border-white/20 px-5 text-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
-          >
-            Refresh event details
-          </button>
-          <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
-            {unresolvedBookings.map((booking) => (
-              <UserTicketCard
-                key={booking.key}
-                ticket={booking.primaryTicket}
-                bookingTickets={booking.tickets}
-                isSelected={booking.tickets.some((ticket) => selectedTicket?.id === ticket.id)}
-                onSelect={(item) => {
-                  setDetailView(booking.tickets.length > 1 ? 'booking' : 'details');
-                  setSelectedTicket(item);
-                }}
-                onShowQr={(item) => {
-                  setDetailView('qr');
-                  setSelectedTicket(item);
-                }}
-                onPrint={printTickets}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {/* Authoritative ticket detail; admission credentials remain an M4 capability. */}
-      {selectedTicket ? (
-        <Suspense
-          fallback={
-            <p
-              role="status"
-              className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-black px-5 py-3 text-sm text-white"
-            >
-              Loading tickets…
-            </p>
-          }
+  const tabs = (
+    <div role="group" aria-label="Show" className={styles['tabs']}>
+      {(['upcoming', 'past'] as const).map((name) => (
+        <button
+          key={name}
+          type="button"
+          aria-pressed={tab === name}
+          onClick={() => {
+            choose(name);
+          }}
         >
-          <TicketDetailModal
-            key={selectedTicket.id}
-            ticket={selectedTicket}
-            bookingTickets={selectedBooking?.tickets}
-            initialView={detailView}
-            onOwnershipChanged={onRefresh}
-            onAddToCalendar={downloadCalendarEvent}
-            onSelectTicket={(item) => {
-              setDetailView('details');
-              setSelectedTicket(item);
-            }}
-            onClose={() => {
-              setSelectedTicket(null);
-            }}
-          />
-        </Suspense>
-      ) : null}
+          {name === 'upcoming' ? 'Upcoming' : 'Past'}
+        </button>
+      ))}
     </div>
   );
-}
 
-function downloadCalendarEvent(ticket: UserTicketItem) {
-  if (!ticket.startsAt) return;
-  const startsAt = new Date(ticket.startsAt);
-  if (Number.isNaN(startsAt.getTime())) return;
+  const retryLine = (text: string, retry: () => void) => (
+    <p className={styles['line']} role="status">
+      {text}{' '}
+      <button type="button" className={styles['inline']} onClick={retry}>
+        Try again
+      </button>
+    </p>
+  );
+  const staleLine =
+    stale && onRefresh
+      ? retryLine('We couldn’t refresh your tickets, so this may be out of date.', onRefresh)
+      : null;
+  const lines = (
+    <>
+      {said ? (
+        <p className={styles['line']} role="status">
+          {said}
+        </p>
+      ) : null}
+      {staleLine}
+      {wallet.ownershipAvailable === false && onRefresh
+        ? retryLine('Some details about who holds each pass didn’t load.', onRefresh)
+        : null}
+      {changes.failed ? retryLine('Event updates didn’t load.', changes.reload) : null}
+      {waitlist.failed ? retryLine('Your waitlists didn’t load.', waitlist.reload) : null}
+      {past
+        ? null
+        : loose.map((notice) => (
+            <NoticeCard
+              key={notice.id}
+              notice={notice}
+              accepting={[notice]}
+              title={notice.title}
+              text={notice.body}
+              passName="your pass"
+              changes={changes}
+            />
+          ))}
+    </>
+  );
 
-  const endsAt = ticket.endsAt ? new Date(ticket.endsAt) : null;
-  const validEnd = endsAt && !Number.isNaN(endsAt.getTime()) && endsAt > startsAt ? endsAt : null;
-  const calendarDate = (date: Date) =>
-    date
-      .toISOString()
-      .replace(/[-:]/g, '')
-      .replace(/\.\d{3}/, '');
-  const escapeText = (value: string) =>
-    value.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
-  const location = [ticket.venueName, ticket.city]
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .join(', ');
-  const eventTitle = ticket.eventTitle
-    .replace(/-\d{8}(?:-\d+)?(?:-.*)?$/i, '')
-    .replace(/[-_]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//THE C1RCLE//Guest Portal//EN',
-    'CALSCALE:GREGORIAN',
-    'BEGIN:VEVENT',
-    `UID:${escapeText(ticket.id)}@thec1rcle`,
-    `DTSTAMP:${calendarDate(new Date())}`,
-    `DTSTART:${calendarDate(startsAt)}`,
-    ...(validEnd ? [`DTEND:${calendarDate(validEnd)}`] : []),
-    `SUMMARY:${escapeText(eventTitle)}`,
-    ...(location ? [`LOCATION:${escapeText(location)}`] : []),
-    'END:VEVENT',
-    'END:VCALENDAR',
-  ];
-  const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = `${eventTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'c1rcle-event'}.ics`;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 1000);
+  if (everything.length === 0)
+    return (
+      <WalletMessage
+        title={past ? 'No past events' : 'No upcoming tickets'}
+        text={
+          past
+            ? 'Events you’ve been to will be kept here.'
+            : 'Events you book will appear here, ready to scan at the door.'
+        }
+        above={
+          <>
+            {tabs}
+            {lines}
+          </>
+        }
+      >
+        <Link href="/explore" className={ui['pill']}>
+          Browse events
+        </Link>
+      </WalletMessage>
+    );
+
+  const row = (entry: Entry): ReactNode => {
+    const current = opened?.key === entry.key;
+    const picture = pictureFor(entry);
+    const press = () => {
+      open(entry.key);
+    };
+    if (entry.kind === 'wait') {
+      const { entry: line, event } = entry.place;
+      const when = whenOf(event?.startAt, event?.status === 'postponed');
+      const offered = isOfferOpen(line);
+      return (
+        <TicketRow
+          picture={picture}
+          chip={
+            offered
+              ? { label: 'Ticket ready', tone: 'good' }
+              : line.status === 'waiting'
+                ? { label: 'In line', tone: 'wait' }
+                : { label: 'Offer ended', tone: 'done' }
+          }
+          day={[when.short, when.time].filter(Boolean).join(', ')}
+          place={entry.place.venueName ?? ''}
+          count="Waitlist"
+          current={current}
+          onOpen={press}
+        />
+      );
+    }
+    const { order } = entry;
+    const when = orderWhen(order.primaryTicket);
+    const { venueName } = order.primaryTicket;
+    return (
+      <TicketRow
+        picture={picture}
+        chip={orderChip(order.tickets, {
+          past,
+          changed: changes.notices.some(
+            (notice) =>
+              needsAnswer(notice) &&
+              order.tickets.some((ticket) => ticket.id === notice.eventChange?.entitlementId),
+          ),
+        })}
+        day={[when.short, when.time].filter(Boolean).join(', ')}
+        place={/^venue /i.test(venueName) ? '' : venueName}
+        count={passCount(order.tickets)}
+        current={current}
+        dull={order.tickets.every(isDead)}
+        onOpen={press}
+      />
+    );
+  };
+  const rows = (entries: readonly Entry[]) => (
+    <ul className={styles['list']}>
+      {entries.map((entry) => (
+        <li key={entry.key} data-row={entry.key}>
+          {row(entry)}
+        </li>
+      ))}
+    </ul>
+  );
+
+  const grey = opened?.kind === 'order' && opened.order.tickets.every(isDead);
+  const paneName = opened?.kind === 'wait' ? 'Your waitlist' : 'Your order';
+  return (
+    <WalletFrame
+      list={
+        fullScreen ? null : (
+          <section ref={list} className={styles['left']} aria-label="Your tickets">
+            <WalletTitle />
+            {tabs}
+            {lines}
+            {shown.length > 0 ? rows(shown) : null}
+            {!past && waiting.length > 0 ? (
+              <section aria-labelledby="waiting-heading" className={styles['waiting']}>
+                <h2 id="waiting-heading" className={ui['title']}>
+                  Waiting for event details
+                </h2>
+                <p role="status" className={styles['line']}>
+                  We couldn’t load the date for these. Your passes are safe.
+                </p>
+                <button
+                  type="button"
+                  className={ui['grey']}
+                  onClick={() => {
+                    if (onRefresh) onRefresh();
+                    else window.location.reload();
+                  }}
+                >
+                  Try again
+                </button>
+                {rows(waiting)}
+              </section>
+            ) : null}
+          </section>
+        )
+      }
+      pane={
+        opened ? (
+          <section
+            className={styles['right']}
+            aria-label={paneName}
+            data-grey={grey}
+            style={{ '--event-colour': colour } as CSSProperties}
+          >
+            <div className={styles['inside']} data-kind={opened.kind}>
+              {fullScreen ? (
+                <div className={styles['paneTop']} data-top>
+                  <button
+                    type="button"
+                    aria-label="Back to your tickets"
+                    className={styles['back']}
+                    onClick={close}
+                  >
+                    <Icon name="back" />
+                  </button>
+                  <h1 ref={heading} tabIndex={-1}>
+                    {paneName}
+                  </h1>
+                  <span />
+                </div>
+              ) : null}
+              {fullScreen ? staleLine : null}
+              {opened.kind === 'order' ? (
+                <OrderPane
+                  key={opened.key}
+                  order={opened.order}
+                  past={past}
+                  notices={changes.notices.filter((notice) =>
+                    opened.order.tickets.some(
+                      (ticket) => ticket.id === notice.eventChange?.entitlementId,
+                    ),
+                  )}
+                  changes={changes}
+                  onRefresh={onRefresh}
+                  onSaid={setSaid}
+                />
+              ) : (
+                <WaitlistPane
+                  key={opened.key}
+                  place={opened.place}
+                  onReload={waitlist.reload}
+                  onLeft={() => {
+                    waitlist.reload();
+                    setSaid('You left the waitlist.');
+                  }}
+                />
+              )}
+            </div>
+          </section>
+        ) : null
+      }
+    />
+  );
 }

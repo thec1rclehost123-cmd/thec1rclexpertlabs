@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 
+import { AuthShell } from '@/features/auth/components/AuthShell';
 import { buildPrivateMetadata } from '@/lib/seo/metadata';
 
 import { ResetPasswordClient } from './reset-password-client';
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AuthShell title="New password" />}>
       <ResetPasswordClient />
     </Suspense>
   );

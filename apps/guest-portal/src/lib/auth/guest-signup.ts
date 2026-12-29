@@ -74,8 +74,8 @@ export function takenSignupField(error: unknown): SignupField | null {
 export function describeSignupError(error: unknown, action: 'send' | 'create'): string {
   const taken = takenSignupField(error);
   if (taken) {
-    const contactName = taken === 'email' ? 'email address' : 'mobile number';
-    return `This ${contactName} already has an account. Sign in instead.`;
+    const contactName = taken === 'email' ? 'email' : 'phone number';
+    return `This ${contactName} already has an account. Log in instead.`;
   }
   if (isApiClientError(error)) {
     if (error.status === 429) return 'Too many attempts. Please wait a minute and try again.';
@@ -87,7 +87,7 @@ export function describeSignupError(error: unknown, action: 'send' | 'create'): 
     }
     return action === 'send'
       ? 'We could not send a code. Check your details and try again.'
-      : 'Your mobile number could not be verified. Send a new code and try again.';
+      : 'We couldn’t check your phone number. Send a new code and try again.';
   }
   return phoneAuthErrorMessage(error, action === 'send' ? 'send' : 'verify');
 }

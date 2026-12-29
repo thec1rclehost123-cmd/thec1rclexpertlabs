@@ -65,9 +65,9 @@ describe('SearchExperienceClient', () => {
     render(<SearchExperienceClient events={[]} cities={[]} />);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Ended Night' } });
 
-    const title = await screen.findByText('Ended Night', { selector: 'h3' });
+    const title = await screen.findByText('Ended Night', { selector: 'a *' });
     expect(title.closest('a')).toHaveAttribute('href', '/event/ended-night');
-    expect(title.closest('a')).toHaveAccessibleName(/Event ended/);
+    expect(title.closest('a')).toHaveAccessibleName(/Sales ended/);
     expect(mockSearchGet).toHaveBeenCalledWith(
       expect.objectContaining({
         path: '/api/v2/public/search',
@@ -117,5 +117,46 @@ describe('SearchExperienceClient', () => {
       'aria-pressed',
       'true',
     );
+  });
+
+  it('shows a failed search with a retry that asks again', async () => {
+    mockSearchGet.mockRejectedValueOnce(new Error('down'));
+    window.history.replaceState(null, '', '/search');
+    render(<SearchExperienceClient events={[]} cities={[]} initialQuery="ended" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t search');
+
+    mockSearchGet.mockImplementation(({ path }: { path: string }) =>
+      Promise.resolve(
+        path === '/api/v2/public/search'
+          ? {
+              items: [ENDED_EVENT],
+              pageInfo: { page: 1, pageSize: 100, total: 1, hasNextPage: false },
+            }
+          : VENUE,
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: /^Ended Night/ })).toBeInTheDocument();
+    mockSearchGet.mockReset();
+  });
+
+  it('lists a venue only when a real event is held there', async () => {
+    mockSearchGet.mockImplementation(({ path }: { path: string }) =>
+      Promise.resolve(
+        path === '/api/v2/public/search'
+          ? {
+              items: [ENDED_EVENT],
+              pageInfo: { page: 1, pageSize: 100, total: 1, hasNextPage: false },
+            }
+          : VENUE,
+      ),
+    );
+    window.history.replaceState(null, '', '/search');
+    render(<SearchExperienceClient events={[]} cities={[]} initialQuery="sky" />);
+    expect(await screen.findByRole('link', { name: 'Sky BarVenue, Pune' })).toHaveAttribute(
+      'href',
+      '/venue/sky-bar',
+    );
+    mockSearchGet.mockReset();
   });
 });

@@ -7,12 +7,9 @@ import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { isApiClientError } from '@c1rcle/api-client';
 
 import { AppleButton } from '@/features/auth/components/AppleButton';
-import {
-  AuthShell,
-  authButtonClass,
-  authErrorClass,
-  authInputClass,
-} from '@/features/auth/components/AuthShell';
+import styles from '@/features/auth/components/auth.module.css';
+import { AuthField } from '@/features/auth/components/AuthField';
+import { AuthLegal, AuthShell } from '@/features/auth/components/AuthShell';
 import { CodeStep } from '@/features/auth/components/CodeStep';
 import { GoogleButton } from '@/features/auth/components/GoogleButton';
 import {
@@ -95,14 +92,14 @@ export function SignupClient({
     }
     const validEmail = parseSignupEmail(email);
     if (!validEmail) {
-      reject('email', 'Enter a valid email address, like you@example.com.');
+      reject('email', 'Enter an email like name@example.com.');
       return;
     }
     const phoneNumber = parseSignupPhone(phone);
     if (!phoneNumber) {
       reject(
         'phoneNumber',
-        'Enter a valid mobile number. Outside India, start with + and your country code.',
+        'Enter a 10-digit phone number. Outside India, start with + and your country code.',
       );
       return;
     }
@@ -122,27 +119,27 @@ export function SignupClient({
     }
   }
 
-  const signInClass = 'text-sm text-white/70 underline hover:text-white';
   const signIn = onSignIn ? (
-    <button type="button" onClick={onSignIn} className={signInClass}>
-      Already have an account? Sign in
+    <button type="button" onClick={onSignIn} className={styles['link']}>
+      Have an account? Log in
     </button>
   ) : (
-    <Link href={`/login?next=${encodeURIComponent(next)}`} className={signInClass}>
-      Already have an account? Sign in
+    <Link href={`/login?next=${encodeURIComponent(next)}`} className={styles['link']}>
+      Have an account? Log in
     </Link>
   );
 
   if (sentTo) {
     return (
-      <AuthShell eyebrow="Member access" title="Enter your code">
-        <p className="mb-5 text-sm text-white/70">
-          We sent a 6-digit code to{' '}
-          <span className="font-semibold wrap-anywhere text-white">{sentTo.phoneNumber}</span>.
-        </p>
+      <AuthShell
+        title="Check your texts"
+        text={
+          <>
+            We sent a 6-digit code to <span>{sentTo.phoneNumber}</span>.
+          </>
+        }
+      >
         <CodeStep
-          label="Verification code"
-          emptyMessage="Enter the 6-digit code we sent you."
           submitLabel="Create account"
           pendingLabel="Creating account…"
           onSubmit={async (code) => {
@@ -161,7 +158,7 @@ export function SignupClient({
             onClick={() => {
               setSentTo(null);
             }}
-            className="underline hover:text-white"
+            className={styles['link']}
           >
             Change your details
           </button>
@@ -173,92 +170,96 @@ export function SignupClient({
   }
 
   return (
-    <AuthShell eyebrow="Member access" title="Create your account">
-      <GoogleButton next={next} />
-      <AppleButton next={next} />
-      <p className="mb-5 text-center text-sm text-white/50">or use your email and mobile number</p>
+    <AuthShell title="You’re new here" text="Set up once, then book in seconds.">
+      {/* The log-in screen that opens this form has just offered the same buttons. */}
+      {!onSignIn && (
+        <>
+          <GoogleButton next={next} />
+          <AppleButton next={next} />
+          <p className={styles['or']}>or use your email and phone</p>
+        </>
+      )}
       <form
         noValidate
         onSubmit={(event) => {
           void requestCode(event);
         }}
-        className="space-y-5"
       >
-        <label className="block text-sm text-white/70">
-          Name
-          <input
-            ref={nameInput}
-            required
-            maxLength={200}
-            autoComplete="name"
-            readOnly={pending}
-            aria-invalid={error?.field === 'name'}
-            aria-describedby={error?.field === 'name' ? 'signup-error' : undefined}
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-              setError(null);
-            }}
-            className={`${authInputClass} mt-2`}
-          />
-        </label>
-        <label className="block text-sm text-white/70">
-          Email address
-          <input
-            ref={emailInput}
-            required
-            type="email"
-            autoComplete="email"
-            readOnly={pending}
-            aria-invalid={error?.field === 'email'}
-            aria-describedby={error?.field === 'email' ? 'signup-error' : undefined}
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              setError(null);
-            }}
-            className={`${authInputClass} mt-2`}
-          />
-        </label>
-        <div>
-          <label className="block text-sm text-white/70">
-            Mobile number
-            <input
-              ref={phoneInput}
-              required
-              type="tel"
-              autoComplete="tel"
-              placeholder="+91 98765 43210"
-              readOnly={pending}
-              aria-invalid={error?.field === 'phoneNumber'}
-              aria-describedby={
-                error?.field === 'phoneNumber'
-                  ? 'signup-phone-hint signup-error'
-                  : 'signup-phone-hint'
-              }
-              value={phone}
-              onChange={(event) => {
-                setPhone(event.target.value);
-                setError(null);
-              }}
-              className={`${authInputClass} mt-2`}
-            />
-          </label>
-          <p id="signup-phone-hint" className="mt-2 text-xs text-white/55">
-            We’ll send a 6-digit code to this number.
-          </p>
-        </div>
+        <AuthField
+          ref={nameInput}
+          id="signup-name"
+          label="Full name, as on your ID"
+          first={onSignIn !== undefined}
+          required
+          maxLength={200}
+          autoComplete="name"
+          autoCapitalize="words"
+          enterKeyHint="next"
+          readOnly={pending}
+          bad={error?.field === 'name'}
+          aria-describedby={error?.field === 'name' ? 'signup-error' : undefined}
+          value={name}
+          onChange={(event) => {
+            setName(event.target.value);
+            setError(null);
+          }}
+        />
+        <AuthField
+          ref={emailInput}
+          id="signup-email"
+          label="Email"
+          required
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          autoCapitalize="none"
+          enterKeyHint="next"
+          placeholder="name@example.com"
+          readOnly={pending}
+          bad={error?.field === 'email'}
+          aria-describedby={error?.field === 'email' ? 'signup-error' : undefined}
+          value={email}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            setError(null);
+          }}
+        />
+        <AuthField
+          ref={phoneInput}
+          id="signup-phone"
+          label="Phone number"
+          required
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          enterKeyHint="go"
+          placeholder="+91 98765 43210"
+          readOnly={pending}
+          bad={error?.field === 'phoneNumber'}
+          aria-describedby={
+            error?.field === 'phoneNumber' ? 'signup-phone-hint signup-error' : 'signup-phone-hint'
+          }
+          value={phone}
+          onChange={(event) => {
+            setPhone(event.target.value);
+            setError(null);
+          }}
+        />
+        <p id="signup-phone-hint" className={styles['hint']}>
+          We’ll text a 6-digit code to this number.
+        </p>
         {error && (
-          <p id="signup-error" role="alert" className={authErrorClass}>
+          <p id="signup-error" role="alert" className={styles['error']}>
             {error.message}
           </p>
         )}
-        <button disabled={pending} type="submit" className={authButtonClass}>
+        <button aria-disabled={pending} type="submit" className={styles['go']}>
           {pending ? 'Sending code…' : 'Send code'}
         </button>
       </form>
       <div id="guest-phone-challenge" />
-      <div className="mt-5">{signIn}</div>
+      <div className={styles['links']}>{signIn}</div>
+      <AuthLegal />
     </AuthShell>
   );
 }

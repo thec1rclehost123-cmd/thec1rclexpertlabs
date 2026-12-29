@@ -22,23 +22,24 @@ export function Breadcrumbs({ items }: { readonly items: readonly BreadcrumbItem
 
   return (
     <>
-      <nav
-        aria-label="Breadcrumb"
-        className="mb-5 text-[10px] font-bold uppercase tracking-[0.18em] text-white/45"
-      >
-        <ol className="flex flex-wrap items-center gap-2">
+      <nav aria-label="Breadcrumb" className="mb-2 text-[15px] font-medium text-white/75">
+        <ol className="flex flex-wrap items-center gap-x-2">
           {items.map((item, index) => (
             <li key={item.href} className="flex items-center gap-2">
               {index === items.length - 1 ? (
-                <span aria-current="page" className="text-white/70">
+                // The page's own name follows right below in large letters.
+                <span aria-current="page" className="sr-only">
                   {item.label}
                 </span>
               ) : (
-                <Link href={item.href} className="transition-colors hover:text-white">
+                <Link
+                  href={item.href}
+                  className="inline-flex min-h-11 items-center transition-colors hover:text-white"
+                >
                   {item.label}
                 </Link>
               )}
-              {index < items.length - 1 && <span aria-hidden="true">/</span>}
+              {index < items.length - 2 && <span aria-hidden="true">/</span>}
             </li>
           ))}
         </ol>

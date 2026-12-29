@@ -1,0 +1,204 @@
+.gu-m {
+  position: relative;
+  box-sizing: border-box;
+  min-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+}
+.gu-g {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 480px;
+  gap: 56px;
+  align-items: center;
+  flex: 1;
+  padding-bottom: 20px;
+}
+.gu-r {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.72fr) 44px;
+  gap: 22px;
+  align-items: center;
+  height: 122px;
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+}
+.gu-r:first-child {
+  border-top: 0;
+}
+.gu-r label {
+  display: block;
+  min-width: 0;
+}
+.gu-l {
+  display: block;
+  font-size: 15px;
+  font-weight: 500;
+}
+.gu-i {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: #fff;
+  font-family: inherit;
+  padding: 0;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  height: 70px;
+  line-height: 70px;
+}
+.gu-i::placeholder {
+  color: rgba(255, 255, 255, 0.5);
+  opacity: 1;
+}
+.gu-n {
+  font-size: 56px;
+}
+.gu-h {
+  font-size: 26px;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+.gu-r label:focus-within {
+  box-shadow: 0 2px 0 #fff;
+}
+.gu-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 8px;
+  padding-bottom: 60px;
+}
+.gu-bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 36px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.24);
+}
+.gu-sent {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 480px minmax(0, 480px);
+  justify-content: center;
+  align-items: center;
+  gap: 88px;
+  padding: 20px 28px 70px;
+}
+@container ev (max-width:1099px) {
+  .gu-g {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gu-fan {
+    display: none;
+  }
+  .gu-sent {
+    grid-template-columns: 390px minmax(0, 1fr);
+    gap: 40px;
+  }
+  .gu-zoom {
+    zoom: 1 !important;
+  }
+}
+@container ev (max-width:859px) {
+  .gu-sent > div:last-child {
+    width: 100%;
+    max-width: 560px;
+    margin: 0 auto;
+  }
+  .gu-zoom {
+    margin-left: calc(50% - 195px) !important;
+  }
+}
+@container ev (max-width:359px) {
+  .gu-fan {
+    zoom: 0.8;
+  }
+  .gu-zoom {
+    zoom: 0.78 !important;
+  }
+}
+@container ev (min-width:860px) {
+  .m {
+    display: none !important;
+  }
+}
+@container ev (max-width:859px) {
+  .d {
+    display: none !important;
+  }
+  .ty-pad {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+  .gu-m {
+    min-height: 100vh;
+  }
+  .gu-g {
+    display: block;
+    flex: 1;
+    border-top: 0 !important;
+  }
+  .gu-r {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+    gap: 12px;
+    border: 0 !important;
+    margin-bottom: 8px;
+    border-radius: 20px;
+    background: rgba(0, 0, 0, 0.36);
+    padding: 12px 6px 8px 18px;
+  }
+  .gu-r.one {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .gu-i {
+    height: 34px;
+    line-height: normal;
+    font-size: 19px !important;
+    letter-spacing: -0.012em;
+    font-weight: 600;
+  }
+  .gu-l {
+    font-size: 14px;
+  }
+  .gu-bar::after {
+    display: none;
+  }
+  .gu-bar {
+    padding-top: 30px;
+    padding-bottom: 24px;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0), #000 60%) !important;
+  }
+  .gu-bar button {
+    width: 100% !important;
+  }
+  .gu-fan {
+    display: block;
+    margin: 6px auto 22px !important;
+  }
+  .gu-sent {
+    display: block;
+    padding: 8px 16px 32px;
+    text-align: center;
+  }
+  .gu-st {
+    font-size: 36px !important;
+    margin-top: 26px !important;
+  }
+  .gu-zoom {
+    zoom: 1 !important;
+  }
+}
+@keyframes guin {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}

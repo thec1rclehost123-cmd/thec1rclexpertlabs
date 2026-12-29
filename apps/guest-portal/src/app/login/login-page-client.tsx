@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 
+import styles from '@/features/auth/components/auth.module.css';
 import { AuthShell } from '@/features/auth/components/AuthShell';
 import { CodeStep } from '@/features/auth/components/CodeStep';
 import { guestContinuePath, guestDestination } from '@/lib/auth/continue-path';
@@ -33,36 +34,33 @@ export function LoginPageClient({
   }
 
   return (
-    <AuthShell eyebrow="Member access" title="Enter your code">
-      <p className="mb-5 text-sm text-white/70">
-        If <span className="font-semibold wrap-anywhere text-white">{email}</span> has an account, a
-        6-digit code is on its way. It works for 10 minutes.
-      </p>
+    <AuthShell
+      title="Check your email"
+      text={
+        <>
+          If {email} has an account, a <span className={styles['together']}>6-digit code</span> is
+          on its way. It works for 10 minutes.
+        </>
+      }
+    >
       <CodeStep
-        label="Sign-in code"
-        emptyMessage="Enter the 6-digit code from your email."
-        submitLabel="Sign in"
-        pendingLabel="Signing in…"
+        submitLabel="Confirm"
+        pendingLabel="Logging in…"
         onSubmit={signIn}
         onResend={() => sendSignInCode(email)}
         describeError={(error, action) =>
           describeEmailCodeError(error, action === 'send' ? 'send' : 'sign-in')
         }
       >
-        <button type="button" onClick={onChangeEmail} className="underline hover:text-white">
-          Use a different email
+        <button type="button" onClick={onChangeEmail} className={styles['link']}>
+          Use another email
         </button>
-        <p>
-          No code? Check your spam folder, or{' '}
-          <Link
-            href={`/signup?next=${encodeURIComponent(nextPath)}`}
-            className="underline hover:text-white"
-          >
-            create an account
-          </Link>{' '}
-          if you are new.
-        </p>
       </CodeStep>
+      <p className={styles['legal']}>
+        No code? Look in spam, or{' '}
+        <Link href={`/signup?next=${encodeURIComponent(nextPath)}`}>create an account</Link> if
+        you’re new.
+      </p>
     </AuthShell>
   );
 }

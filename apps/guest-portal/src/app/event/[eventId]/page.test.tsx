@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EventDetailView } from '@/features/event-detail/components/EventDetailView';
@@ -55,7 +55,7 @@ function bookingEventFor(event: (typeof eventDetailFixtures)[number]): BookingEv
 vi.mock('@/features/social/SocialEventEntry', () => ({ SocialEventEntry: () => null }));
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND');
   },
@@ -103,35 +103,30 @@ describe('EventDetailView', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Techno Bunker' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Event poster' })).toBeInTheDocument();
-    expect(screen.getByText('About the event')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View host High Spirits Collective' })).toHaveAttribute(
+    expect(screen.getByText('About the night')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Host High Spirits Collective' })).toHaveAttribute(
       'href',
       '/host/high-spirits-collective',
     );
-    expect(screen.getByRole('link', { name: 'Sector 9 · Bengaluru' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Venue Sector 9' })).toHaveAttribute(
       'href',
       '/venue/sector-9',
     );
     expect(screen.queryByLabelText('Verified host')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Riya and 155 others going' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Guest list preview' })).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'View Riya profile' })[0]).toHaveAttribute(
+    // Faces and names only: the page never says how many people are going.
+    expect(screen.getByText('Riya, Ishika and others going')).toBeInTheDocument();
+    expect(screen.queryByText(/15[56]/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'See who’s going' }));
+    expect(screen.getByRole('dialog', { name: 'Who’s going' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View Riya profile' })).toHaveAttribute(
       'href',
       '/profile/riya',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'View all guests' }));
-    expect(
-      screen.getByRole('dialog', { name: 'Get the app to view the guestlist and more' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Get THE C1RCLE app' })).toHaveAttribute(
-      'href',
-      '/app',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Close guest list preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Sector 9' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Get tickets · From ₹800' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Get tickets · From ₹800' }));
+    expect(screen.getByRole('heading', { name: 'Where it is' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Get tickets from ₹800' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Get tickets from ₹800' }));
     expect(screen.getByRole('dialog', { name: 'Checkout for Techno Bunker' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Select tickets' })).toBeInTheDocument();
   });
@@ -154,16 +149,15 @@ describe('EventDetailView', () => {
     try {
       render(<EventDetailView event={event} checkoutEvent={bookingEventFor(event)} />);
       fireEvent.click(screen.getByRole('button', { name: 'Share event' }));
-      expect(await screen.findByRole('status')).toHaveTextContent(
-        'Event link copied to clipboard.',
-      );
-      expect(writeText).toHaveBeenNthCalledWith(1, window.location.href);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+      await waitFor(() => {
+        expect(screen.getByRole('status')).toHaveTextContent('Event link copied.');
+      });
+      expect(writeText).toHaveBeenNthCalledWith(1, `${window.location.origin}/event/${event.slug}`);
 
-      fireEvent.click(screen.getByRole('button', { name: 'Share event' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Copied' }));
       await waitFor(() =>
-        expect(screen.getByRole('status')).toHaveTextContent(
-          'Could not copy the event link. Try again.',
-        ),
+        expect(screen.getByRole('status')).toHaveTextContent('The link didn’t copy. Try again.'),
       );
     } finally {
       if (clipboardDescriptor) {
@@ -174,26 +168,41 @@ describe('EventDetailView', () => {
     }
   });
 
+  it('keeps the promoter code in a shared link and gives the keyboard its place back', () => {
+    const event = eventDetailFixtures[0];
+    expect(event).toBeDefined();
+    if (!event) return;
+    render(
+      <EventDetailView event={event} checkoutEvent={bookingEventFor(event)} referralCode="DJ 1" />,
+    );
+    const share = screen.getByRole('button', { name: 'Share event' });
+    share.focus();
+    fireEvent.click(share);
+    expect(screen.getByText(/\/event\/neon-nights\?ref=DJ%201$/)).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(share).toHaveFocus();
+  });
+
   it('opens checkout over the event and returns to the same event when closed', () => {
     const event = eventDetailFixtures[0];
     expect(event).toBeDefined();
     if (!event) return;
 
     render(<EventDetailView event={event} checkoutEvent={bookingEventFor(event)} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Get tickets · From ₹800' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Get tickets from ₹800' }));
     expect(screen.getByRole('dialog', { name: 'Checkout for Neon Nights' })).toBeInTheDocument();
     expect(screen.getByText('Gallery Pass')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back to event' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Get tickets · From ₹800' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Get tickets from ₹800' }));
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it.each([
-    ['paused', 'Ticket sales paused'],
-    ['cancelled', 'Event cancelled'],
-    ['completed', 'Event ended'],
+    ['paused', 'Ticket sales are paused'],
+    ['cancelled', 'This night is cancelled'],
+    ['completed', 'This night is over'],
   ] as const)('renders the %s lifecycle without purchase controls', (lifecycle, notice) => {
     const baseEvent = eventDetailFixtures[0];
     expect(baseEvent).toBeDefined();
@@ -224,9 +233,9 @@ describe('EventDetailView', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: event.title })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Event poster' })).toBeInTheDocument();
-    expect(screen.getByText('About the event')).toBeInTheDocument();
-    expect(screen.getByText('Event ended', { exact: true })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /get tickets|choose tickets|rsvp/i })).toBeNull();
+    expect(screen.getByText('About the night')).toBeInTheDocument();
+    expect(screen.getByText('This night is over', { exact: true })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /get tickets|count me in/i })).toBeNull();
   });
 
   it('keeps presentation accents precomputed and excludes backend authority', () => {
@@ -294,29 +303,38 @@ function mockDetail(event: EventPublicDetailDto | null, tiers = REAL_TIERS) {
   });
 }
 
+/** Waits for the nights that follow the page, as well as the page. */
+async function renderPage(props: Parameters<typeof EventDetailPage>[0]) {
+  const page = await EventDetailPage(props);
+  await act(async () => {
+    render(page);
+    await Promise.resolve();
+  });
+}
+
 describe('EventDetailPage', () => {
   it('renders a real published event with resolved venue and host', async () => {
     mockDetail(REAL_EVENT);
-    render(await EventDetailPage({ params: Promise.resolve({ eventId: 'real-night' }) }));
+    await renderPage({ params: Promise.resolve({ eventId: 'real-night' }) });
     expect(screen.getByRole('heading', { level: 1, name: 'Real Night' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Skyline Social · Pune' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Venue Skyline Social' })).toHaveAttribute(
       'href',
       '/venue/skyline-social',
     );
-    expect(screen.getByRole('link', { name: 'View host Seed Host' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Host Seed Host' })).toHaveAttribute(
       'href',
       '/host/seed-host',
     );
     expect(screen.queryByText('Fixture preview')).not.toBeInTheDocument();
     // No guestlist data exists for real events yet — the section is skipped.
-    expect(screen.queryByRole('region', { name: 'Guest list preview' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Get tickets · From ₹999' }));
+    expect(screen.queryByRole('button', { name: /who’s going/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Get tickets from ₹999' }));
     expect(screen.getByRole('dialog', { name: 'Checkout for Real Night' })).toBeInTheDocument();
     expect(screen.getByText('Early Entry')).toBeInTheDocument();
   });
 
   it.each([
-    ['ended', 'Event ended'],
+    ['ended', 'This night is over'],
     ['published', 'Online sales have ended'],
   ] as const)(
     'renders a %s direct link when the tiers endpoint rejects new sales',
@@ -331,23 +349,23 @@ describe('EventDetailPage', () => {
             )
           : Promise.resolve({ ...REAL_EVENT, status, salesStatus: 'ended' }),
       );
-      render(await EventDetailPage({ params: Promise.resolve({ eventId: 'real-night' }) }));
+      await renderPage({ params: Promise.resolve({ eventId: 'real-night' }) });
 
       expect(screen.getByText('Real Night', { selector: 'h1' })).toBeInTheDocument();
       expect(screen.getByAltText('Real Night event poster')).toHaveAttribute(
         'src',
         REAL_EVENT.imageUrl,
       );
-      expect(screen.getByText('Doors at 7pm.')).toBeInTheDocument();
+      expect(screen.getByText(/Doors at 7pm\./)).toBeInTheDocument();
       expect(screen.getByText(notice)).toBeInTheDocument();
-      expect(screen.queryByText(/Get tickets|RSVP for free|Choose tickets/)).toBeNull();
+      expect(screen.queryByText(/Get tickets|Count me in/)).toBeNull();
     },
   );
 
   it('keeps an actual event fetch failure distinct from closed sales', async () => {
     mockGet.mockRejectedValue(new Error('Gateway unavailable'));
-    render(await EventDetailPage({ params: Promise.resolve({ eventId: 'real-night' }) }));
-    expect(screen.getByText('Event temporarily unavailable')).toBeInTheDocument();
+    await renderPage({ params: Promise.resolve({ eventId: 'real-night' }) });
+    expect(screen.getByText('We can’t show this night right now')).toBeInTheDocument();
   });
 
   it('falls back honestly when venue and host lookups miss', async () => {
@@ -360,18 +378,18 @@ describe('EventDetailPage', () => {
       }
       return Promise.reject(new Error('not found'));
     });
-    render(await EventDetailPage({ params: Promise.resolve({ eventId: 'real-night' }) }));
+    await renderPage({ params: Promise.resolve({ eventId: 'real-night' }) });
 
     expect(screen.getByRole('heading', { level: 1, name: 'Real Night' })).toBeInTheDocument();
-    expect(screen.getByText('Venue TBA · Location unavailable')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Venue TBA/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/^\d.*Venue to be announced$/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Venue/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Host details unavailable')).not.toBeInTheDocument();
   });
 
   it('shows the same generic access form for private and unknown slugs', async () => {
     mockDetail(null);
-    render(await EventDetailPage({ params: Promise.resolve({ eventId: 'no-such-event' }) }));
-    expect(screen.getByRole('heading', { name: 'Private event access' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Have an event or private ticket code?')).toBeInTheDocument();
+    await renderPage({ params: Promise.resolve({ eventId: 'no-such-event' }) });
+    expect(screen.getByRole('heading', { name: 'Enter your code' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Your code')).toBeInTheDocument();
   });
 });

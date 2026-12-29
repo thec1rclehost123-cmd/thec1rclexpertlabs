@@ -3,6 +3,14 @@ import Link from 'next/link';
 
 import { savedEventPageSchema } from '@c1rcle/contracts/saved-events';
 
+import {
+  EventMessage,
+  EventMessageActions,
+  messageActionClass,
+  messageQuietActionClass,
+} from '@/features/event-detail/components/EventMessage';
+import { RetryButton } from '@/features/profile/components/RetryButton';
+import { loadSavedCards } from '@/features/saved-events/load-saved-cards';
 import { SavedEventsView } from '@/features/saved-events/SavedEventsView';
 import { requireGuestSession } from '@/lib/auth/require-session';
 import { forwardToGateway } from '@/lib/bff/gateway-proxy';
@@ -23,20 +31,25 @@ export default async function SavedEventsPage() {
     page = savedEventPageSchema.parse(await response.json());
   } catch {
     return (
-      <main className="mx-auto max-w-3xl px-5 pb-28 pt-36 text-white">
-        <h1 className="text-3xl font-bold">Saved events</h1>
-        <p className="mt-5 text-sm text-white/60">Your saved events could not be loaded.</p>
-        <Link
-          href="/profile/saved"
-          className="mt-3 inline-flex min-h-11 items-center text-sm underline"
-        >
-          Try again
-        </Link>
-        <Link href="/explore" className="mt-5 inline-flex min-h-11 items-center text-sm underline">
-          Explore events
-        </Link>
-      </main>
+      <EventMessage
+        title="We couldn’t load your saved events"
+        text="They’re still there. Try again in a moment."
+      >
+        <EventMessageActions>
+          <RetryButton className={messageActionClass} />
+          <Link href="/explore" className={messageQuietActionClass}>
+            Browse events
+          </Link>
+        </EventMessageActions>
+      </EventMessage>
     );
   }
-  return <SavedEventsView key={session.user.id} initial={page} />;
+  return (
+    <SavedEventsView
+      key={session.user.id}
+      initial={page}
+      cards={await loadSavedCards(page.items)}
+      now={new Date().getTime()}
+    />
+  );
 }

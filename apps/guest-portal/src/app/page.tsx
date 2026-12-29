@@ -1,13 +1,16 @@
-import Link from 'next/link';
-
+import ui from '@/components/ui/ui.module.css';
 import { loadExploreEvents } from '@/features/explore/explore-data';
-import { HomeBrowseByVenue } from '@/features/home/components/HomeBrowseByVenue';
-import { HomeEventCategories } from '@/features/home/components/HomeEventCategories';
-import { HomeFeaturedEvents } from '@/features/home/components/HomeFeaturedEvents';
+import styles from '@/features/home/components/Home.module.css';
+import { HomeFeatured } from '@/features/home/components/HomeFeatured';
 import { HomeGetApp } from '@/features/home/components/HomeGetApp';
 import { HomeHero } from '@/features/home/components/HomeHero';
-import { PhotoStringGallery } from '@/features/home/components/PhotoStringGallery';
-import { homeFixture } from '@/features/home/fixtures/home.fixture';
+import { HomeMoments } from '@/features/home/components/HomeMoments';
+import { HomeNights } from '@/features/home/components/HomeNights';
+import { HomeNotice } from '@/features/home/components/HomeNotice';
+import { HomeScenes } from '@/features/home/components/HomeScenes';
+import { HomeVenues } from '@/features/home/components/HomeVenues';
+import { FEATURED_COUNT, pickForYou, pickFree, pickVenues } from '@/features/home/home-sections';
+import { loadVenuePhotos } from '@/features/home/home-venue-photos';
 import { JsonLd } from '@/lib/seo/json-ld';
 import { buildPublicMetadata } from '@/lib/seo/metadata';
 import { absoluteUrl } from '@/lib/seo/site';
@@ -46,58 +49,39 @@ export default async function HomePage() {
     url: absoluteUrl('/'),
   };
 
-  return (
-    <div className="relative isolate overflow-x-clip bg-black text-white">
-      <div className="relative z-10">
-        <JsonLd data={[organization, website]} />
-        <HomeHero hero={homeFixture.hero} />
-        {discovery.kind === 'unavailable' ? (
-          <HomeDiscoveryState
-            title="Events temporarily unavailable"
-            description="We could not load the current event feed. Explore again in a moment."
-          />
-        ) : discovery.events.length === 0 ? (
-          <HomeDiscoveryState
-            title="Nothing published yet"
-            description="New public events will appear here as soon as hosts publish them."
-          />
-        ) : (
-          <HomeFeaturedEvents content={homeFixture.featured} events={discovery.events} />
-        )}
-        {discovery.kind === 'ready' && discovery.events.length > 0 ? (
-          <HomeBrowseByVenue events={discovery.events} />
-        ) : null}
-        {discovery.kind === 'ready' && discovery.events.length > 0 ? (
-          <HomeEventCategories events={discovery.events} />
-        ) : null}
-        <PhotoStringGallery />
-        <HomeGetApp />
-      </div>
-    </div>
-  );
-}
+  const { events } = discovery;
+  const venues = pickVenues(events);
+  const photos = await loadVenuePhotos(venues);
 
-function HomeDiscoveryState({ title, description }: { title: string; description: string }) {
   return (
-    <section
-      aria-labelledby="home-discovery-state-heading"
-      className="relative mx-auto max-w-[1280px] px-4 py-12 sm:px-6 sm:py-16 lg:px-8"
-    >
-      <div className="border-t border-white/10 py-10 text-center">
-        <h2
-          id="home-discovery-state-heading"
-          className="text-2xl font-bold tracking-tight sm:text-3xl"
-        >
-          {title}
-        </h2>
-        <p className="mx-auto mt-4 max-w-lg text-sm leading-6 text-white/60">{description}</p>
-        <Link
-          href="/explore"
-          className="mt-7 inline-flex min-h-11 items-center rounded-full bg-white px-6 py-3 text-xs font-black uppercase tracking-[0.2em] text-black"
-        >
-          Explore events
-        </Link>
-      </div>
-    </section>
+    <div className={`${ui['page'] ?? ''} ${styles['home'] ?? ''}`}>
+      <JsonLd data={[organization, website]} />
+      <HomeHero />
+      {events.length === 0 ? (
+        <HomeNotice kind={discovery.kind === 'unavailable' ? 'unavailable' : 'empty'} />
+      ) : (
+        <>
+          <HomeFeatured events={events.slice(0, FEATURED_COUNT)} />
+          <div className={styles['glow']}>
+            <HomeScenes events={events} />
+            <HomeNights
+              id="home-for-you-heading"
+              start="For"
+              accent="you"
+              events={pickForYou(events)}
+            />
+            <HomeNights
+              id="home-free-events-heading"
+              start="Free"
+              accent="events"
+              events={pickFree(events)}
+            />
+            <HomeVenues venues={venues} photos={photos} />
+          </div>
+        </>
+      )}
+      <HomeMoments />
+      <HomeGetApp />
+    </div>
   );
 }

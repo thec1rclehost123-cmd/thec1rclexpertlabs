@@ -5,14 +5,13 @@ import { ProfileEventCollection } from './ProfileEventCollection';
 
 import type { ProfileEventSummary } from '../types/profile.types';
 
-const events: ProfileEventSummary[] = Array.from({ length: 11 }, (_, index) => ({
+const events: ProfileEventSummary[] = Array.from({ length: 13 }, (_, index) => ({
   id: `event-${String(index + 1)}`,
   slug: `event-${String(index + 1)}`,
   title: `Event ${String(index + 1)}`,
   image: '/c1rcle-logo.webp',
   startsAt: '2026-11-01T18:00:00.000Z',
   venue: 'The Venue',
-  city: 'Pune',
   participationLabel: 'Confirmed',
 }));
 
@@ -21,15 +20,15 @@ describe('ProfileEventCollection', () => {
     render(<ProfileEventCollection events={events} label="Upcoming events" />);
 
     expect(screen.getByRole('link', { name: 'View Event 1' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View Event 10' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'View Event 11' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View Event 12' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View Event 13' })).not.toBeInTheDocument();
     expect(screen.getByText('1 / 2')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Previous upcoming events page' })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Next upcoming events page' }));
 
     expect(screen.queryByRole('link', { name: 'View Event 1' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View Event 11' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View Event 13' })).toBeInTheDocument();
     expect(screen.getByText('2 / 2')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Next upcoming events page' })).toBeDisabled();
   });

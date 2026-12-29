@@ -1,18 +1,32 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { createApiClient } from '@c1rcle/api-client';
 import { eventDtoSchema, paginatedSchema, venueDtoSchema } from '@c1rcle/contracts';
 
-import { deriveCategories, filterExploreEvents } from '../explore-filtering';
+import { EventCard } from '@/components/ui/EventCards';
+import { Icon } from '@/components/ui/Icon';
+import ui from '@/components/ui/ui.module.css';
+
+import {
+  categoryLabel,
+  countEvents,
+  deriveCategories,
+  filterExploreEvents,
+  isFreeEvent,
+  isNewYearsEve,
+  matchVenues,
+} from '../explore-filtering';
 import { deriveCities, toExploreEvent } from '../explore-mapping';
 
-import { ExploreEventCard } from './ExploreEventCard';
+import explore from './Explore.module.css';
+import { ExploreMessage, messageButtonClass } from './ExploreMessage';
+import styles from './Search.module.css';
+import { SearchCardsLoading, SearchPageFrame } from './SearchPageFrame';
 
-import type { ExploreCity, ExploreEvent } from '../types/explore.types';
+import type { ExploreCity, ExploreDateFilter, ExploreEvent } from '../types/explore.types';
 import type { VenueDto } from '@c1rcle/contracts';
 
 const searchClient = createApiClient({ maxRetries: 0, timeoutMs: 10_000 });
@@ -25,6 +39,8 @@ export function SearchExperienceClient({
   initialCity = '',
   initialCategory = '',
   initialWeekend = false,
+  initialNye = false,
+  initialFree = false,
 }: {
   events: readonly ExploreEvent[];
   cities: readonly ExploreCity[];
@@ -32,11 +48,18 @@ export function SearchExperienceClient({
   initialCity?: string;
   initialCategory?: string;
   initialWeekend?: boolean;
+  initialNye?: boolean;
+  initialFree?: boolean;
 }) {
   const [query, setQuery] = useState(initialQuery);
   const [city, setCity] = useState(initialCity);
   const [category, setCategory] = useState(initialCategory);
-  const [weekend, setWeekend] = useState(initialWeekend);
+  const [date, setDate] = useState<ExploreDateFilter>(
+    initialWeekend ? 'weekend' : initialNye ? 'nye' : 'any',
+  );
+  const [free, setFree] = useState(initialFree);
+  const [attempt, setAttempt] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [searchState, setSearchState] = useState<{
     query: string;
     status: 'idle' | 'loading' | 'ready' | 'error';
@@ -101,7 +124,7 @@ export function SearchExperienceClient({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, attempt]);
 
   const normalizedQuery = query.trim();
   const searchReady =
@@ -132,22 +155,20 @@ export function SearchExperienceClient({
       ]
     : cities;
 
-  function updateQuery(value: string) {
-    setQuery(value);
-  }
   useEffect(() => {
     const url = new URL(window.location.href);
     for (const [key, value] of [
       ['q', query],
       ['city', city],
       ['category', category],
-      ['date', weekend ? 'weekend' : ''],
+      ['date', date === 'any' ? '' : date],
+      ['free', free ? '1' : ''],
     ] as const) {
       if (value) url.searchParams.set(key, value);
       else url.searchParams.delete(key);
     }
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-  }, [query, city, category, weekend]);
+  }, [query, city, category, date, free]);
   const categories = useMemo(() => deriveCategories(resultEvents), [resultEvents]);
   const matches = useMemo(
     () =>
@@ -155,170 +176,243 @@ export function SearchExperienceClient({
         search: '',
         city,
         category,
-        date: weekend ? 'weekend' : 'any',
+        date,
         sort: 'soonest',
+        free,
       }),
-    [category, city, resultEvents, weekend],
+    [category, city, date, free, resultEvents],
   );
+  const venues = useMemo(() => matchVenues(resultEvents, query), [query, resultEvents]);
+  const filtered = Boolean(category || city || free) || date !== 'any';
+
+  // The pressed button can go away, so the keyboard stays in the search box.
+  function clear(withFilters: boolean) {
+    setQuery('');
+    if (withFilters) {
+      setCity('');
+      setCategory('');
+      setDate('any');
+      setFree(false);
+    }
+    inputRef.current?.focus();
+  }
+
+  const chips: { key: string; label: string; on: boolean; press: () => void }[] = [
+    {
+      key: 'weekend',
+      label: 'This weekend',
+      on: date === 'weekend',
+      press: () => {
+        setDate(date === 'weekend' ? 'any' : 'weekend');
+      },
+    },
+    // The mapping gives events without a type the word "Events", which says nothing as a chip.
+    ...categories
+      .filter((item) => item !== 'Events' || category === item)
+      .map((item) => ({
+        key: `type-${item}`,
+        label: categoryLabel(item),
+        on: category === item,
+        press: () => {
+          setCategory(category === item ? '' : item);
+        },
+      })),
+  ];
+  if (date === 'nye' || resultEvents.some((event) => isNewYearsEve(event.startsAt))) {
+    chips.push({
+      key: 'nye',
+      label: 'New Year’s Eve',
+      on: date === 'nye',
+      press: () => {
+        setDate(date === 'nye' ? 'any' : 'nye');
+      },
+    });
+  }
+  if (free || resultEvents.some(isFreeEvent)) {
+    chips.push({
+      key: 'free',
+      label: 'Free',
+      on: free,
+      press: () => {
+        setFree(!free);
+      },
+    });
+  }
+  for (const option of resultCities) {
+    if (option.value) {
+      chips.push({
+        key: `city-${option.value}`,
+        label: option.label,
+        on: city === option.value,
+        press: () => {
+          setCity(city === option.value ? '' : option.value);
+        },
+      });
+    }
+  }
+
+  const soon = events
+    .toSorted((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt))
+    .slice(0, 5);
 
   return (
-    <div className="guest-search relative min-h-screen overflow-hidden bg-[#070807] px-5 pb-28 pt-32 text-white sm:px-8 sm:pt-36 lg:px-12">
-      {events[0] ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[980px] overflow-hidden opacity-45 [mask-image:linear-gradient(to_bottom,black_0%,black_52%,transparent_100%)]"
-        >
-          <Image
-            src={events[0].image}
-            alt=""
-            fill
-            unoptimized
-            sizes="100vw"
-            className="scale-125 object-cover blur-[72px] saturate-150"
-          />
-        </div>
-      ) : null}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[980px] bg-gradient-to-b from-black/15 via-black/35 to-[#070807]"
-      />
-      <header className="mx-auto max-w-4xl text-center">
-        <h1 className="relative font-heading text-3xl font-bold tracking-[-0.045em] sm:text-4xl lg:text-[2.7rem]">
-          What are you in the mood for?
-        </h1>
-        <label className="relative mx-auto mt-7 flex min-h-14 max-w-[680px] items-center gap-3 rounded-full border border-white/20 bg-white/[0.09] px-5 shadow-[0_18px_60px_rgba(0,0,0,0.28)] backdrop-blur-md transition-colors focus-within:border-white/45 focus-within:bg-white/[0.12]">
-          <SearchIcon />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => {
-              updateQuery(event.target.value);
+    <SearchPageFrame>
+      <form
+        role="search"
+        action="/search"
+        onSubmit={(event) => {
+          // Results are already on the page. This only puts a phone's keyboard away.
+          event.preventDefault();
+          inputRef.current?.blur();
+        }}
+        className={styles['box']}
+      >
+        <Icon name="search" />
+        <input
+          ref={inputRef}
+          type="search"
+          name="q"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+          }}
+          placeholder="Search events, venues, and cities…"
+          aria-label="Search events, venues and cities"
+          autoComplete="off"
+          enterKeyHint="search"
+        />
+        {query ? (
+          <button
+            type="button"
+            onClick={() => {
+              clear(false);
             }}
-            placeholder="Search events, venues, and cities…"
-            aria-label="Search events, venues, cities, or categories"
-            className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-white/55 sm:text-base [&::-webkit-search-cancel-button]:hidden"
-          />
-          {query ? (
-            <button
-              type="button"
-              onClick={() => {
-                updateQuery('');
-              }}
-              aria-label="Clear search"
-              className="flex size-10 items-center justify-center rounded-full bg-white/10 text-xl hover:bg-white/20"
-            >
-              ×
-            </button>
-          ) : null}
-        </label>
-        <div
-          role="group"
-          aria-label="Quick search filters"
-          className="relative mx-auto mt-5 flex max-w-4xl flex-wrap justify-center gap-2.5"
+            aria-label="Clear search"
+            className={`${ui['round'] ?? ''} ${styles['clear'] ?? ''}`}
+          >
+            <Icon name="close" />
+          </button>
+        ) : null}
+      </form>
+      <div role="group" aria-label="Quick searches" className={styles['chips']}>
+        {chips.map((chip) => (
+          <button key={chip.key} type="button" aria-pressed={chip.on} onClick={chip.press}>
+            {chip.label}
+          </button>
+        ))}
+      </div>
+
+      {searchFailed ? (
+        <ExploreMessage
+          role="alert"
+          compact
+          title="Couldn’t search"
+          text="Check your connection and try again."
         >
           <button
             type="button"
             onClick={() => {
-              setWeekend((active) => !active);
+              setSearchState({ query: normalizedQuery, status: 'loading', events: [] });
+              setAttempt((count) => count + 1);
             }}
-            aria-pressed={weekend}
-            className={`min-h-10 rounded-full border px-4 text-xs font-semibold transition-colors backdrop-blur-sm ${weekend ? 'border-[#FF6842]/70 bg-[#FF6842]/85 text-white' : 'border-white/15 bg-white/[0.08] text-white/85 hover:bg-white/[0.14]'}`}
+            className={messageButtonClass}
           >
-            This weekend
+            Try again
           </button>
-          {categories.map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => {
-                setCategory(category === item ? '' : item);
-              }}
-              aria-pressed={category === item}
-              className={`min-h-10 rounded-full border px-4 text-xs font-semibold transition-colors backdrop-blur-sm ${category === item ? 'border-[#FF6842]/70 bg-[#FF6842]/85 text-white' : 'border-white/15 bg-white/[0.08] text-white/85 hover:bg-white/[0.14]'}`}
-            >
-              {item}
-            </button>
-          ))}
-          {resultCities
-            .filter((option) => option.value)
-            .map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => {
-                  setCity(city === option.value ? '' : option.value);
-                }}
-                aria-pressed={city === option.value}
-                className={`min-h-10 rounded-full border px-4 text-xs font-semibold transition-colors backdrop-blur-sm ${city === option.value ? 'border-[#FF6842]/70 bg-[#FF6842]/85 text-white' : 'border-white/15 bg-white/[0.08] text-white/85 hover:bg-white/[0.14]'}`}
-              >
-                {option.label}
-              </button>
-            ))}
-        </div>
-      </header>
+        </ExploreMessage>
+      ) : searchLoading ? (
+        <section className={styles['found']}>
+          <SearchCardsLoading label="Searching…" />
+        </section>
+      ) : (
+        <>
+          {matches.length > 0 ? (
+            <section className={styles['found']}>
+              <h2 className={styles['subtitle']}>
+                <span role="status">
+                  {normalizedQuery || filtered ? countEvents(matches.length) : 'Upcoming events'}
+                </span>
+              </h2>
+              <div className={explore['grid']}>
+                {matches.map((event) => (
+                  <EventCard key={event.id} event={event} />
+                ))}
+              </div>
+            </section>
+          ) : null}
 
-      <section
-        aria-live="polite"
-        aria-labelledby="search-results-heading"
-        className="relative mx-auto mt-16 max-w-[1500px] sm:mt-20"
-      >
-        <h2
-          id="search-results-heading"
-          className="mb-7 text-center font-heading text-lg font-semibold tracking-[-0.02em] text-white/85 sm:mb-8 sm:text-xl"
-        >
-          {query || category || weekend || city ? 'Search Results' : 'Upcoming Events'}
-        </h2>
-        {searchLoading ? (
-          <p role="status" className="text-center text-sm text-white/55">
-            Searching public events…
-          </p>
-        ) : searchFailed ? (
-          <p role="alert" className="text-center text-sm text-white/55">
-            Search is temporarily unavailable. Try again in a moment.
-          </p>
-        ) : matches.length ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5">
-            {matches.map((event) => (
-              <ExploreEventCard key={event.id} event={event} />
-            ))}
-          </div>
-        ) : (
-          <div className="rounded-3xl border border-white/10 bg-white/[0.04] px-6 py-16 text-center">
-            <h3 className="font-heading text-2xl font-bold">No events found</h3>
-            <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-white/55">
-              Try another search, clear a filter, or browse all public events.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                updateQuery('');
-                setCity('');
-                setCategory('');
-                setWeekend(false);
-              }}
-              className="mt-6 min-h-11 rounded-full bg-white px-6 text-xs font-black uppercase tracking-wider text-black"
-            >
-              Clear search
-            </button>
-          </div>
-        )}
-        <Link href="/explore" className="sr-only">
-          Return to Explore
-        </Link>
-      </section>
-    </div>
-  );
-}
+          {matches.length === 0 && (filtered || venues.length === 0) ? (
+            <section>
+              <div className={styles['nothing']}>
+                <div role="status">
+                  <h2>
+                    {normalizedQuery
+                      ? `No results for “${normalizedQuery}”`
+                      : filtered
+                        ? 'No events match'
+                        : 'No events yet'}
+                  </h2>
+                  <p>
+                    {soon.length === 0
+                      ? 'Check back soon for new nights.'
+                      : normalizedQuery
+                        ? 'Check the spelling, or pick one of the nights below.'
+                        : 'Pick one of the nights below.'}
+                  </p>
+                </div>
+                {filtered ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clear(true);
+                    }}
+                    className={ui['grey']}
+                  >
+                    Clear filters
+                  </button>
+                ) : null}
+              </div>
+              {soon.length > 0 ? (
+                <>
+                  <h2 className={styles['subtitle']}>Upcoming events</h2>
+                  <div className={explore['grid']}>
+                    {soon.map((event) => (
+                      <EventCard key={event.id} event={event} />
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </section>
+          ) : null}
 
-function SearchIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="size-5 shrink-0 fill-none stroke-white/55 stroke-2"
-    >
-      <circle cx="11" cy="11" r="6.5" />
-      <path d="m16 16 4 4" />
-    </svg>
+          {venues.length > 0 ? (
+            <section className={styles['venues']}>
+              <h2 className={styles['venuesTitle']}>Venues</h2>
+              <div className={styles['venueList']}>
+                {venues.map((venue) => (
+                  <Link
+                    key={venue.slug}
+                    href={`/venue/${encodeURIComponent(venue.slug)}`}
+                    className={styles['venue']}
+                  >
+                    <span aria-hidden="true" className={styles['venueMark']}>
+                      {venue.name.replace(/^the /i, '').slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className={styles['venueWords']}>
+                      <span>{venue.name}</span>
+                      <span>{venue.city ? `Venue, ${venue.city}` : 'Venue'}</span>
+                    </span>
+                    <Icon name="next" />
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </>
+      )}
+      <Link href="/explore" className={ui['hidden']}>
+        Back to Explore
+      </Link>
+    </SearchPageFrame>
   );
 }

@@ -6,6 +6,13 @@ import { createApiClient, isApiClientError } from '@c1rcle/api-client';
 import { opaqueIdSchema } from '@c1rcle/contracts';
 import { socialGuestlistSchema } from '@c1rcle/contracts/guest-social';
 
+import {
+  EventMessage,
+  EventMessageActions,
+  messageActionClass,
+  messageQuietActionClass,
+} from '@/features/event-detail/components/EventMessage';
+import { RetryButton } from '@/features/profile/components/RetryButton';
 import { SocialGuestlistClient } from '@/features/social/SocialGuestlistClient';
 import { requireGuestSession } from '@/lib/auth/require-session';
 import { buildPrivateMetadata } from '@/lib/seo/metadata';
@@ -34,17 +41,21 @@ export default async function SocialGuestlistPage({
   } catch (error) {
     const disabled = isApiClientError(error) && error.status === 404;
     return (
-      <section className="mx-auto max-w-xl px-5 pb-24 pt-36 text-white">
-        <h1 className="text-2xl font-semibold">Guestlist unavailable</h1>
-        <p className="mt-4 text-sm leading-6 text-white/60">
-          {disabled
-            ? 'This event is not sharing a social guestlist.'
-            : 'Verify your Guest account and complete onboarding to view social guestlists. If you already have access, try refreshing.'}
-        </p>
-        <Link href="/explore" className="mt-5 inline-flex min-h-11 items-center underline">
-          Explore events
-        </Link>
-      </section>
+      <EventMessage
+        title={disabled ? 'No list for this night' : 'We couldn’t open this list'}
+        text={
+          disabled
+            ? 'This night isn’t sharing who’s going.'
+            : 'You need a verified account that’s fully set up. If yours is, try again in a moment.'
+        }
+      >
+        <EventMessageActions>
+          {disabled ? null : <RetryButton className={messageActionClass} />}
+          <Link href="/explore" className={disabled ? messageActionClass : messageQuietActionClass}>
+            Browse events
+          </Link>
+        </EventMessageActions>
+      </EventMessage>
     );
   }
   return <SocialGuestlistClient initial={data} />;

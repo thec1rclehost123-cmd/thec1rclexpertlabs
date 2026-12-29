@@ -1,0 +1,121 @@
+.sx-gl {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1180px;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      ellipse 50% 380px at 50% 190px,
+      rgba(255, 107, 63, 0.6),
+      rgba(178, 72, 41, 0.3) 46%,
+      rgba(0, 0, 0, 0) 78%
+    ),
+    radial-gradient(ellipse 44% 440px at 84% 620px, rgba(214, 88, 50, 0.44), rgba(0, 0, 0, 0) 74%),
+    radial-gradient(ellipse 38% 400px at 10% 700px, rgba(150, 61, 35, 0.34), rgba(0, 0, 0, 0) 74%);
+  animation: sxgl 7s ease-in-out;
+}
+@media (min-height: 1500px), (min-width: 3000px) {
+  .sx-gl {
+    animation: none;
+  }
+}
+@keyframes sxgl {
+  from {
+    opacity: 0.78;
+  }
+}
+.sx-g {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 26px;
+}
+.sx-l {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 28px;
+  margin-top: 14px;
+}
+.sx-r {
+  transition: background 0.2s;
+}
+.sx-r:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+.sx-b {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 664px;
+  height: 60px;
+  box-sizing: border-box;
+  margin: 26px auto 0;
+  padding: 0 8px 0 22px;
+  border-radius: 30px;
+  background: rgba(48, 46, 46, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+.sx-b:focus-within {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+.sx-b input {
+  flex: 1;
+  min-width: 0;
+  height: 60px;
+  border: 0;
+  outline: 0 !important;
+  background: none;
+  color: #fff;
+  font-family: inherit;
+  font-size: 18px;
+}
+.sx-b input::placeholder {
+  color: #b4b4b4;
+}
+@container ev (max-width:1099px) {
+  [data-chips] {
+    max-width: 700px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+@container ev (max-width:1159px) {
+  .sx-g {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container ev (max-width:859px) {
+  .sx-gl {
+    background:
+      radial-gradient(
+        ellipse 100% 360px at 50% 200px,
+        rgba(255, 107, 63, 0.56),
+        rgba(178, 72, 41, 0.28) 46%,
+        rgba(0, 0, 0, 0) 78%
+      ),
+      radial-gradient(
+        ellipse 80% 380px at 100% 760px,
+        rgba(206, 84, 48, 0.28),
+        rgba(0, 0, 0, 0) 74%
+      );
+  }
+  .sx-s {
+    padding-top: 44px !important;
+  }
+  .sx-g {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .sx-l {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container ev (min-width:600px) and (max-width:859px) {
+  .sx-g {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

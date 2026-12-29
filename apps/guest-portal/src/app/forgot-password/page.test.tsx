@@ -12,8 +12,8 @@ vi.mock('@c1rcle/auth', () => ({ requestPasswordReset: vi.fn() }));
 const mockRequest = vi.mocked(requestPasswordReset);
 
 function submit(email: string) {
-  fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: email } });
-  fireEvent.click(screen.getByRole('button', { name: /send reset link/i }));
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: email } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send link' }));
 }
 
 describe('ForgotPasswordClient', () => {
@@ -27,9 +27,7 @@ describe('ForgotPasswordClient', () => {
 
     submit('ghost@x.com');
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      /if an account exists for that email/i,
-    );
+    expect(await screen.findByRole('status')).toHaveTextContent(/if ghost@x.com has an account/i);
     expect(mockRequest).toHaveBeenCalledWith('ghost@x.com');
   });
 

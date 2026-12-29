@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiClientError } from '@c1rcle/api-client';
+
 import ConfirmationPage from './page';
 
 import type { OrderDto } from '@c1rcle/contracts';
@@ -11,12 +13,18 @@ const mocks = vi.hoisted(() => ({
     throw new Error('NEXT_NOT_FOUND');
   }),
 }));
-vi.mock('@c1rcle/api-client', () => ({ createApiClient: () => ({ get: mocks.get }) }));
+vi.mock('@c1rcle/api-client', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  createApiClient: () => ({ get: mocks.get }),
+}));
 vi.mock('next/headers', () => ({
   cookies: () =>
     Promise.resolve({ getAll: () => [{ name: 'session', value: 'synthetic-owner-session' }] }),
 }));
-vi.mock('next/navigation', () => ({ notFound: mocks.notFound }));
+vi.mock('next/navigation', () => ({
+  notFound: mocks.notFound,
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 const order: OrderDto = {
   id: 'order-compensated',
   bookingReference: 'C1-00000-00000-00000-00000',
@@ -64,13 +72,14 @@ describe('owner financial confirmation when public event details are unavailable
       .mockResolvedValueOnce(order)
       .mockRejectedValueOnce(new Error('public event not found'));
     render(await ConfirmationPage({ params: Promise.resolve({ id: order.id }) }));
-    expect(screen.getByRole('heading', { name: 'Refund processing' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Your refund is being checked' }),
+    ).toBeInTheDocument();
     expect(screen.getByText('Refund pending')).toBeInTheDocument();
-    expect(screen.getByText('Your booking')).toBeInTheDocument();
-    expect(screen.getByText(/Event details are unavailable/)).toBeInTheDocument();
-    expect(screen.queryByText('Date & Time')).not.toBeInTheDocument();
-    expect(screen.queryByText('Venue')).not.toBeInTheDocument();
-    expect(screen.queryByText('View in My Tickets')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Your booking' })).toBeInTheDocument();
+    expect(screen.queryByText('Address')).not.toBeInTheDocument();
+    expect(screen.queryByText('Event details unavailable')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^View ticket/ })).not.toBeInTheDocument();
     expect(mocks.notFound).not.toHaveBeenCalled();
     expect(mocks.get).toHaveBeenNthCalledWith(
       1,
@@ -88,5 +97,19 @@ describe('owner financial confirmation when public event details are unavailable
     ).rejects.toThrow('NEXT_NOT_FOUND');
     expect(mocks.notFound).toHaveBeenCalledTimes(1);
     expect(mocks.get).toHaveBeenCalledTimes(1);
+  });
+  it('offers another try when the server is down instead of saying the booking is missing', async () => {
+    const down = new ApiClientError({
+      code: 'server',
+      message: 'down',
+      status: 503,
+      requestId: undefined,
+      fieldErrors: undefined,
+    });
+    mocks.get.mockRejectedValueOnce(down);
+    await expect(ConfirmationPage({ params: Promise.resolve({ id: 'order-1' }) })).rejects.toBe(
+      down,
+    );
+    expect(mocks.notFound).not.toHaveBeenCalled();
   });
 });

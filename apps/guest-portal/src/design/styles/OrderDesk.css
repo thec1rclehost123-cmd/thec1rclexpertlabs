@@ -1,0 +1,88 @@
+.od {
+  container: od / inline-size;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  color: #fff;
+}
+.od-in::placeholder {
+  color: #d0c8c6;
+  opacity: 1;
+}
+.od-pal {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.od-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 26px;
+}
+.od-fan {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: -20px -24px -14px;
+  padding: 0 24px;
+}
+.od-fan::-webkit-scrollbar,
+.od-pal::-webkit-scrollbar {
+  display: none;
+}
+@container od (max-width:520px) {
+  .od-pal {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -16px;
+    padding: 0 16px;
+  }
+  .od-pal > * {
+    flex: 0 0 76px;
+  }
+  .od-pal img {
+    margin-top: 4px !important;
+  }
+  .od-tel {
+    margin-top: 22px !important;
+  }
+  .od-link {
+    margin-top: 8px !important;
+    min-height: 52px !important;
+  }
+  .od-for {
+    display: none !important;
+  }
+  .od-says {
+    margin: 24px 6px 20px !important;
+    min-height: 0 !important;
+  }
+  .od-h {
+    font-size: 26px !important;
+  }
+  .od-fan {
+    margin: -20px -16px -14px;
+    padding: 0 16px;
+  }
+  .od-pad {
+    padding: 22px 20px 34px !important;
+  }
+}
+@container ev (max-width:859px) {
+  .od-send {
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100vh - 112px);
+  }
+  .od-says {
+    margin-top: auto !important;
+    padding-top: 16px;
+  }
+}
+@keyframes odin {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}

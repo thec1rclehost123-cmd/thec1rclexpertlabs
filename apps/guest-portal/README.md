@@ -44,6 +44,7 @@ src/
   components/   Components specific to THIS application
   features/     Feature modules (co-located UI, hooks and schemas)
   lib/          App-local helpers and identity (title, navigation)
+  design/       The approved design on sample data, at /design (see docs/design-pages.md)
 e2e/            Playwright specs
 ```
 

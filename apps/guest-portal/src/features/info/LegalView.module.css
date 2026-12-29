@@ -1,0 +1,157 @@
+/* Same as src/design/pages/Legal.jsx. */
+.wrap {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 1296px;
+  margin: 0 auto;
+  padding: 120px 16px 104px;
+}
+.heading {
+  font-family: var(--font-inter), Inter, sans-serif;
+  font-size: clamp(40px, 7vw, 104px);
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  line-height: 0.88;
+  text-transform: uppercase;
+}
+.updated {
+  margin-top: 18px;
+  color: #c8c8c8;
+  font-size: 16px;
+}
+.switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 20px;
+}
+.switch a {
+  display: inline-flex;
+  align-items: center;
+  height: 46px;
+  padding: 0 15px;
+  border-radius: 23px;
+  background: rgb(255 255 255 / 12%);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.switch a[aria-current] {
+  background: #fff;
+  color: #000;
+}
+.columns {
+  padding-top: 36px;
+}
+.contents {
+  display: none;
+}
+.short {
+  padding: 28px 30px 30px;
+  border-radius: 28px;
+  background: #ff6b3f;
+  color: #000;
+}
+.short h2 {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+}
+.short div {
+  margin-top: 16px;
+}
+.short h3 {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.short p {
+  font-size: 18px;
+  line-height: 1.45;
+}
+.part {
+  scroll-margin-top: 110px;
+}
+.body > * + * {
+  margin-top: 44px;
+}
+.part h2,
+.pending h2 {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  line-height: 1.15;
+}
+.part p,
+.pending p {
+  margin-top: 12px;
+  color: #d6d6d6;
+  font-size: 17px;
+  line-height: 1.55;
+}
+.pending {
+  padding: 26px 24px;
+  border-radius: 28px;
+  background: #151515;
+}
+.pending a {
+  margin-top: 22px;
+}
+.cover {
+  margin-top: 16px;
+  border-bottom: 1px solid rgb(255 255 255 / 20%);
+}
+.cover li {
+  padding: 15px 0;
+  border-top: 1px solid rgb(255 255 255 / 20%);
+  color: #d6d6d6;
+  font-size: 17px;
+}
+
+@media (min-width: 860px) {
+  .wrap {
+    padding: 128px 48px 104px;
+  }
+  .switch {
+    gap: 8px;
+    margin-top: 30px;
+  }
+  .switch a {
+    padding: 0 22px;
+  }
+  .columns {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 56px;
+    padding-top: 64px;
+  }
+  .contents {
+    position: sticky;
+    top: 112px;
+    display: block;
+    align-self: start;
+  }
+  .contents a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px 0;
+    color: #c8c8c8;
+    font-size: 16px;
+    line-height: 1.35;
+  }
+  .contents a:hover {
+    color: #fff;
+  }
+  .body {
+    grid-column: 2;
+  }
+}
+@media (min-width: 1160px) {
+  .columns {
+    grid-template-columns: 280px minmax(0, 680px);
+    gap: 120px;
+  }
+}

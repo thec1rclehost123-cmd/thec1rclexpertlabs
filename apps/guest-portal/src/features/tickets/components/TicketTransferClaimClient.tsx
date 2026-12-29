@@ -1,15 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 
 import { useSession } from '@c1rcle/auth';
 import { ticketTransferPreviewSchema } from '@c1rcle/contracts';
-import { useMounted } from '@c1rcle/hooks';
-import { Dialog } from '@c1rcle/ui';
 
+import {
+  formatEventDay,
+  formatEventTime,
+  formatShortDay,
+} from '@/features/event-detail/event-detail-format';
 import { bffClient } from '@/lib/bff/bff-client';
 import { csrfHeaders } from '@/lib/bff/csrf';
 
@@ -19,17 +20,13 @@ import {
   declineTicketTransferResponseSchema,
 } from '../transfer-api';
 
+import { PassScreen } from './PassScreen';
+import styles from './PassScreen.module.css';
+
 import type { TicketTransferPreview } from '@c1rcle/contracts';
 
-const primary =
-  'inline-flex min-h-11 items-center justify-center rounded-full bg-white px-6 text-sm font-semibold text-black disabled:opacity-40';
-const secondary =
-  'inline-flex min-h-11 items-center justify-center rounded-full border border-white/20 px-5 text-sm text-white/70 disabled:opacity-40';
-
 export function TicketTransferClaimClient({ transferId }: { transferId: string }) {
-  const router = useRouter();
-  const mounted = useMounted();
-  const { isAuthenticated, isLoading } = useSession();
+  const { isAuthenticated, isLoading, user } = useSession();
   const [preview, setPreview] = useState<TicketTransferPreview | null>(null);
   const [readState, setReadState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -99,136 +96,201 @@ export function TicketTransferClaimClient({ transferId }: { transferId: string }
   }
   const accepted = resolved === 'accepted' || preview?.status === 'accepted';
   const declined = resolved === 'declined' || preview?.status === 'declined';
-  if (!mounted) return null;
-  return createPortal(
-    <Dialog
-      open
-      onClose={() => {
-        router.replace('/tickets');
-      }}
-      title={accepted ? 'Ticket accepted' : declined ? 'Invitation declined' : 'Ticket invitation'}
-      className="max-w-xl rounded-2xl border-white/15 bg-[#0a0a0a] p-5 text-white shadow-2xl sm:p-7"
-    >
-      <div className="space-y-5">
-        {isLoading ? (
-          <p role="status" className="text-sm text-white/60">
-            Checking your sign-in…
-          </p>
-        ) : !isAuthenticated ? (
-          <>
-            <p className="text-sm leading-6 text-white/60">
-              Sign in with the verified email address this ticket was sent to.
-            </p>
-            <Link
-              href={`/login?next=${encodeURIComponent(`/ticket-transfer/${transferId}`)}`}
-              className={primary}
-            >
-              Sign in to continue
-            </Link>
-          </>
-        ) : readState === 'failed' ? (
-          <>
-            <p role="alert" className="text-sm leading-6 text-white/60">
-              This invitation is unavailable or does not match your verified account.
-            </p>
-            <button
-              type="button"
-              className={secondary}
-              onClick={() => {
-                setReadState('loading');
-                setAttempt((value) => value + 1);
-              }}
-            >
-              Try again
-            </button>
-          </>
-        ) : !preview ? (
-          <p role="status" className="text-sm text-white/55">
-            Loading invitation…
-          </p>
-        ) : (
-          <>
-            <div className="border-b border-white/10 pb-5">
-              <h3 className="text-xl font-semibold">{formatEventTitle(preview.eventTitle)}</h3>
-              <p className="mt-2 text-sm text-white/65">{preview.tierName} ×1</p>
-              {preview.startsAt ? (
-                <p className="mt-1 text-xs text-white/50">
-                  {new Date(preview.startsAt).toLocaleString('en-IN', {
-                    timeZone: 'Asia/Kolkata',
-                    dateStyle: 'medium',
-                    timeStyle: 'short',
-                  })}{' '}
-                  IST
-                </p>
-              ) : null}
-              <p className="mt-3 text-sm text-white/55">Shared by {preview.senderName}</p>
-            </div>
-            {accepted ? (
-              <>
-                <p role="status" className="text-sm leading-6 text-white/65">
-                  Ticket accepted. The previous entry code has been replaced.
-                </p>
-                <button
-                  type="button"
-                  className={primary}
-                  onClick={() => {
-                    router.replace('/tickets');
-                  }}
-                >
-                  View my tickets
-                </button>
-              </>
-            ) : declined ? (
-              <p role="status" className="text-sm leading-6 text-white/65">
-                Invitation declined. The ticket stays with its current holder.
-              </p>
-            ) : !preview.canAccept ? (
-              <p role="status" className="text-sm leading-6 text-white/60">
-                {preview.unavailableReason ?? 'This invitation is no longer available.'}
-              </p>
-            ) : (
-              <>
-                <p className="text-sm leading-6 text-white/60">
-                  Accepting moves this ticket to your account and replaces the sender’s entry code.
-                </p>
-                <p className="text-xs text-white/45">
-                  Invitation expires{' '}
-                  {new Date(preview.expiresAt).toLocaleString('en-IN', {
-                    timeZone: 'Asia/Kolkata',
-                    dateStyle: 'medium',
-                    timeStyle: 'short',
-                  })}{' '}
-                  IST
-                </p>
-                <div className="flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    className={primary}
-                    disabled={busy !== null}
-                    onClick={() => void accept()}
-                  >
-                    {busy === 'accept' ? 'Accepting…' : 'Accept ticket'}
-                  </button>
-                  <button
-                    type="button"
-                    className={secondary}
-                    disabled={busy !== null}
-                    onClick={() => void decline()}
-                  >
-                    {busy === 'decline' ? 'Declining…' : 'Decline invitation'}
-                  </button>
-                </div>
-              </>
-            )}
-            {error ? (
-              <p role="alert" className="text-sm leading-6 text-red-300">
-                This invitation is unavailable or does not match your verified account.
-              </p>
-            ) : null}
-          </>
-        )}
-      </div>
-    </Dialog>,
-    document.body,
+  const explore = (
+    <Link href="/explore" className={styles['main']}>
+      Find another event
+    </Link>
   );
+
+  if (isLoading || (isAuthenticated && readState === 'loading'))
+    return (
+      <PassScreen
+        look="loading"
+        lettering=""
+        stub=""
+        stubNote=""
+        title="Opening your pass"
+        text={<p>This takes a second.</p>}
+      />
+    );
+  if (!isAuthenticated)
+    return (
+      <PassScreen
+        lettering="Your pass"
+        stub="For you"
+        stubNote="One entry"
+        title="Someone sent you a pass"
+        text={<p>Log in with the email it was sent to, and it’s yours to claim.</p>}
+      >
+        <div className={styles['buttons']}>
+          <Link
+            href={`/login?next=${encodeURIComponent(`/ticket-transfer/${transferId}`)}`}
+            className={styles['main']}
+          >
+            Log in to claim
+          </Link>
+        </div>
+      </PassScreen>
+    );
+  if (readState === 'failed' || !preview)
+    return (
+      <PassScreen
+        look="grey"
+        announce="alert"
+        lettering="No entry"
+        stub="Not open"
+        stubNote="One entry"
+        title="We can’t open this pass"
+        text={
+          <p>
+            It may be used or taken back, or it was sent to another email. This account does not
+            match it.
+          </p>
+        }
+      >
+        <div className={styles['buttons']}>
+          <button
+            type="button"
+            className={styles['main']}
+            onClick={() => {
+              setReadState('loading');
+              setAttempt((value) => value + 1);
+            }}
+          >
+            Try again
+          </button>
+          <Link href="/explore" className={styles['other']}>
+            Find another event
+          </Link>
+        </div>
+      </PassScreen>
+    );
+
+  const sender = preview.senderName;
+  const eventTitle = formatEventTitle(preview.eventTitle);
+  const ticket = { lettering: eventTitle, stubNote: preview.tierName };
+  const claimedBy = user ? user.displayName.trim() : '';
+  const facts = (
+    <p className={styles['facts']}>
+      {eventTitle}
+      {preview.startsAt ? (
+        <>
+          <br />
+          {formatEventDay(preview.startsAt)}, {formatEventTime(preview.startsAt)}
+        </>
+      ) : null}
+    </p>
+  );
+  if (accepted)
+    return (
+      <PassScreen
+        {...ticket}
+        focusTitle={resolved === 'accepted'}
+        stub={claimedBy === '' ? 'Yours' : claimedBy}
+        title="It’s yours"
+        text={
+          <>
+            <p>Your QR code is in Tickets. {sender}’s code for this pass has stopped working.</p>
+            {facts}
+          </>
+        }
+      >
+        <div className={styles['buttons']}>
+          <Link href="/tickets" replace className={styles['main']}>
+            Go to my tickets
+          </Link>
+        </div>
+      </PassScreen>
+    );
+  if (declined)
+    return (
+      <PassScreen
+        {...ticket}
+        look="grey"
+        focusTitle={resolved === 'declined'}
+        stub="Sent back"
+        title={`Sent back to ${sender}`}
+        text={<p>The pass stays with {sender}.</p>}
+      >
+        <div className={styles['buttons']}>{explore}</div>
+      </PassScreen>
+    );
+  if (!preview.canAccept) {
+    const [stub, title, text] = unavailable(preview);
+    return (
+      <PassScreen {...ticket} look="grey" stub={stub} title={title} text={<p>{text}</p>}>
+        <div className={styles['buttons']}>{explore}</div>
+      </PassScreen>
+    );
+  }
+  return (
+    <PassScreen
+      {...ticket}
+      stub="For you"
+      title={`${sender} sent you a pass`}
+      text={
+        <>
+          <p>Claim it and the QR code moves to your tickets.</p>
+          {facts}
+          <p>
+            Claim it by {formatEventTime(preview.expiresAt)}, {formatShortDay(preview.expiresAt)}.
+          </p>
+        </>
+      }
+    >
+      {error ? (
+        <p role="alert" className={styles['problem']}>
+          That didn’t work. The pass may be gone, or this account does not match it.
+        </p>
+      ) : null}
+      <div className={styles['buttons']}>
+        <button
+          type="button"
+          className={styles['main']}
+          disabled={busy !== null}
+          onClick={() => void accept()}
+        >
+          {busy === 'accept' ? 'Claiming…' : 'Claim pass'}
+        </button>
+        <button
+          type="button"
+          className={styles['other']}
+          disabled={busy !== null}
+          onClick={() => void decline()}
+        >
+          {busy === 'decline' ? 'Sending back…' : 'No thanks'}
+        </button>
+      </div>
+    </PassScreen>
+  );
+}
+
+/** Stub, title and text for a pass that can't be claimed. */
+function unavailable(preview: TicketTransferPreview): readonly [string, string, string] {
+  const sender = preview.senderName;
+  switch (preview.status) {
+    case 'expired':
+      return ['Expired', 'This pass ran out of time', `Ask ${sender} to send it again.`];
+    case 'cancelled':
+      return [
+        'Taken back',
+        `${sender} took this pass back`,
+        `Ask ${sender} to send it again if that was a mistake.`,
+      ];
+    case 'frozen':
+      return [
+        'On hold',
+        'This pass is on hold',
+        preview.unavailableReason ?? 'It can’t be claimed right now. Try again later.',
+      ];
+    case 'pending':
+    case 'accepted':
+    case 'declined':
+    default:
+      return [
+        'Not open',
+        'You can’t claim this pass',
+        preview.unavailableReason ?? `Ask ${sender} to send it again.`,
+      ];
+  }
 }

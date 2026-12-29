@@ -2,26 +2,28 @@
 
 import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { authButtonClass, authErrorClass, authInputClass } from './AuthShell';
+import styles from './auth.module.css';
+import { AuthField } from './AuthField';
 
 const RESEND_WAIT_SECONDS = 30;
 
 /** Entry of a 6-digit one-time code that has just been sent, with a paced resend. */
 export function CodeStep({
-  label,
-  emptyMessage,
   submitLabel,
   pendingLabel,
+  resendWait = RESEND_WAIT_SECONDS,
+  firstWait = resendWait,
   onSubmit,
   onResend,
   describeError,
   children,
 }: {
-  readonly label: string;
-  readonly emptyMessage: string;
   readonly submitLabel: string;
   readonly pendingLabel: string;
-  /** Leaves the page on success, so the form stays busy once this resolves. */
+  readonly resendWait?: number;
+  /** Seconds left when this opens, if the last code was sent a while ago. */
+  readonly firstWait?: number;
+  /** Leaves this step on success, so the form stays busy once this resolves. */
   readonly onSubmit: (code: string) => Promise<void>;
   readonly onResend: () => Promise<void>;
   readonly describeError: (error: unknown, action: 'submit' | 'send') => string;
@@ -32,7 +34,7 @@ export function CodeStep({
   const [pending, setPending] = useState<'submit' | 'send' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [resent, setResent] = useState(false);
-  const [wait, setWait] = useState(RESEND_WAIT_SECONDS);
+  const [wait, setWait] = useState(firstWait);
 
   useEffect(() => {
     codeInput.current?.focus();
@@ -53,7 +55,7 @@ export function CodeStep({
     if (pending) return;
     setResent(false);
     if (code.length !== 6) {
-      setError(emptyMessage);
+      setError('Enter all 6 digits.');
       codeInput.current?.focus();
       return;
     }
@@ -76,7 +78,7 @@ export function CodeStep({
       await onResend();
       setCode('');
       setResent(true);
-      setWait(RESEND_WAIT_SECONDS);
+      setWait(resendWait);
       codeInput.current?.focus();
     } catch (caught) {
       setError(describeError(caught, 'send'));
@@ -92,48 +94,47 @@ export function CodeStep({
         onSubmit={(event) => {
           void submit(event);
         }}
-        className="space-y-5"
       >
-        <label className="block text-sm text-white/70">
-          {label}
-          <input
-            ref={codeInput}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            required
-            aria-invalid={error !== null}
-            aria-describedby={error ? 'one-time-code-error' : undefined}
-            value={code}
-            onChange={(event) => {
-              // Pasted codes can carry spaces or dashes.
-              setCode(event.target.value.replace(/\D/g, '').slice(0, 6));
-              setError(null);
-            }}
-            className={`${authInputClass} mt-2 tracking-[0.4em]`}
-          />
-        </label>
+        <AuthField
+          ref={codeInput}
+          id="one-time-code"
+          label="Code"
+          first
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          enterKeyHint="go"
+          required
+          bad={error !== null}
+          aria-describedby={error ? 'one-time-code-error' : undefined}
+          value={code}
+          onChange={(event) => {
+            // Pasted codes can carry spaces or dashes.
+            setCode(event.target.value.replace(/\D/g, '').slice(0, 6));
+            setError(null);
+          }}
+        />
         {error !== null && (
-          <p id="one-time-code-error" role="alert" className={authErrorClass}>
+          <p id="one-time-code-error" role="alert" className={styles['error']}>
             {error}
           </p>
         )}
         {resent && (
-          <p role="status" className="text-sm text-white/70">
+          <p role="status" className={styles['hint']}>
             New code sent. Only the latest one works.
           </p>
         )}
-        <button type="submit" className={authButtonClass} disabled={pending !== null}>
+        <button type="submit" className={styles['go']} aria-disabled={pending !== null}>
           {pending === 'submit' ? pendingLabel : submitLabel}
         </button>
       </form>
-      <div className="mt-6 flex flex-col items-start gap-3 text-sm text-white/55">
+      <div className={styles['links']}>
         <button
           type="button"
           disabled={pending !== null || wait > 0}
           onClick={() => {
             void resend();
           }}
-          className="underline hover:text-white disabled:no-underline disabled:hover:text-white/55"
+          className={styles['link']}
         >
           {pending === 'send'
             ? 'Sending…'

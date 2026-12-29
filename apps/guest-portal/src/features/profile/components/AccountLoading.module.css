@@ -1,0 +1,74 @@
+.circle {
+  width: 132px;
+  height: 132px;
+  margin: 0 auto;
+  border-radius: 50%;
+}
+.name {
+  width: 220px;
+  height: 46px;
+  margin: 16px auto 0;
+}
+.pill {
+  width: 240px;
+  height: 52px;
+  margin: 30px auto 52px;
+  border-radius: 26px;
+}
+.line {
+  width: 200px;
+  height: 30px;
+}
+.wide {
+  height: 440px;
+  margin: 24px 0 52px;
+  border-radius: 26px;
+}
+.poster {
+  aspect-ratio: 3 / 4;
+}
+.title {
+  width: min(460px, 80%);
+  height: 60px;
+  margin: 52px 0 48px;
+}
+.row {
+  max-width: 680px;
+  height: 64px;
+  margin-top: 14px;
+}
+
+@media (min-width: 560px) {
+  .wide {
+    height: 260px;
+  }
+}
+@media (min-width: 860px) {
+  .split {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 48px;
+    padding-top: 20px;
+  }
+  .circle {
+    width: 216px;
+    height: 216px;
+    margin: 0;
+  }
+  .name {
+    height: 64px;
+    margin: 26px 0 0;
+  }
+  .pill {
+    margin: 30px 0 0;
+  }
+}
+@media (min-width: 1160px) {
+  .split {
+    grid-template-columns: 360px minmax(0, 1fr);
+    gap: 96px;
+  }
+  .wide {
+    height: 312px;
+  }
+}

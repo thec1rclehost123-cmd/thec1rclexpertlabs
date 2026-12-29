@@ -30,7 +30,7 @@ describe('EventCoverConfirmPage', () => {
   it('requires sign-in and does not read or confirm a Guest challenge while logged out', () => {
     render(<EventCoverConfirmPage />);
 
-    expect(screen.getByRole('link', { name: 'Sign in to review' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Log in to check' })).toHaveAttribute(
       'href',
       '/login?next=%2Fevent-cover-confirm%2Fchallenge_1',
     );
@@ -44,9 +44,9 @@ describe('EventCoverConfirmPage', () => {
     mocks.post.mockResolvedValue({ ...challenge, status: 'confirmed' });
     render(<EventCoverConfirmPage />);
 
-    expect(await screen.findByText('₹40.00')).toBeInTheDocument();
-    expect(screen.getByText('₹60.00')).toBeInTheDocument();
-    const confirmButton = screen.getByRole('button', { name: 'Confirm this cover use' });
+    expect(await screen.findAllByText('₹40')).not.toHaveLength(0);
+    expect(screen.getByText('₹60')).toBeInTheDocument();
+    const confirmButton = screen.getByRole('button', { name: 'Yes, use my cover' });
     fireEvent.click(confirmButton);
 
     await waitFor(() => {
@@ -58,6 +58,6 @@ describe('EventCoverConfirmPage', () => {
         }),
       );
     });
-    expect(await screen.findByText(/The Venue can complete this purchase now/)).toBeInTheDocument();
+    expect(await screen.findByText(/The venue can finish your order now/)).toBeInTheDocument();
   });
 });

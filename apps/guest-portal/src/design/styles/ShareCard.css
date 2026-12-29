@@ -1,0 +1,7 @@
+.sc {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1200/630;
+  overflow: hidden;
+}

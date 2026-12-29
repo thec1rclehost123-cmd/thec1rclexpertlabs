@@ -1,14 +1,17 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import {
   socialMutationReceiptSchema,
   socialReportReceiptSchema,
 } from '@c1rcle/contracts/guest-social';
-import { Button } from '@c1rcle/ui';
 
+import ui from '@/components/ui/ui.module.css';
+import { EventSheet } from '@/features/event-detail/components/EventSheet';
+import account from '@/features/profile/components/Account.module.css';
+import profile from '@/features/profile/components/Profile.module.css';
 import { csrfHeaders } from '@/lib/bff/csrf';
 
 import { socialClient } from './social-client';
@@ -22,10 +25,14 @@ export function ReportGuestControl({ targetId }: { targetId: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const key = useRef<string | null>(null);
+  const close = useCallback(() => {
+    setOpen(false);
+    setMessage('');
+  }, []);
   async function submit() {
     if (busy) return;
     if (reason.trim().length < 10) {
-      setMessage('Please describe the concern in at least 10 characters.');
+      setMessage('Tell us a bit more, at least 10 characters.');
       return;
     }
     setBusy(true);
@@ -38,77 +45,90 @@ export function ReportGuestControl({ targetId }: { targetId: string }) {
         headers: { ...csrfHeaders(), 'idempotency-key': key.current },
         schema: socialReportReceiptSchema,
       });
-      setMessage('Report sent to C1RCLE support. The Guest is not notified.');
+      setMessage('Report sent. They won’t be told.');
       setOpen(false);
       setReason('');
       key.current = null;
     } catch {
-      setMessage('Your report could not be sent. Try again.');
+      setMessage('We couldn’t send your report. Try again.');
     } finally {
       setBusy(false);
     }
   }
   return (
-    <div className="space-y-3">
-      <Button
-        variant="secondary"
+    <>
+      <button
+        type="button"
+        className={account['soft']}
         onClick={() => {
-          setOpen(!open);
+          setMessage('');
+          setOpen(true);
         }}
-        disabled={busy}
       >
-        Report Guest
-      </Button>
-      {open && (
-        <form
-          className="max-w-lg space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <p className="text-sm text-white/60">
-            Your report goes privately to C1RCLE support. It does not automatically ban anyone.
-          </p>
-          <label className="block text-sm">
-            Concern
-            <select
-              className="mt-2 min-h-11 w-full rounded-xl border border-white/20 bg-black p-3"
-              value={category}
-              onChange={(event) => {
-                setCategory(event.target.value as typeof category);
-                key.current = null;
-              }}
+        Report
+      </button>
+      {open ? (
+        <EventSheet title="Report this person" onClose={close}>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+          >
+            <p className={account['panelText']}>
+              Only our team sees this. A report doesn’t ban anyone on its own.
+            </p>
+            <label className={account['panelField']}>
+              What’s wrong?
+              <select
+                className={ui['field']}
+                value={category}
+                onChange={(event) => {
+                  setCategory(event.target.value as typeof category);
+                  key.current = null;
+                }}
+              >
+                <option value="safety">I don’t feel safe</option>
+                <option value="harassment">They’re harassing someone</option>
+                <option value="impersonation">They’re pretending to be someone else</option>
+                <option value="other">Something else</option>
+              </select>
+            </label>
+            <label className={account['panelField']}>
+              What happened?
+              <textarea
+                className={`${ui['field'] ?? ''} ${account['area'] ?? ''}`}
+                maxLength={2000}
+                value={reason}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                  key.current = null;
+                }}
+              />
+            </label>
+            {message ? (
+              <p role="alert" className={account['alert']}>
+                {message}
+              </p>
+            ) : null}
+            <button
+              disabled={busy}
+              type="submit"
+              className={`${ui['cta'] ?? ''} ${account['panelMain'] ?? ''}`}
             >
-              <option value="safety">Safety concern</option>
-              <option value="harassment">Harassment</option>
-              <option value="impersonation">Impersonation</option>
-              <option value="other">Other</option>
-            </select>
-          </label>
-          <label className="block text-sm">
-            What happened?
-            <textarea
-              className="mt-2 min-h-28 w-full rounded-xl border border-white/20 bg-black p-3"
-              maxLength={2000}
-              value={reason}
-              onChange={(event) => {
-                setReason(event.target.value);
-                key.current = null;
-              }}
-            />
-          </label>
-          <Button disabled={busy} type="submit">
-            {busy ? 'Sending…' : 'Send report'}
-          </Button>
-        </form>
-      )}
-      {message && (
-        <p role="status" className="max-w-lg text-sm text-white/75">
+              {busy ? 'Sending…' : 'Send report'}
+            </button>
+            <button type="button" onClick={close} className={account['panelQuiet']}>
+              Cancel
+            </button>
+          </form>
+        </EventSheet>
+      ) : message ? (
+        <p role="status" className={account['good']}>
           {message}
         </p>
-      )}
-    </div>
+      ) : null}
+    </>
   );
 }
 
@@ -130,27 +150,28 @@ export function GuestSocialActions({ targetId }: { targetId: string }) {
       router.push('/profile?view=settings&section=social');
       router.refresh();
     } catch {
-      setError('This Guest could not be blocked. Try again.');
+      setError('We couldn’t block this person. Try again.');
       setBusy(false);
     }
   }
   return (
-    <section
-      aria-label="Guest safety controls"
-      className="mt-10 space-y-4 border-t border-white/10 pt-6"
-    >
-      <p className="text-sm text-white/60">
-        Blocking hides your social profiles and guestlist identities from each other. It does not
-        change admission or tickets.
-      </p>
-      <div className="flex flex-wrap items-start gap-3">
-        <Button variant="secondary" disabled={busy} onClick={() => void block()}>
-          {busy ? 'Blocking…' : 'Block Guest'}
-        </Button>
+    <section aria-label="Block or report">
+      <div className={profile['buttons']}>
+        <button
+          type="button"
+          className={account['soft']}
+          disabled={busy}
+          onClick={() => void block()}
+        >
+          {busy ? 'Blocking…' : 'Block'}
+        </button>
         <ReportGuestControl targetId={targetId} />
       </div>
+      <p className={profile['safety']}>
+        Blocking hides you from each other on profiles and Who’s going. Tickets stay the same.
+      </p>
       {error && (
-        <p role="alert" className="text-sm text-red-300">
+        <p role="alert" className={account['alert']}>
           {error}
         </p>
       )}

@@ -1,0 +1,472 @@
+/* Phone rules come first; 860px and up is the computer layout.
+   Drawn from src/design/components/Going.jsx, PayCheck.jsx and PayFailed.jsx. */
+
+/* You're going */
+.going {
+  --event-colour: #7a2a0c;
+  position: relative;
+  min-height: 100dvh;
+  overflow-x: clip;
+  background: var(--event-colour);
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  line-height: 1.5;
+}
+.going :is(h1, h2, p, dl, dd) {
+  margin: 0;
+}
+.going :is(a, button):focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.going :is(a, button) {
+  transition: transform 0.15s ease-out;
+}
+.going :is(a, button):active {
+  transform: scale(0.98);
+}
+.band {
+  padding: 78px 0 10px;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.band > div {
+  display: flex;
+  width: max-content;
+  animation: slide 26s linear infinite;
+}
+.band span {
+  padding-right: 28px;
+}
+.main {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 0 18px;
+}
+.lettering {
+  container-type: inline-size;
+  padding-top: 18px;
+  text-align: center;
+}
+.lettering span {
+  display: block;
+  line-height: 0.95;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+.lettering [data-title-font='fancy'] {
+  text-transform: none;
+}
+.record {
+  position: relative;
+  height: 300px;
+  margin-top: 26px;
+}
+.disc {
+  position: absolute;
+  top: 16px;
+  right: -48px;
+  width: 256px;
+  height: 256px;
+  animation: out 1.1s cubic-bezier(0.22, 0.8, 0.24, 1) 0.3s both;
+}
+.disc > div {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle, #0a0a0a 0 2px, #1f1f1f 2px 4px);
+  animation: spin 6s linear infinite;
+}
+.disc span {
+  position: absolute;
+  top: 30%;
+  left: 30%;
+  width: 40%;
+  height: 40%;
+  overflow: hidden;
+  border-radius: 50%;
+}
+.disc img {
+  position: absolute;
+  top: -6%;
+  left: -7%;
+  width: 114%;
+  max-width: none;
+  height: 114%;
+}
+.sleeve {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 240px;
+  height: 288px;
+  overflow: hidden;
+  container-type: inline-size;
+  border-radius: 14px;
+  box-shadow: 10px 4px 30px rgb(0 0 0 / 45%);
+  transform: rotate(-3deg);
+  animation: tip 0.9s cubic-bezier(0.22, 0.8, 0.24, 1) 0.3s both;
+}
+.words {
+  margin-top: 18px;
+}
+.words h1 {
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.032em;
+  line-height: 1;
+}
+.name {
+  margin-top: 16px !important;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.facts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.facts p {
+  min-width: 0;
+  margin-top: 4px;
+  color: rgb(255 255 255 / 92%);
+  font-size: 17px;
+}
+.faces {
+  display: flex;
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+.faces img {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--event-colour);
+  object-fit: cover;
+  object-position: 50% 30%;
+}
+.faces img + img {
+  margin-left: -12px;
+}
+.faces img:nth-child(1) {
+  z-index: 3;
+}
+.faces img:nth-child(2) {
+  z-index: 2;
+}
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  gap: 8px;
+  margin: 0 -18px;
+  padding: 34px 18px max(24px, env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, transparent, var(--event-colour) 40%);
+}
+.round,
+.view {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  height: 58px;
+  border: 0;
+  border-radius: 29px;
+  color: #fff;
+  cursor: pointer;
+  text-decoration: none;
+}
+.round {
+  width: 58px;
+  padding: 0;
+  background: rgb(0 0 0 / 60%);
+}
+.view {
+  flex: 1;
+  background: #000;
+  font-size: 18px;
+  font-weight: 600;
+}
+.below {
+  box-sizing: border-box;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 8px 16px 40px;
+}
+
+/* The booking and its receipt */
+.cards {
+  display: grid;
+  gap: 12px;
+  text-align: left;
+}
+.card {
+  padding: 18px 20px 12px;
+  border-radius: 20px;
+  background: rgb(0 0 0 / 28%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
+  font-size: 16px;
+  line-height: 1.4;
+}
+.cardTitle {
+  margin: 0 0 12px !important;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-bottom: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.rows dt {
+  flex-shrink: 0;
+  max-width: 60%;
+  color: rgb(255 255 255 / 84%);
+}
+.rows dd {
+  min-width: 0;
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.rows .total {
+  margin-top: 3px;
+  padding-top: 12px;
+  border-top: 1px solid rgb(255 255 255 / 16%);
+  font-size: 19px;
+}
+.rows .total dt {
+  color: #fff;
+  font-weight: 600;
+}
+.small {
+  margin: 0 0 8px !important;
+  color: rgb(255 255 255 / 84%);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Still checking, refunded, cancelled, failed */
+section.outcome {
+  padding-top: 72px;
+  padding-bottom: 40px;
+}
+.night {
+  margin-top: 12px !important;
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 24px 0 28px;
+}
+.answer {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* While a page loads */
+.loading {
+  background: #000;
+}
+.loading :is(.sleeve, .disc > div) {
+  animation: breathe 1.6s ease-in-out infinite;
+}
+.loading .sleeve {
+  background: #1c1c1c;
+}
+.line {
+  display: block;
+  height: 24px;
+  margin-top: 14px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 10%);
+  animation: breathe 1.6s ease-in-out infinite;
+}
+.line:nth-child(1) {
+  width: 70%;
+  height: 34px;
+  border-radius: 17px;
+}
+.line:nth-child(2) {
+  width: 50%;
+}
+.line:nth-child(3) {
+  width: 62%;
+}
+.line:last-child {
+  height: 58px;
+  margin-top: 26px;
+  border-radius: 29px;
+}
+
+@media (min-width: 860px) {
+  .band {
+    padding-top: 94px;
+  }
+  .lettering {
+    display: none;
+  }
+  .main {
+    display: grid;
+    grid-template-columns: minmax(0, 440px) minmax(0, 440px);
+    align-items: center;
+    justify-content: center;
+    gap: 36px;
+    max-width: none;
+    min-height: calc(100vh - 150px);
+    padding: 28px 32px 40px;
+  }
+  .record {
+    width: 440px;
+    height: 400px;
+    margin: 0;
+  }
+  .sleeve {
+    top: 10px;
+    width: 300px;
+    height: 360px;
+  }
+  .disc {
+    top: 46px;
+    right: 0;
+    width: 300px;
+    height: 300px;
+  }
+  .words {
+    margin: 0;
+  }
+  .words h1 {
+    font-size: 64px;
+  }
+  .facts {
+    display: block;
+  }
+  .faces {
+    margin-top: 22px;
+  }
+  .faces img {
+    width: 52px;
+    height: 52px;
+  }
+  .bar {
+    position: static;
+    margin: 0;
+    padding: 26px 0 0;
+    background: none;
+  }
+  .below {
+    max-width: 980px;
+    padding: 0 32px 72px;
+  }
+  .below .cards {
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    align-items: start;
+  }
+  .below .cards:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  section.outcome {
+    padding-top: 96px;
+    padding-bottom: 72px;
+  }
+  div.outcomeText {
+    margin-top: 64px;
+  }
+  .steps {
+    flex-flow: row wrap;
+  }
+  .steps > :is(a, button):first-child {
+    width: auto;
+    min-width: 260px;
+  }
+  .answer {
+    width: 100%;
+  }
+}
+@media (min-width: 1160px) {
+  .main {
+    grid-template-columns: minmax(0, 600px) minmax(0, 480px);
+    gap: 72px;
+    padding: 28px 48px 48px;
+  }
+  .record {
+    width: 600px;
+    height: 520px;
+  }
+  .sleeve {
+    width: 400px;
+    height: 480px;
+  }
+  .disc {
+    width: 408px;
+    height: 408px;
+  }
+  .below {
+    max-width: 1152px;
+    padding: 0 0 72px;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes out {
+  from {
+    transform: translateX(-46%);
+  }
+}
+@keyframes tip {
+  from {
+    transform: none;
+  }
+}
+@keyframes slide {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .going * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

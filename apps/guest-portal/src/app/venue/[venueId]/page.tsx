@@ -11,7 +11,6 @@ export const revalidate = 0;
 
 interface VenueProfilePageProps {
   params: Promise<{ venueId: string }>;
-  searchParams?: Promise<{ view?: string }>;
 }
 
 export const dynamic = 'force-dynamic';
@@ -33,19 +32,17 @@ export async function generateMetadata({ params }: VenueProfilePageProps): Promi
   notFound();
 }
 
-export default async function VenueProfilePage({ params, searchParams }: VenueProfilePageProps) {
+export default async function VenueProfilePage({ params }: VenueProfilePageProps) {
   const { venueId } = await params;
   const slug = decodeURIComponent(venueId);
   const authoritativeVenue = await getPublicVenueForSeo(slug);
   if (authoritativeVenue !== null) {
-    const query = searchParams ? await searchParams : { view: undefined };
-    const discovery = await loadExploreEvents().then(
-      (events) => events,
-      () => [],
+    // A feed that didn't load is not the same as a venue with no nights.
+    const events = await loadExploreEvents().then(
+      (all) => all.filter((event) => event.venueId === authoritativeVenue.id),
+      () => null,
     );
-    const events = discovery.filter((event) => event.venueId === authoritativeVenue.id);
-    const view = query.view === 'about' ? 'about' : 'events';
-    return <AuthoritativeVenueView venue={authoritativeVenue} events={events} view={view} />;
+    return <AuthoritativeVenueView venue={authoritativeVenue} events={events} />;
   }
   notFound();
 }

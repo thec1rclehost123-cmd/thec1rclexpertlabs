@@ -30,6 +30,17 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/');
 });
 describe('authoritative direct-visit resume', () => {
+  it('shows the page at once when the server found no login', () => {
+    session.status = 'unknown';
+    render(<OnboardingGuard signedOut>Public page</OnboardingGuard>);
+    expect(screen.getByText('Public page')).toBeInTheDocument();
+    expect(readOnboardingStatus).not.toHaveBeenCalled();
+  });
+  it('holds the page back while a login the server found is still being confirmed', () => {
+    session.status = 'unknown';
+    render(<OnboardingGuard>Private page</OnboardingGuard>);
+    expect(screen.queryByText('Private page')).not.toBeInTheDocument();
+  });
   it('redirects incomplete Guests on a normal authenticated visit', async () => {
     vi.mocked(readOnboardingStatus).mockResolvedValue({ complete: false } as never);
     render(<OnboardingGuard />);

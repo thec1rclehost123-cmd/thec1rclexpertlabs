@@ -4,6 +4,9 @@ import { useEffect } from 'react';
 
 import { useSessionStore } from '@c1rcle/auth';
 
+import account from '@/features/profile/components/Account.module.css';
+import { AccountPage } from '@/features/profile/components/AccountPage';
+
 /** Mounted only after the existing protected-route OnboardingGuard permits it. */
 export function SavedEventReturn({ destination }: { destination: string }) {
   const router = useRouter();
@@ -12,8 +15,10 @@ export function SavedEventReturn({ destination }: { destination: string }) {
     if (hydrated && status === 'authenticated') router.replace(destination);
   }, [destination, router, hydrated, status]);
   return (
-    <p role="status" className="px-5 pb-24 pt-36 text-sm text-white/70">
-      Returning to your event…
-    </p>
+    <AccountPage>
+      <p role="status" className={account['note']}>
+        Taking you back to your event…
+      </p>
+    </AccountPage>
   );
 }

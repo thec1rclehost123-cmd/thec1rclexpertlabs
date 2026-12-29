@@ -25,6 +25,7 @@ export default async function SearchPage({
   const initialQuery = Array.isArray(rawQuery) ? (rawQuery[0] ?? '') : (rawQuery ?? '');
   const first = (value: string | string[] | undefined) =>
     Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
+  const date = first(params['date']);
 
   return (
     <SearchExperienceClient
@@ -33,7 +34,9 @@ export default async function SearchPage({
       initialQuery={initialQuery}
       initialCity={first(params['city'])}
       initialCategory={first(params['category'])}
-      initialWeekend={first(params['date']) === 'weekend'}
+      initialWeekend={date === 'weekend'}
+      initialNye={date === 'nye'}
+      initialFree={first(params['free']) === '1'}
     />
   );
 }

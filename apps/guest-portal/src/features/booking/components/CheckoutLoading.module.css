@@ -1,0 +1,97 @@
+/* The shape of the ticket step while it loads. Phone rules come first. */
+.page {
+  min-height: 100dvh;
+  overflow-x: clip;
+  background: linear-gradient(180deg, #1c1c1c, #000 640px);
+}
+.body {
+  box-sizing: border-box;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 14px 16px 40px;
+}
+.block {
+  display: block;
+  background: rgb(255 255 255 / 9%);
+  animation: breathe 1.6s ease-in-out infinite;
+}
+.head {
+  width: 150px;
+  height: 26px;
+  margin: 9px auto 22px;
+  border-radius: 13px;
+}
+.fan {
+  position: relative;
+  height: 252px;
+}
+.fan > .block {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 166px;
+  height: 218px;
+  margin-left: -83px;
+  border-radius: 14px;
+  background: #242424;
+  transform-origin: 50% 115%;
+}
+.fan > .block:nth-child(1) {
+  transform: rotate(-14deg);
+}
+.fan > .block:nth-child(2) {
+  transform: rotate(14deg);
+}
+.row {
+  height: 96px;
+  margin-top: 12px;
+  border-radius: 20px;
+}
+@media (min-width: 860px) {
+  .body {
+    display: grid;
+    grid-template-columns: 440px minmax(0, 640px);
+    justify-content: center;
+    column-gap: 88px;
+    max-width: none;
+    padding: 40px 48px;
+  }
+  .head {
+    grid-column: 2;
+    width: 280px;
+    height: 40px;
+    margin: 2px 0 14px;
+    border-radius: 20px;
+  }
+  .fan {
+    grid-row: 1 / span 5;
+    height: 520px;
+  }
+  .fan > .block {
+    top: 90px;
+    width: 250px;
+    height: 328px;
+    margin-left: -125px;
+    border-radius: 20px;
+  }
+  .row {
+    grid-column: 2;
+  }
+}
+@media (min-width: 860px) and (max-width: 1159px) {
+  .body {
+    grid-template-columns: 340px minmax(0, 1fr);
+    column-gap: 40px;
+    padding: 40px 32px;
+  }
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .block {
+    animation: none;
+  }
+}

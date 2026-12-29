@@ -1,0 +1,19 @@
+.pcw {
+  container: pc / inline-size;
+}
+@container pc (min-width:200px) {
+  .pc-l {
+    display: none !important;
+  }
+}
+@container pc (max-width:199px) {
+  .pc-t {
+    display: none !important;
+  }
+}
+.pc {
+  transition: transform 0.25s ease-out;
+}
+.pc:hover {
+  transform: translateY(-4px);
+}

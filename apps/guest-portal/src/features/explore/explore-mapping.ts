@@ -74,7 +74,8 @@ export function toExploreEvent(
     startsAt: event.startAt,
     eventStatus: event.status,
     venueId: event.venueId,
-    venueSlug: venue?.slug ?? null,
+    // A different outside place must not link to the venue's page.
+    venueSlug: venue?.name === venueName ? venue.slug : null,
     venue: venueName,
     city,
     cityKey: venue || event.externalLocation?.city ? toCityKey(city) : '',

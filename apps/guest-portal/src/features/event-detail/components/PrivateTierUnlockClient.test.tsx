@@ -5,6 +5,9 @@ import { PrivateTierUnlockClient } from './PrivateTierUnlockClient';
 
 const mocks = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
 vi.mock('@/lib/bff/bff-client', () => ({ bffClient: mocks }));
 
 describe('PrivateTierUnlockClient', () => {
@@ -35,12 +38,13 @@ describe('PrivateTierUnlockClient', () => {
     });
 
     render(<PrivateTierUnlockClient eventId="sky-night" accentTone="purple" />);
-    fireEvent.change(screen.getByLabelText('Have an event or private ticket code?'), {
+    fireEvent.click(screen.getByRole('button', { name: 'Have a private ticket code?' }));
+    fireEvent.change(screen.getByLabelText('Private ticket code'), {
       target: { value: 'test-access-code-1234567890' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
 
-    await screen.findByText('Unlocked ticket options');
+    await screen.findByText('Private access');
     fireEvent.click(screen.getByRole('button', { name: /Guestlist/ }));
     expect(await screen.findByRole('link', { name: /Continue/ })).toHaveAttribute(
       'href',
@@ -58,6 +62,16 @@ describe('PrivateTierUnlockClient', () => {
         headers: { 'x-ticket-access-grant-id': 'grant_123' },
       }),
     );
+  });
+
+  it('explains an empty or short code without calling the server', () => {
+    render(<PrivateTierUnlockClient standalone eventId="sky-night" accentTone="purple" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter your code first.');
+    fireEvent.change(screen.getByLabelText('Your code'), { target: { value: 'short' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('That code is too short.');
+    expect(mocks.post).not.toHaveBeenCalled();
   });
 
   it('loads protected event detail and keeps the event grant through checkout', async () => {
@@ -107,8 +121,8 @@ describe('PrivateTierUnlockClient', () => {
         ],
       });
 
-    render(<PrivateTierUnlockClient eventId="sky-night" accentTone="purple" />);
-    fireEvent.change(screen.getByLabelText('Have an event or private ticket code?'), {
+    render(<PrivateTierUnlockClient standalone eventId="sky-night" accentTone="purple" />);
+    fireEvent.change(screen.getByLabelText('Your code'), {
       target: { value: 'test-event-code-1234567890' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));

@@ -1,22 +1,52 @@
-import {
-  GuestSkeleton,
-  PosterGridSkeleton,
-  SkeletonBlock,
-} from '@/components/loading/GuestSkeleton';
+import { Icon } from '@/components/ui/Icon';
+import ui from '@/components/ui/ui.module.css';
+import styles from '@/features/explore/components/Explore.module.css';
+
+const FILTERS = ['All types', 'Soonest', 'Any date', 'All cities'];
+const CARDS = [1, 2, 3, 4, 5];
 
 export default function ExploreLoading() {
+  const bone = styles['bone'] ?? '';
   return (
-    <GuestSkeleton
-      label="Loading events"
-      className="min-h-screen px-4 pb-24 pt-24 sm:px-6 md:pb-0 md:pt-28 lg:px-8"
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading events"
+      className={`${ui['page'] ?? ''} ${styles['page'] ?? ''}`}
     >
-      <SkeletonBlock className="min-h-[34rem] rounded-[2rem] border border-white/10 sm:min-h-[38rem] lg:min-h-[42rem]" />
-      <div className="mx-auto mt-10 max-w-[1400px]">
-        <SkeletonBlock className="h-14 max-w-4xl rounded-full" />
-        <div className="mt-14">
-          <PosterGridSkeleton />
+      <span className={ui['hidden']}>Loading events</span>
+      <div aria-hidden="true">
+        <div className={styles['loadingHero']}>
+          <div className={`${styles['loadingPoster'] ?? ''} ${bone}`} />
+          <div className={styles['loadingWords']}>
+            <div className={bone} />
+            <div className={bone} />
+            <div className={bone} />
+          </div>
+        </div>
+        <div className={styles['results']}>
+          <div className={styles['top']}>
+            <p className={styles['heading']}>
+              What’s on in <span>All cities</span>
+            </p>
+            <div className={styles['bar']}>
+              {FILTERS.map((filter) => (
+                <div key={filter} className={styles['filter']}>
+                  <div className={styles['filterStill']}>{filter}</div>
+                  <span className={styles['arrow']}>
+                    <Icon name="down" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className={styles['grid']}>
+            {CARDS.map((card) => (
+              <div key={card} className={bone} />
+            ))}
+          </div>
         </div>
       </div>
-    </GuestSkeleton>
+    </div>
   );
 }

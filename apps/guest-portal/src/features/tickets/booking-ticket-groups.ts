@@ -21,14 +21,3 @@ export function groupTicketsByBooking(tickets: readonly UserTicketItem[]) {
       ) ?? items[0],
   }));
 }
-
-export function summarizeTicketTiers(tickets: readonly UserTicketItem[]) {
-  const tiers = new Map<string, { key: string; name: string; quantity: number }>();
-  for (const ticket of tickets) {
-    const key = ticket.tierId ?? ticket.tierName;
-    const tier = tiers.get(key);
-    if (tier) tier.quantity += ticket.ticketCount;
-    else tiers.set(key, { key, name: ticket.tierName, quantity: ticket.ticketCount });
-  }
-  return [...tiers.values()];
-}

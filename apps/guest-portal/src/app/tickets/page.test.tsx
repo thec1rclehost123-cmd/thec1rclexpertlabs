@@ -10,12 +10,16 @@ import TicketsPage from './page';
 
 const mockBffGet = vi.fn<(...args: readonly unknown[]) => Promise<unknown>>();
 const mockApiGet = vi.fn<(...args: readonly unknown[]) => Promise<unknown>>();
+const mockBffPost = vi.fn<(...args: readonly unknown[]) => Promise<unknown>>();
 const mockRouterPush = vi.fn();
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mockRouterPush }) }));
 
 vi.mock('@/lib/bff/bff-client', () => ({
-  bffClient: { get: (...args: unknown[]) => mockBffGet(...args) },
+  bffClient: {
+    get: (...args: unknown[]) => mockBffGet(...args),
+    post: (...args: unknown[]) => mockBffPost(...args),
+  },
 }));
 
 vi.mock('@/lib/api/client', () => ({
@@ -61,7 +65,8 @@ const REAL_EVENT = {
   summary: '',
   description: '',
   imageUrl: null,
-  startAt: '2026-12-25T18:00:00.000Z',
+  // Always a week ahead: a fixed date would slip into the past and empty the upcoming list.
+  startAt: new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString(),
   endAt: null,
   status: 'published',
   isPublic: true,
@@ -158,17 +163,22 @@ describe('TicketsPage real wallet', () => {
     useSessionStore.setState({ accessToken: null, session: null, status: 'anonymous' });
     mockBffGet.mockReset();
     mockApiGet.mockReset();
+    vi.stubGlobal('scrollTo', vi.fn());
+    window.history.replaceState(null, '', '/tickets');
   });
 
   it('renders a login prompt without fixture passes for logged-out visitors', () => {
     render(<TicketsPage />);
 
-    expect(screen.getByRole('heading', { level: 1, name: 'TICKETS' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Your tickets' })).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 2, name: /your tickets live here/i }),
+      screen.getByRole('heading', { level: 2, name: /log in to see your tickets/i }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /ticket tier/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'LOGIN TO ACCESS' })).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute(
+      'href',
+      '/login?next=%2Ftickets',
+    );
     expect(mockBffGet).not.toHaveBeenCalled();
   });
 
@@ -176,8 +186,8 @@ describe('TicketsPage real wallet', () => {
     useSessionStore.setState({ status: 'unknown' });
     render(<TicketsPage />);
 
-    expect(screen.getByRole('status')).toHaveTextContent('Checking your session');
-    expect(screen.queryByRole('link', { name: 'LOGIN TO ACCESS' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Checking your login');
+    expect(screen.queryByRole('link', { name: 'Log in' })).not.toBeInTheDocument();
     expect(mockBffGet).not.toHaveBeenCalled();
   });
 
@@ -186,8 +196,8 @@ describe('TicketsPage real wallet', () => {
     mockWalletFeed();
     render(<TicketsPage />);
 
-    expect(await screen.findByText('RSVP Night')).toBeInTheDocument();
-    expect(screen.getByText('General Admission')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^RSVP Night/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /RSVP Night, Confirmed/ })).toBeInTheDocument();
     // Fixture passes never leak into the real wallet.
     expect(screen.queryByText('AFTER HOURS: TECHNO RITUAL')).not.toBeInTheDocument();
     expect(screen.queryByText('NEON RITUAL VOL. 3')).not.toBeInTheDocument();
@@ -198,7 +208,7 @@ describe('TicketsPage real wallet', () => {
     mockWalletFeed();
     render(<TicketsPage />);
 
-    expect(await screen.findByText('RSVP Night')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^RSVP Night/ })).toBeInTheDocument();
 
     expect(mockBffGet.mock.calls.map(([arg]) => arg)).toEqual(
       expect.arrayContaining([
@@ -232,8 +242,8 @@ describe('TicketsPage real wallet', () => {
     mockWalletFeed([]);
     render(<TicketsPage />);
 
-    expect(await screen.findByText('NO CURRENT PASSES YET')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'EXPLORE EVENTS' })).toBeInTheDocument();
+    expect(await screen.findByText('No upcoming tickets')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Browse events' })).toBeInTheDocument();
   });
 
   it('distinguishes a wallet read failure from a legitimately empty wallet', async () => {
@@ -241,8 +251,10 @@ describe('TicketsPage real wallet', () => {
     mockBffGet.mockRejectedValue(new Error('gateway down'));
     render(<TicketsPage />);
 
-    expect(await screen.findByRole('heading', { name: 'Tickets unavailable' })).toBeInTheDocument();
-    expect(screen.queryByText('NO CURRENT PASSES YET')).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Your tickets didn’t load' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('No upcoming tickets')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
@@ -271,8 +283,10 @@ describe('TicketsPage real wallet', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
 
-    expect(await screen.findByText('RSVP Night')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Tickets unavailable' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^RSVP Night/ })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Your tickets didn’t load' }),
+    ).not.toBeInTheDocument();
   });
 
   it('switches to history tab and displays past tickets', async () => {
@@ -304,9 +318,9 @@ describe('TicketsPage real wallet', () => {
     render(<TicketsPage />);
 
     // A fully-scanned ticket lives in history, not current passes.
-    expect(await screen.findByText('NO CURRENT PASSES YET')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'HISTORY' }));
-    expect(screen.getByText('RSVP Night')).toBeInTheDocument();
+    expect(await screen.findByText('No upcoming tickets')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Past' }));
+    expect(screen.getByRole('button', { name: /^RSVP Night/ })).toBeInTheDocument();
   });
 
   it('opens authoritative ticket details for a real ticket', async () => {
@@ -314,12 +328,11 @@ describe('TicketsPage real wallet', () => {
     mockWalletFeed();
     render(<TicketsPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'View ticket details' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^RSVP Night/ }));
 
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    // The booking card and selected ticket both preserve the authoritative tier.
-    expect(screen.getAllByText('General Admission')).toHaveLength(2);
-    fireEvent.click(await screen.findByRole('button', { name: 'Show entry code' }));
+    expect(await screen.findByRole('region', { name: 'Your order' })).toBeInTheDocument();
+    expect(screen.getByText('General Admission')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show QR code' }));
     expect(
       await screen.findByRole('img', { name: 'Entry code for RSVP Night' }),
     ).toBeInTheDocument();
@@ -327,9 +340,29 @@ describe('TicketsPage real wallet', () => {
       expect.objectContaining({ path: '/api/tickets/ENT-rsvp-1/qr' }),
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to your tickets' }));
     await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Your order' })).not.toBeInTheDocument();
     });
+  });
+
+  it('keeps the open order on screen when reading the wallet again fails', async () => {
+    authenticate();
+    mockWalletFeed();
+    mockBffPost.mockResolvedValue({ order: { status: 'cancelled' } });
+    render(<TicketsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /^RSVP Night/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Give up my spot' }));
+    mockBffGet.mockRejectedValue(new Error('offline'));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, give it up' }));
+
+    expect(await screen.findByText(/may be out of date/)).toBeInTheDocument();
+    expect(screen.queryByText('Your tickets didn’t load')).not.toBeInTheDocument();
+    expect(screen.getByText('Your spot is free again.')).toBeInTheDocument();
+
+    // It tries again by itself once the connection is back.
+    mockWalletFeed([]);
+    window.dispatchEvent(new Event('online'));
+    expect(await screen.findByText('No upcoming tickets')).toBeInTheDocument();
   });
 });

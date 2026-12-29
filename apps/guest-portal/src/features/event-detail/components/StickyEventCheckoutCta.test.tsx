@@ -8,7 +8,7 @@ describe('StickyEventCheckoutCta', () => {
     render(
       <>
         <aside id="event-ticket-selector">Ticket tiers</aside>
-        <StickyEventCheckoutCta label="Buy tickets" className="accent" />
+        <StickyEventCheckoutCta label="Buy tickets" />
       </>,
     );
     expect(screen.getByRole('button', { name: 'Buy tickets' })).toBeInTheDocument();
@@ -25,7 +25,7 @@ describe('StickyEventCheckoutCta', () => {
           <StickyEventCheckoutCta
             ref={triggerRef}
             label="Get tickets"
-            className="accent"
+
             onClick={() => {
               setOpen(true);
             }}

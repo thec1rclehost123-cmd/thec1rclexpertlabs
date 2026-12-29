@@ -1,10 +1,18 @@
 import { cookies } from 'next/headers';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { createApiClient, isApiClientError } from '@c1rcle/api-client';
 import { opaqueIdSchema } from '@c1rcle/contracts';
 import { socialGuestProfileSchema } from '@c1rcle/contracts/guest-social';
 
+import {
+  EventMessage,
+  EventMessageActions,
+  messageActionClass,
+  messageQuietActionClass,
+} from '@/features/event-detail/components/EventMessage';
+import { RetryButton } from '@/features/profile/components/RetryButton';
 import { SocialProfileView } from '@/features/social/SocialProfileView';
 import { requireGuestSession } from '@/lib/auth/require-session';
 import { buildPrivateMetadata } from '@/lib/seo/metadata';
@@ -34,13 +42,17 @@ export default async function PublicProfilePage({ params }: Props) {
   } catch (error) {
     if (isApiClientError(error) && error.status === 404) notFound();
     return (
-      <section className="mx-auto max-w-xl px-5 pb-24 pt-36 text-white">
-        <h1 className="text-2xl font-semibold">Profile unavailable</h1>
-        <p className="mt-4 text-white/60">
-          Social profiles require a verified Guest account and completed onboarding. If you already
-          have access, try refreshing.
-        </p>
-      </section>
+      <EventMessage
+        title="We couldn’t open this profile"
+        text="You need a verified account that’s fully set up. If yours is, try again in a moment."
+      >
+        <EventMessageActions>
+          <RetryButton className={messageActionClass} />
+          <Link href="/profile" className={messageQuietActionClass}>
+            Your profile
+          </Link>
+        </EventMessageActions>
+      </EventMessage>
     );
   }
   return <SocialProfileView profile={profile} isSelf={session.user.id === userId} />;

@@ -11,9 +11,18 @@ import { completeWithoutPhone, signedInWithGoogle } from '@/lib/auth/google-sign
 import { isMobileOnlyAccount } from '@/lib/auth/mobile-account';
 import { captureGuestReturnFragment, restoreGuestReturnFragment } from '@/lib/auth/return-fragment';
 
+import styles from '../auth/components/auth.module.css';
+
 import { readOnboarding, readOnboardingStatus } from './client';
 
-export function OnboardingGuard({ children }: { readonly children?: ReactNode }) {
+export function OnboardingGuard({
+  signedOut = false,
+  children,
+}: {
+  /** The server found no login, so there is no account to check and the page can show at once. */
+  readonly signedOut?: boolean;
+  readonly children?: ReactNode;
+}) {
   const session = useSessionStore();
   const pathname = usePathname();
   const router = useRouter();
@@ -83,11 +92,16 @@ export function OnboardingGuard({ children }: { readonly children?: ReactNode })
     checked,
     key,
   ]);
-  if (onboardingExempt || session.status === 'anonymous') return <>{children}</>;
+  if (
+    onboardingExempt ||
+    session.status === 'anonymous' ||
+    (signedOut && session.status === 'unknown')
+  )
+    return <>{children}</>;
   if (session.status === 'authenticated' && !mustVerifyEmail && checked === key)
     return <>{children}</>;
   return (
-    <p role="status" className="px-6 py-24 text-sm text-white/70">
+    <p role="status" className={styles['checking']}>
       Checking your account…
     </p>
   );

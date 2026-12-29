@@ -1,0 +1,704 @@
+/* Phone rules come first; 860px and up is the computer layout. Drawn from src/design/components/Tiers.jsx. */
+.page {
+  --event-colour: #7a2a0c;
+  --flat: color-mix(in srgb, var(--event-colour) 58%, #000);
+  --line: rgb(255 255 255 / 24%);
+  position: relative;
+  min-height: 100dvh;
+  overflow-x: clip;
+  container-type: inline-size;
+  background: #000;
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  line-height: 1.4;
+}
+.page :is(a, button):focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.page :is(p, h1, h2, h3) {
+  margin: 0;
+}
+.page button {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.backdrop {
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(100%, 860px);
+  background: linear-gradient(
+    180deg,
+    var(--event-colour) 0,
+    color-mix(in srgb, var(--event-colour) 72%, #000) 30%,
+    color-mix(in srgb, var(--event-colour) 34%, #000) 64%,
+    #000
+  );
+}
+.body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100dvh;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+/* Heading */
+.head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 58px;
+  margin-bottom: 8px;
+  padding-top: 14px;
+}
+.round {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background: rgb(0 0 0 / 50%);
+  color: #fff;
+}
+.head > .round {
+  position: absolute;
+  left: 0;
+}
+.title {
+  font-size: 18px;
+  font-weight: 600;
+}
+.thumb,
+.summary {
+  display: none;
+}
+
+/* The fan of tickets */
+.fan {
+  position: relative;
+  left: 50%;
+  flex-shrink: 0;
+  width: 390px;
+  height: 272px;
+  margin-left: -195px;
+}
+.card {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  width: 166px;
+  height: 218px;
+  margin-left: -83px;
+  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 55%));
+  transform-origin: 50% 115%;
+  transition:
+    transform 0.42s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.2s ease-out;
+  animation: deal 0.42s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.cardBody {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #1a1a1a;
+  mask:
+    radial-gradient(circle 7px at 0 158px, transparent 96%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle 7px at 100% 158px, transparent 96%, #000) right / 51% 100% no-repeat;
+}
+.cardArt {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 158px;
+  overflow: hidden;
+  container-type: inline-size;
+}
+.cardShade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  transition: opacity 0.3s ease-out;
+}
+.stub {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 60px;
+  padding: 0 14px;
+  border-top: 2px dashed rgb(0 0 0 / 45%);
+  color: #000;
+}
+.stubText {
+  min-width: 0;
+  transition: opacity 0.25s ease-out;
+}
+.stubText span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stubName {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.stubText .stubName[data-long='true'] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 14px;
+  line-height: 1.1;
+  white-space: normal;
+}
+.stubAdmits {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.facts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 24px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.factRow {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+}
+.factRow span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* Ticket types */
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tier {
+  border-radius: 24px;
+  background: #1a1a1a;
+  transition: background 0.2s ease-out;
+}
+.tier:has([data-picked='true']) {
+  background: color-mix(in srgb, var(--event-colour) 38%, #1e1e1e);
+}
+.row {
+  position: relative;
+  display: grid;
+  grid-template:
+    'name controls' auto
+    'price controls' auto
+    'about about' auto / minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  column-gap: 12px;
+  box-sizing: border-box;
+  min-height: 74px;
+  padding: 9px 14px 9px 18px;
+}
+.hover,
+.window,
+.nameCount {
+  display: none;
+}
+.name {
+  grid-area: name;
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.008em;
+  line-height: 1.25;
+}
+.nameText {
+  overflow-wrap: anywhere;
+}
+.chevron {
+  display: inline-block;
+  margin-left: 6px;
+  vertical-align: -4px;
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.chevron[data-open='true'] {
+  transform: rotate(180deg);
+}
+.price {
+  grid-area: price;
+  margin-top: 3px !important;
+  color: #d6ccc8;
+  font-size: 15px;
+}
+.row[data-closed='true'] :is(.name, .price) {
+  color: #c8c8c8;
+}
+.note[data-few='true'] {
+  color: #ff6b3f;
+  font-weight: 600;
+}
+.tier:has([data-picked='true']) .note[data-few='true'] {
+  color: #fff;
+}
+.about {
+  display: none;
+  grid-area: about;
+  padding: 8px 0 8px;
+  color: #e6dcd9;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.about[data-open='true'] {
+  display: block;
+  animation: appear 0.25s ease-out;
+}
+/* The whole name and price open the description, as one large target. */
+.page .aboutButton {
+  z-index: 1;
+  grid-area: 1 / 1 / 3 / 2;
+  align-self: stretch;
+  margin: -9px 0 -9px -18px;
+  border-radius: 24px;
+  background: none;
+}
+.page .aboutButton:focus-visible {
+  outline-offset: -4px;
+}
+.controls {
+  grid-area: controls;
+}
+.stepper,
+.stepperSmall {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+.page :is(.less, .more, .add) {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 14%);
+  color: #fff;
+  transition: transform 0.15s ease-out;
+}
+.page :is(.less, .more, .add):active {
+  transform: scale(0.94);
+}
+.page .add {
+  width: auto;
+  min-width: 76px;
+  padding: 0 18px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.page .more {
+  background: #ff6b3f;
+  box-shadow: 0 6px 20px rgb(255 90 40 / 36%);
+}
+.page :is(.more, .add)[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.35;
+}
+.count {
+  width: 36px;
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* Extras such as parking */
+.extras {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 14px 0 18px;
+  padding: 14px 0 16px;
+  border-top: 1px solid rgb(255 255 255 / 14%);
+}
+.extrasTitle {
+  font-size: 16px;
+  font-weight: 600;
+}
+.extraRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.extraName {
+  display: block;
+  font-size: 16px;
+  font-weight: 500;
+}
+.extraText {
+  display: block;
+  color: #e6dcd9;
+  font-size: 15px;
+}
+.message {
+  padding: 18px;
+  border-radius: 24px;
+  background: rgb(0 0 0 / 45%);
+  font-size: 16px;
+  line-height: 1.45;
+}
+.rows + .message,
+.message:has(+ .rows) {
+  margin-bottom: 8px;
+}
+
+/* The button that stays in reach */
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin: auto -16px 0;
+  padding: 34px 16px max(24px, env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, transparent, rgb(0 0 0 / 75%) 36%, #000 66%);
+}
+.page .cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  width: 100%;
+  height: 64px;
+  padding: 0 26px;
+  border-radius: 32px;
+  background: #ff6b3f;
+  box-shadow: 0 6px 20px rgb(255 90 40 / 36%);
+  color: #fff;
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.page .cta:disabled {
+  cursor: progress;
+}
+.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+  border-radius: 32px;
+  background: #1a1a1a;
+  color: #c8c8c8;
+  font-size: 17px;
+  font-weight: 500;
+}
+.error {
+  margin-bottom: 12px !important;
+  font-size: 16px;
+  font-weight: 500;
+  text-align: center;
+}
+
+@media (min-width: 860px) {
+  .page {
+    --row-height: clamp(78px, calc((100dvh - 290px) / var(--rows)), 190px);
+    --edge: max(48px, calc(50cqw - 540px));
+    background: var(--flat);
+  }
+  .backdrop,
+  .fan,
+  .facts,
+  .phoneOnly,
+  .chevron,
+  .count {
+    display: none;
+  }
+  .body {
+    max-width: none;
+    padding: 80px 0 0;
+  }
+  .page[data-standalone='true'] .body {
+    padding-top: 24px;
+  }
+  .head {
+    justify-content: flex-start;
+    gap: 18px;
+    height: 104px;
+    margin: 0;
+    padding: 0 var(--edge);
+  }
+  .head > .round {
+    position: static;
+  }
+  .thumb {
+    position: relative;
+    display: block;
+    flex-shrink: 0;
+    width: 60px;
+    height: 80px;
+    overflow: hidden;
+    border-radius: 10px;
+    container-type: inline-size;
+  }
+  .title {
+    font-size: 28px;
+    letter-spacing: -0.022em;
+    line-height: 1.15;
+  }
+  .summary {
+    display: block;
+    margin-top: 5px !important;
+    font-size: 16px;
+    font-weight: 500;
+  }
+  .rows {
+    gap: 0;
+    margin-bottom: auto;
+    border-bottom: 1px solid var(--line);
+  }
+  .tier,
+  .tier:has([data-picked='true']) {
+    border-radius: 0;
+    background: none;
+  }
+  .row {
+    grid-template: 'name about price controls' 100% / minmax(0, 1fr) 290px 124px 132px;
+    align-items: center;
+    column-gap: 28px;
+    height: var(--row-height);
+    overflow: hidden;
+    padding: 0 var(--edge);
+    border-top: 1px solid var(--line);
+  }
+  .row > * {
+    position: relative;
+  }
+  .row > .hover,
+  .row > .window {
+    position: absolute;
+    inset: 0;
+    display: block;
+    overflow: hidden;
+  }
+  .hover {
+    background: rgb(255 255 255 / 7%);
+    opacity: 0;
+    transition: opacity 0.2s ease-out;
+  }
+  .row:hover .hover {
+    opacity: 1;
+  }
+  /* One picture runs behind all the rows; picking a ticket opens the window onto its part. */
+  .window {
+    background: var(--event-colour);
+    clip-path: inset(0 100% 0 0);
+    transition: clip-path 0.7s cubic-bezier(0.7, 0, 0.15, 1);
+  }
+  .row[data-picked='true'] .window {
+    clip-path: inset(0);
+  }
+  .window img {
+    position: absolute;
+    top: calc(var(--row-height) * var(--row) * -1);
+    left: 0;
+    width: 100%;
+    max-width: none;
+    height: calc(var(--row-height) * var(--rows));
+    object-fit: cover;
+    /* Most posters carry printed words, which would fight with the ticket name. */
+    filter: blur(20px) saturate(1.5) brightness(1.25);
+    transform: scale(1.08);
+  }
+  .page[data-pale='true'] .window img {
+    filter: blur(20px) saturate(1.5) brightness(0.6);
+  }
+  .windowShade {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(90deg, rgb(0 0 0 / 10%), rgb(0 0 0 / 30%) 55%, rgb(0 0 0 / 50%)),
+      color-mix(in srgb, var(--event-colour) 55%, transparent);
+  }
+  .name {
+    container-type: inline-size;
+  }
+  .nameText {
+    display: block;
+    font-size: min(calc(var(--row-height) * var(--share)), calc(184cqi / var(--letters)));
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    line-height: 1.1;
+    overflow-wrap: normal;
+  }
+  .nameCount {
+    display: inline-block;
+    max-width: 0;
+    overflow: hidden;
+    font-variant-numeric: tabular-nums;
+    vertical-align: bottom;
+    white-space: nowrap;
+    transition: max-width 0.5s cubic-bezier(0.7, 0, 0.15, 1);
+  }
+  .row[data-picked='true'] .nameCount {
+    max-width: 2em;
+  }
+  .row[data-closed='true'] :is(.name, .price) {
+    color: #fff;
+  }
+  .row[data-closed='true'] .name {
+    opacity: 0.55;
+  }
+  .page .aboutButton {
+    display: none;
+  }
+  .about,
+  .about[data-open='true'] {
+    display: -webkit-box;
+    overflow: hidden;
+    padding: 0;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    color: #fff;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.42;
+    text-wrap: pretty;
+    animation: none;
+  }
+  .price {
+    margin: 0 !important;
+    color: #fff;
+  }
+  .amount {
+    display: block;
+    font-size: 28px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    letter-spacing: -0.022em;
+    line-height: 1.25;
+  }
+  .extra,
+  .note,
+  .note[data-few='true'] {
+    display: block;
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .note::first-letter {
+    text-transform: uppercase;
+  }
+  .stepper {
+    justify-content: space-between;
+  }
+  .page .stepper :is(.less, .more) {
+    width: 60px;
+    height: 58px;
+    border-radius: 29px;
+  }
+  .page .stepper .less {
+    background: rgb(0 0 0 / 62%);
+  }
+  .page .stepper .more,
+  .page .stepper .add {
+    background: #fff;
+    box-shadow: none;
+    color: #000;
+  }
+  .page .stepper .add {
+    width: 100%;
+    height: 58px;
+    border-radius: 29px;
+    font-size: 17px;
+  }
+  .stepperSmall .count {
+    display: block;
+  }
+  .extras {
+    margin: 0;
+    padding: 18px var(--edge) 20px;
+  }
+  .message {
+    margin: 0 var(--edge) 24px;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 32px;
+    min-height: 64px;
+    margin: -1px 0 0;
+    padding: 20px var(--edge) 22px;
+    border-top: 1px solid var(--line);
+    background: var(--flat);
+  }
+  .page .cta {
+    flex-shrink: 0;
+    width: min(46%, 520px);
+    font-size: 20px;
+  }
+  .empty {
+    background: none;
+    color: #fff;
+  }
+  .error {
+    margin: 0 !important;
+  }
+}
+@media (min-width: 860px) and (max-width: 1159px) {
+  .page {
+    --edge: 28px;
+  }
+  .row {
+    grid-template-columns: minmax(0, 1fr) 200px 108px 124px;
+    column-gap: 18px;
+  }
+  .amount {
+    font-size: 24px;
+  }
+}
+
+@keyframes deal {
+  from {
+    opacity: 0;
+    transform: translateY(90px) scale(0.9);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

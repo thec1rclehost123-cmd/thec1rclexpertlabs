@@ -1,0 +1,103 @@
+.wl {
+  container: wl / inline-size;
+}
+.wl-p {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 840px;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  border-radius: 32px;
+  overflow: hidden;
+  box-shadow: 0 40px 110px rgba(0, 0, 0, 0.7);
+  animation: wlin 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.wl-a {
+  overflow: hidden;
+}
+.wl-b {
+  padding: 28px 32px 32px;
+}
+.wl-n {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 204px;
+  margin: -134px 0 0 -102px;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@container wl (max-width:859px) {
+  .wl-p {
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: 0;
+    width: auto;
+    transform: none;
+    display: block;
+    max-width: 560px;
+    margin: 0 auto;
+    border-radius: 28px 28px 0 0;
+    overflow: visible;
+    animation-name: wlup;
+  }
+  .wl-a {
+    position: absolute !important;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: 190px;
+    overflow: hidden;
+    border-radius: 0;
+    background: none !important;
+  }
+  .wl-a > .wl-i {
+    display: none;
+  }
+  .wl-n {
+    zoom: 0.66;
+    margin-top: -130px;
+  }
+  .wl-b {
+    padding: 22px 16px 26px;
+  }
+}
+@keyframes wlin {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -47%);
+  }
+}
+@keyframes wlup {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes wlfade {
+  from {
+    opacity: 0;
+  }
+}
+.wl-o {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: -158px 0 0 -116px;
+}
+@container wl (max-width:859px) {
+  .wl-o {
+    zoom: 0.54;
+    margin-top: -160px;
+  }
+}
+@container wl (min-width:860px) {
+  .wl-p:has(.wl-o) {
+    min-height: 392px;
+  }
+  .wl-p:has(.wl-o) .wl-b {
+    align-self: center;
+  }
+}

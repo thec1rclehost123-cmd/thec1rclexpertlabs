@@ -79,15 +79,15 @@ describe('CheckoutView', () => {
     if (!event) return;
 
     render(<CheckoutView event={event} initialTierId="gallery-pass" />);
-    expect(screen.getByRole('heading', { name: 'Select tickets' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Choose tickets' })).toBeInTheDocument();
 
-    const increaseBtn = screen.getByRole('button', { name: 'Increase Gallery Pass count' });
+    const increaseBtn = screen.getByRole('button', { name: 'Add one Gallery Pass' });
     expect(increaseBtn).toBeInTheDocument();
 
-    const reviewButton = screen.getByRole('button', { name: 'Review order →' });
+    const reviewButton = screen.getByRole('button', { name: /^Checkout/ });
     expect(reviewButton).toBeEnabled();
     fireEvent.click(reviewButton);
-    expect(screen.getByRole('heading', { name: 'Sign in to continue' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Log in to continue' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue with Email' })).toBeInTheDocument();
   });
@@ -98,8 +98,8 @@ describe('CheckoutView', () => {
     if (!event) return;
 
     render(<CheckoutView event={event} initialTierId="gallery-pass" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
-    expect(screen.getByRole('heading', { name: 'Sign in to continue' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
+    expect(screen.getByRole('heading', { name: 'Log in to continue' })).toBeInTheDocument();
     expect(screen.queryByText('Fees and taxes')).not.toBeInTheDocument();
     expect(screen.queryByText('₹40')).not.toBeInTheDocument();
   });
@@ -110,9 +110,9 @@ describe('CheckoutView', () => {
     if (!event) return;
 
     render(<CheckoutView event={event} initialTierId="gallery-pass" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
 
-    expect(screen.getByRole('heading', { name: 'Sign in to continue' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Log in to continue' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Confirm RSVP/ })).not.toBeInTheDocument();
     expect(mockPost).not.toHaveBeenCalled();
   });
@@ -137,7 +137,7 @@ const FREE_EVENT: BookingEventFixture = {
 
 function reachRsvpStep() {
   render(<CheckoutView event={FREE_EVENT} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
 }
 
 describe('CheckoutView RSVP', () => {
@@ -148,7 +148,7 @@ describe('CheckoutView RSVP', () => {
 
   it('requires sign-in before posting an RSVP', () => {
     reachRsvpStep();
-    expect(screen.getByRole('heading', { name: 'Sign in to continue' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Log in to continue' })).toBeInTheDocument();
     expect(mockPost).not.toHaveBeenCalled();
   });
 });
@@ -215,20 +215,16 @@ describe('CheckoutPage', () => {
     mockCheckoutFeed();
     render(await CheckoutPage({ params: Promise.resolve({ id: 'real-night' }) }));
 
-    expect(screen.getByRole('heading', { name: 'Select tickets' })).toBeInTheDocument();
-    expect(
-      screen.getByText((_, element) => element?.textContent === 'Skyline Social · Pune'),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Choose tickets' })).toBeInTheDocument();
+    expect(screen.getByText(/^Real Night at Skyline Social, /)).toBeInTheDocument();
   });
 
   it('shows an empty selector when the event lists no tiers', async () => {
     mockCheckoutFeed();
     render(await CheckoutPage({ params: Promise.resolve({ id: 'real-night' }) }));
 
-    expect(
-      screen.getByText('Tickets are not available for this event right now.'),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review order →' })).toBeDisabled();
+    expect(screen.getByText('There are no tickets for this night right now.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Checkout/ })).not.toBeInTheDocument();
   });
 
   it('shows an explicit unavailable state when the authoritative tier read fails', async () => {
@@ -275,7 +271,7 @@ describe('CheckoutPage', () => {
     });
     render(await CheckoutPage({ params: Promise.resolve({ id: 'real-night' }) }));
 
-    expect(screen.getByText('RSVP Entry')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'RSVP Entry' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'General Admission' })).not.toBeInTheDocument();
   });
 

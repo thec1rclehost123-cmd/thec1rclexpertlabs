@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 
+import { AuthShell } from '@/features/auth/components/AuthShell';
 import { guestContinuePath } from '@/lib/auth/continue-path';
 import { isMobileOnlyAccount } from '@/lib/auth/mobile-account';
 import { requireGuestSession } from '@/lib/auth/require-session';
@@ -18,7 +19,7 @@ export default async function VerifyEmailPage({
     redirect(guestContinuePath(params.next));
   }
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AuthShell title="Verify your email" />}>
       <VerifyEmailClient email={session.user.email} userId={session.user.id} />
     </Suspense>
   );

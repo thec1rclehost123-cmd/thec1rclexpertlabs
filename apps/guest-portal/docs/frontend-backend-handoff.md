@@ -1,12 +1,86 @@
-# Guest Portal frontend handoff
+# Guest Portal handover
 
-> **Status as of 2026-10-02:** not purely fixture-backed any more. SEO/public event, venue and host reads use the gateway public routes (`src/lib/seo/public-data.ts`, `AuthoritativeEventView`), and the only BFF routes are `src/app/api/help/tickets*`. Checkout, payments, orders and wallet are still not wired and keep fixtures; the rules below remain binding for that wiring.
+Updated 29 December 2026. Start here. The approved design is now on every live page, on phone and
+desktop, and every page reads from your server. What is left is below, under "Waiting for the
+backend" and "Decisions still open".
 
-This document defines the presentation boundary for the Guest Portal. The current UI is fixture-backed. Backend integration should replace route data sources and authentication state without changing the feature components or reintroducing client-side loading work that can run on the server.
+## See it
+
+```bash
+pnpm --filter @c1rcle/app-guest-portal dev
+```
+
+- The live site is at <http://localhost:3000>. It reads the server in `NEXT_PUBLIC_API_BASE_URL`.
+- The approved design, on sample data, is at <http://localhost:3000/design>. Use it to compare. See
+  [design-pages.md](design-pages.md).
+
+## What was checked
+
+- Types and lint have no errors. All 721 unit tests and the 13 Chromium browser tests pass. The
+  production build works.
+- Every page was looked at on a phone (390px) and a desktop (1440px), and most of them at 320, 800
+  and 1024px too. Normal, empty, error and long-name states were included.
+- One full trip was clicked through on both: home, event, choose tickets, pay, You're going, ticket,
+  QR code.
+
+**Not checked:** a real login, a real payment, a real email or a real SMS. Pages behind login were
+tested with practice answers that match `@c1rcle/contracts`, and the payment window was a stand-in.
+Safari was not tested. Please run the full trip on staging with a test guest and Razorpay test keys.
+
+## Waiting for the backend
+
+These parts of the design are left out of the live pages, or show less, because the server does not
+give them yet. Nothing is faked.
+
+| Part                           | What is needed                                                                                            |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Hosts list                     | A public list of hosts. Today `/hosts` can only build its lists from the events in `/public/discovery`    |
+| Host page                      | Photo, bio, city, and an "events of this host" address. Today nights are picked out of the discovery feed |
+| Venue cards                    | `photoUrl` in venue lists. Until then a card uses the poster of a coming event                            |
+| Event cards                    | The organizer on discovery events                                                                         |
+| Past nights                    | Past events of a venue or host                                                                            |
+| Follow                         | Follow, unfollow and follower counts for venues, hosts and guests                                         |
+| Map                            | A map picture or map key for the venue. Today there is an address and a Directions button                 |
+| Artist pages                   | An artist record and address. Nothing exists yet                                                          |
+| Notification settings          | Read and save each guest's choices                                                                        |
+| Profile photo and bio          | Photo upload and a bio field                                                                              |
+| Change phone or email          | A checked way to change them. Today guests are sent to Help                                               |
+| Friends picker when sending    | A friends list. Today a pass is sent to an email address                                                  |
+| Invoice                        | A GST invoice. Today there is only a receipt                                                              |
+| VIP tables, guestlist requests | Nothing exists yet                                                                                        |
+| Paying for a waitlist offer    | A way to pay for a paid offer on the website                                                              |
+| Phone codes                    | The Firebase values (`NEXT_PUBLIC_FIREBASE_*`) for each environment                                       |
+| Booking fee                    | Confirm the live fee rule. The one seen so far looked like a test rule                                    |
+
+## Decisions still open
+
+1. **Passwords.** The login page uses an email code or Google. "Forgot password", "New password" and
+   "Change password" still exist, but nobody can log in with a password on the website. Add password
+   login, or remove those pages. The owner decides.
+2. **Legal text.** `/privacy` and `/terms` say they are still being written. `/refunds` is a draft. All
+   three need a lawyer before launch.
+3. **Next.js 16.4.3 has known security problems**, fixed in 16.4.5. It was not upgraded here because
+   other apps in this repository use it too. `next build` can stop once to say so; run it again.
+4. **Missing hosts and venues answer 200, not 404.** The guest sees "This page doesn't exist", but
+   search engines get a success code. `src/app/loading.tsx` starts the answer before the page knows. It
+   did this before the redesign. Fix it before launch if search results matter.
+5. **Unknown events** show the private event page on purpose, because the server gives the same answer
+   for both.
+
+## Rules the owner decided
+
+- Refunds: the guest asks, the team approves or refuses. No instant cancel and no promised refund. If
+  approved, the ticket price comes back and the booking fee is kept. If the host cancels, everything
+  comes back.
+- Never show how many guests are going. Faces only.
+- A wrong promo code only shows a short message.
+- One orange, `#ff6b3f`, with white text. No orange borders on cards.
+- Phone and desktop have their own layouts. Pages switch at 860px, and login switches at 1024px.
+- Under-18s can't finish setup. The server checks this too.
 
 ## Integration rules
 
-1. Keep initial reads in Server Components. Fetch, authenticate, validate, and normalize data in `page.tsx`, then pass typed data into the existing feature views.
+1. Keep initial reads in Server Components where they are today, then pass typed data into the feature views.
 2. Keep Client Components limited to interaction: filtering, carousels, menus, forms, modal state, and motion.
 3. Never fall back to fixtures after an API error in a production build. Render a typed empty, unavailable, or retry state instead.
 4. Preserve money as integer paise and timestamps as ISO 8601 strings across the boundary. Format them only in the presentation layer.
@@ -15,45 +89,34 @@ This document defines the presentation boundary for the Guest Portal. The curren
 7. Keep route-level `notFound()` behavior for missing public resources. Protected resources should distinguish unauthenticated, forbidden, and missing responses before rendering.
 8. Preserve the current media rules: responsive poster dimensions, pre-generated WebP/AVIF for local assets, poster-first video loading, mobile video variants, and offscreen pause behavior.
 
-## Route replacement map
+## Where each page gets its data
 
-| Route                | Current source                             | Presentation contract                               | Backend integration point                                                                                                                                                                                                  |
-| -------------------- | ------------------------------------------ | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                  | `home.fixture.ts` and `explore.fixture.ts` | `HomeFixture`, `ExploreEvent[]`                     | Fetch editorial home content and featured events in `src/app/page.tsx`. Cache public editorial data and pass normalized records into the existing sections.                                                                |
-| `/explore`           | `explore.fixture.ts`                       | `ExploreEvent[]`, `ExploreCity[]`                   | Fetch the first event result set on the server. Keep local filtering only if the complete result set is intentionally bounded; otherwise map filter/search state to URL parameters and fetch paginated results.            |
-| `/event/[eventId]`   | `event-detail.fixture.ts`                  | `EventDetailFixture`                                | Resolve the public event by slug/id in the page and metadata functions. Deduplicate the read with React `cache()` or a shared cached server loader. Return `notFound()` for a missing event.                               |
-| `/checkout/[id]`     | `booking.fixture.ts`                       | `BookingEventFixture`                               | Load authoritative event and available tiers on the server. Availability and price must be revalidated by the backend when the user proceeds; the UI model is never checkout authority.                                    |
-| `/confirmation/[id]` | `booking.fixture.ts`                       | `BookingConfirmationFixture`, `BookingEventFixture` | Load the authenticated user's order/confirmation. Do not put private order data in static params, public caches, or metadata. Replace preview references and decorative pass content only after a verified order response. |
-| `/tickets`           | `tickets.fixture.ts`                       | `TicketWalletData`, `TicketShowcaseItem[]`          | Resolve session before choosing guest or wallet view. Fetch the wallet only for an authenticated user. QR/pass data must come from an authorized, short-lived backend response rather than the decorative fixture payload. |
-| `/profile`           | `profile.fixture.ts`                       | `ProfileFixture`                                    | Require the current session on the server and fetch the current user's profile/events. Mutations from settings forms should use authenticated API endpoints and refresh affected server data.                              |
-| `/profile/[userId]`  | `public-profile.fixture.ts`                | `PublicProfileFixture`                              | Fetch only public profile fields. Apply privacy rules on the backend before returning the DTO.                                                                                                                             |
-| `/hosts`             | `directory.fixture.ts`                     | `HostDirectoryProfile[]`, `VenueDirectoryProfile[]` | Fetch public directory results on the server. Add pagination/search parameters when the directory is no longer bounded.                                                                                                    |
-| `/host/[hostId]`     | `directory.fixture.ts`                     | `HostDirectoryProfile`                              | Resolve public host profile and event summaries. Return `notFound()` for missing or unavailable hosts.                                                                                                                     |
-| `/venue/[venueId]`   | `directory.fixture.ts`                     | `VenueDirectoryProfile`                             | Resolve public venue profile and event summaries. Return `notFound()` for missing or unavailable venues.                                                                                                                   |
+Paths are under `/api/v2`. The browser never calls the server directly: it calls the routes in
+`src/app/api`, which pass the request on.
 
-The source contracts live in:
+| Page                                          | Server addresses                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `/`, `/explore`, `/hosts`                     | `/public/discovery`, `/public/venues/by-id/:id`                                             |
+| `/search`                                     | `/public/search`, `/public/discovery`                                                       |
+| `/event/[eventId]`                            | `/public/events/:id`, `/tiers`, `/ticket-addons`, `/social-policy`, `/saved-events`         |
+| Choosing tickets and paying                   | `/checkout/quote`, `/checkout/holds`, `/payments/attempts`, `/payments/:id/verify`, `/rsvp` |
+| `/confirmation/[id]`                          | `/orders/:id`, `/public/events/:id`                                                         |
+| `/tickets`                                    | `/wallet/*`, `/tickets/:id/*`, `/ticket-transfers/*`, `/rsvp`, `/waitlist`                  |
+| `/ticket-transfer/[transferId]`               | `/ticket-transfers/:id`, `/accept`, `/decline`                                              |
+| `/event-cover-confirm/[challengeId]`          | `/wallet/event-cover-redemption-challenges/:id`                                             |
+| `/venue/[venueId]`, `/host/[hostId]`          | `/public/venues/:slug`, `/public/hosts/:slug`, `/public/discovery`                          |
+| `/profile` and settings                       | `/profile/me`, `/orders`, `/wallet/tickets`, `/social/*`, `/saved-events`                   |
+| `/profile/[userId]`                           | `/social/profiles/:id`                                                                      |
+| `/help`                                       | `/support/tickets`                                                                          |
+| `/login`, `/signup`, `/onboarding` and others | `/auth/*`, `/profile/onboarding`                                                            |
 
-- `src/features/home/types/home.types.ts`
-- `src/features/explore/types/explore.types.ts`
-- `src/features/event-detail/types/event-detail.types.ts`
-- `src/features/booking/types/booking.types.ts`
-- `src/features/tickets/types/tickets.types.ts`
-- `src/features/profile/types/profile.types.ts`
-- `src/features/directory/types/directory.types.ts`
+The files named `*.fixture.ts` and `*.test-fixtures.ts` are used by tests only. Some type names still
+end in `Fixture`; they hold real server data.
 
-These are presentation DTOs, not database schemas. Backend responses may contain more fields, but route loaders should deliberately map only the fields the UI needs.
+## Login
 
-## Auth handoff
-
-`@c1rcle/auth` already exposes `useSession()` for interactive client slices and keeps its access token in memory. Production integration still needs a server-visible session bootstrap so the first HTML response renders the correct account and ticket state without a logged-out flash.
-
-Recommended boundary:
-
-- Resolve the session in the server shell from the backend-owned cookie.
-- Pass only display-safe identity state to `NavbarActions`.
-- Pass the authenticated wallet DTO to the tickets presentation, or the public showcase DTO when anonymous.
-- Keep authorization in the API. A visible profile link or hidden button is not an authorization decision.
-- Represent session loading explicitly only when a client transition genuinely cannot be resolved on the server.
+`@c1rcle/auth` holds the session. The access token stays in memory, and the refresh cookie belongs to
+the server. Authorization belongs to the server: a hidden button is not a permission check.
 
 ## Cache and freshness policy
 
@@ -98,7 +161,3 @@ These are handoff gates, not suggestions:
 - Motion is compositor-friendly, visibility-gated, and reduced-motion safe.
 - Browser smoke tests cover home, explore, event, checkout, confirmation, tickets, profile, host, and venue at desktop and mobile widths.
 - Real backend integration adds contract tests for DTO mapping plus E2E evidence for anonymous browsing, authenticated wallet, checkout, and confirmation.
-
-## Known media cleanup before deployment
-
-The optimized runtime paths no longer request the original photo-string JPG files, but those source files remain under `public/` and therefore still enlarge the deployment artifact. Remove or archive them only after confirming no other surface references them. The desktop party video also remains above the target budget and needs a compressed desktop encode before final production handoff.

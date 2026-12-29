@@ -1,4 +1,4 @@
-import type { EventMediaDto } from '@c1rcle/contracts';
+import type { EventDto, EventMediaDto } from '@c1rcle/contracts';
 
 export type EventLifecycle =
   'scheduled' | 'paused' | 'cancelled' | 'postponed' | 'completed' | 'sold_out';
@@ -71,9 +71,14 @@ export interface EventDetailFixture {
   hostId: string | null;
   host: string;
   venueId: string | null;
+  /** The venue's own photo, when it has one. */
+  venueImage?: string;
   summary: string;
   description: readonly string[];
   media?: EventMediaDto;
+  /** Entry facts the host filled in. Missing facts are left off the page. */
+  entryRules?: NonNullable<EventDto['entryRules']>;
+  refundPolicy?: NonNullable<EventDto['refundPolicy']>;
   doorNote: string;
   lifecycle: EventLifecycle;
   salesStatus?: EventSalesStatus;

@@ -1,11 +1,18 @@
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { cache } from 'react';
+import { cache, Suspense } from 'react';
 
 import { createApiClient, isApiClientError } from '@c1rcle/api-client';
 import { eventPublicDetailDtoSchema, publicTicketTierListResponseSchema } from '@c1rcle/contracts';
 
 import { toBookingEventFromPublicDetail } from '@/features/booking/booking-mapping';
 import { EventDetailView } from '@/features/event-detail/components/EventDetailView';
+import {
+  EventMessage,
+  EventMessageActions,
+  messageActionClass,
+  messageQuietActionClass,
+} from '@/features/event-detail/components/EventMessage';
 import { PrivateTierUnlockClient } from '@/features/event-detail/components/PrivateTierUnlockClient';
 import { PromoterClickTracker } from '@/features/event-detail/components/PromoterClickTracker';
 import { toEventDetailFixture } from '@/features/event-detail/event-detail-mapping';
@@ -96,41 +103,35 @@ export async function generateMetadata({ params }: EventDetailPageProps): Promis
 
 export default async function EventDetailPage({ params, searchParams }: EventDetailPageProps) {
   const { eventId } = await params;
-  const [result, discovery] = await Promise.all([
-    getEventDetail(decodeURIComponent(eventId)),
-    loadExploreEvents().catch(() => []),
-  ]);
+  const eventSlug = decodeURIComponent(eventId);
+  // Asked for now, but never waited for: a slow list must not hold up the night itself.
+  const discovery = loadExploreEvents().catch(() => []);
+  const result = await getEventDetail(eventSlug);
   if (result.kind === 'not-found') notFound();
   if (result.kind === 'private') {
-    return (
-      <section className="relative z-10 mx-auto flex min-h-[75vh] max-w-2xl flex-col justify-center px-6 py-24 text-white">
-        <h1 className="text-3xl font-black uppercase">Private event access</h1>
-        <p className="mt-3 text-sm leading-6 text-white/60">
-          Enter an event access code or invitation secret. Event details appear only after your
-          verified account is authorized.
-        </p>
-        <div className="mt-6">
-          <PrivateTierUnlockClient eventId={decodeURIComponent(eventId)} accentTone="orange" />
-        </div>
-      </section>
-    );
+    return <PrivateTierUnlockClient standalone eventId={eventSlug} accentTone="orange" />;
   }
   if (result.kind === 'unavailable') {
     return (
-      <section className="relative z-10 mx-auto flex min-h-[75vh] max-w-3xl flex-col items-center justify-center px-6 py-32 text-center text-white">
-        <p className="text-[10px] font-black uppercase tracking-[0.3em] text-[#FF6842]">
-          Event details
-        </p>
-        <h1 className="mt-5 text-5xl font-black uppercase leading-[0.9] tracking-[-0.055em] sm:text-7xl">
-          Event temporarily unavailable
-        </h1>
-        <p className="mt-6 max-w-xl text-sm leading-7 text-white/50">
-          We could not confirm the current event or ticket availability. Refresh to try again.
-        </p>
-      </section>
+      <EventMessage
+        title="We can’t show this night right now"
+        text="It’s on our side, not yours. Try again in a moment."
+      >
+        <EventMessageActions>
+          {/* A full page load asks the server again instead of reusing this answer. */}
+          <a href={`/event/${encodeURIComponent(eventSlug)}`} className={messageActionClass}>
+            Try again
+          </a>
+          <Link href="/explore" className={messageQuietActionClass}>
+            Browse events
+          </Link>
+        </EventMessageActions>
+      </EventMessage>
     );
   }
-  const recommendations = discovery.filter((event) => event.id !== result.event.id).slice(0, 8);
+  const recommendations = discovery.then((events) =>
+    events.filter((event) => event.id !== result.event.id).slice(0, 8),
+  );
   const query = (await searchParams) ?? {};
   const referralCode = typeof query.ref === 'string' ? query.ref : undefined;
   return (
@@ -149,10 +150,22 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
             slug={result.event.slug}
           />
         }
+        saveCta={
+          <SaveEventControl
+            key={result.event.id}
+            variant="main"
+            eventId={result.event.id}
+            slug={result.event.slug}
+          />
+        }
+        peopleAction={
+          <Suspense fallback={null}>
+            <SocialEventEntry eventId={result.event.id} />
+          </Suspense>
+        }
         recommendations={recommendations}
         {...(referralCode ? { referralCode } : {})}
       />
-      <SocialEventEntry eventId={result.event.id} />
     </>
   );
 }

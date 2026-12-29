@@ -1,31 +1,22 @@
-import type { BookingEventFixture } from '../types/booking.types';
+import { refundRule } from '@/features/event-detail/event-detail-format';
 
-const cutoffFormatter = new Intl.DateTimeFormat('en-IN', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-  timeZone: 'Asia/Kolkata',
-});
+import styles from './OrderStep.module.css';
+
+import type { BookingEventFixture } from '../types/booking.types';
 
 export function RefundPolicyDisclosure({
   policy,
 }: {
   readonly policy: BookingEventFixture['refundPolicy'];
 }) {
-  const description = !policy
-    ? 'Refund policy not provided for this event. Please check with the organizer before purchase.'
-    : policy.kind === 'no_refunds'
-      ? 'This event does not offer refunds under its listed policy.'
-      : policy.kind === 'organizer_reviewed'
-        ? 'Refund requests are reviewed by the event organizer under the listed policy.'
-        : `The event lists a refund request cutoff of ${cutoffFormatter.format(new Date(policy.cutoffAt))}. Requests after this time may not be accepted.`;
-
   return (
-    <section
-      aria-label="Event refund policy"
-      className="mt-4 border-t border-white/10 pt-3 text-xs leading-5 text-white/65"
-    >
-      <h3 className="font-semibold text-white/85">Event refund policy</h3>
-      <p className="mt-1">{description}</p>
+    <section aria-label="Refunds" className={styles['small']}>
+      <h2 className={styles['smallTitle']}>Refunds</h2>
+      <p>
+        {policy
+          ? refundRule(policy)
+          : 'The host hasn’t shared a refund policy. Please ask them before you pay.'}
+      </p>
     </section>
   );
 }

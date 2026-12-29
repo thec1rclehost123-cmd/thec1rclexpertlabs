@@ -7,9 +7,10 @@ import type { EventPublicDetailDto, PublicTicketTierDto } from '@c1rcle/contract
  * tiers are never synthesized from summary price fields.
  */
 
-const FALLBACK_IMAGE = '/c1rcle-logo.webp';
-const FALLBACK_VENUE = 'Venue TBA';
-const FALLBACK_CITY = 'Location unavailable';
+export const FALLBACK_IMAGE = '/c1rcle-logo.webp';
+export const FALLBACK_VENUE = 'Venue TBA';
+export const FALLBACK_CITY = 'Location unavailable';
+export const FALLBACK_SUMMARY = 'Event details not provided.';
 const FALLBACK_CATEGORY = 'Events';
 
 const STATUS_LIFECYCLE: Record<string, EventLifecycle> = {
@@ -104,14 +105,19 @@ export function toEventDetailFixture(
     endsAt: event.endAt ?? event.startAt,
     venue: event.externalLocation?.name ?? event.venue?.name ?? FALLBACK_VENUE,
     venueId: event.venue?.slug ?? null,
+    ...(event.venue?.photoUrl && !event.externalLocation
+      ? { venueImage: event.venue.photoUrl }
+      : {}),
     address: formatAddress(event),
     city: nonEmptyString(event.externalLocation?.city ?? event.venue?.address.city, FALLBACK_CITY),
     ...(event.externalLocation?.mapUrl ? { mapUrl: event.externalLocation.mapUrl } : {}),
     hostId: event.organizer?.slug ?? null,
     host: event.organizer ? event.organizer.name.trim() : '',
-    summary: summary || 'Event details not provided.',
+    summary: summary || FALLBACK_SUMMARY,
     description: description.length > 0 ? [description] : [],
     ...(event.media ? { media: event.media } : {}),
+    ...(event.entryRules ? { entryRules: event.entryRules } : {}),
+    ...(event.refundPolicy ? { refundPolicy: event.refundPolicy } : {}),
     doorNote: 'Ticket and entry terms are shown during checkout when available.',
     lifecycle: STATUS_LIFECYCLE[event.status] ?? 'scheduled',
     ...(event.salesStatus ? { salesStatus: event.salesStatus } : {}),

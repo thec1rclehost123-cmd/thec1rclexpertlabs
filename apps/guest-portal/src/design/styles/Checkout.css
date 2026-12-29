@@ -1,0 +1,99 @@
+.bk-cols {
+  display: grid;
+  grid-template-columns: 440px minmax(0, 640px);
+  justify-content: center;
+  gap: 88px;
+  padding: 16px 48px 0;
+  position: relative;
+}
+.bk-left {
+  position: sticky;
+  top: 96px;
+  align-self: start;
+}
+.bk-right {
+  padding: 20px 0 0;
+  min-width: 0;
+}
+.bk-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: 28px 0 28px;
+}
+@container ev (max-width:1159px) {
+  .bk-cols {
+    gap: 48px;
+    grid-template-columns: 400px minmax(0, 640px);
+    padding: 16px 32px 0;
+  }
+}
+@container ev (min-width:860px) {
+  .m {
+    display: none !important;
+  }
+}
+@container ev (max-width:859px) {
+  .d {
+    display: none !important;
+  }
+  .bk-cols {
+    display: block;
+    padding: 0 16px;
+    max-width: 560px;
+    margin: 0 auto;
+  }
+  .bk-left {
+    position: static;
+  }
+  .bk-right {
+    padding: 0;
+  }
+  .bk-bar {
+    margin: 0 -16px;
+    padding: 34px 16px 24px;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.75) 36%, #000 66%);
+  }
+}
+@container ev (max-width:859px) {
+  .ck-ticket {
+    margin-left: 24px !important;
+    margin-right: 24px !important;
+  }
+}
+.ck-code:has(.ck-in:focus-visible) {
+  box-shadow: inset 0 0 0 2px #fff !important;
+}
+.ck-in::placeholder {
+  color: #c8c8c8;
+  opacity: 1;
+}
+@container ev (max-width:359px) {
+  .ck-bar {
+    width: 44px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .bk-bar button {
+    font-size: 17px !important;
+  }
+}
+.ck-act {
+  padding: 24px 0 28px;
+}
+@keyframes ckfeed {
+  from {
+    transform: translateY(-70%);
+  }
+}
+@keyframes ckspin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ckrise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}

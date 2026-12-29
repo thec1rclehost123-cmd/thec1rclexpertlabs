@@ -1,0 +1,106 @@
+.cl-m {
+  box-sizing: border-box;
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 400px minmax(0, 500px);
+  justify-content: center;
+  align-items: center;
+  gap: 104px;
+  padding: 104px 48px 56px;
+}
+.cl-t {
+  position: relative;
+  width: 400px;
+  height: 560px;
+  border-radius: 32px;
+  overflow: hidden;
+  --y: 430px;
+  -webkit-mask:
+    radial-gradient(circle 14px at 0 var(--y), transparent 96%, #000) left/51% 100% no-repeat,
+    radial-gradient(circle 14px at 100% var(--y), transparent 96%, #000) right/51% 100% no-repeat;
+  mask:
+    radial-gradient(circle 14px at 0 var(--y), transparent 96%, #000) left/51% 100% no-repeat,
+    radial-gradient(circle 14px at 100% var(--y), transparent 96%, #000) right/51% 100% no-repeat;
+}
+.cl-p {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--y);
+  overflow: hidden;
+}
+.cl-s {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--y);
+  bottom: 0;
+  padding: 26px 28px 0;
+}
+@container ev (max-width:1099px) {
+  .cl-m {
+    gap: 48px;
+    grid-template-columns: 320px minmax(0, 440px);
+  }
+  .cl-t {
+    width: 320px;
+    height: 450px;
+    --y: 344px;
+  }
+  .cl-s {
+    padding: 18px 22px 0;
+  }
+}
+@container ev (max-width:859px) {
+  .d {
+    display: none !important;
+  }
+  .cl-m {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 82px 16px 28px;
+    text-align: center;
+    justify-content: flex-start;
+  }
+  .cl-t {
+    width: 200px;
+    height: 272px;
+    --y: 200px;
+    border-radius: 22px;
+    text-align: left;
+  }
+  .cl-s {
+    padding: 14px 18px 0;
+  }
+  .cl-w {
+    font-size: 22px !important;
+  }
+  .cl-x {
+    width: 100%;
+    max-width: 440px;
+  }
+  .cl-f {
+    margin: 0 auto 14px !important;
+    width: 56px !important;
+    height: 56px !important;
+  }
+  .cl-h {
+    font-size: 32px !important;
+  }
+  .cl-x p {
+    margin-top: 10px !important;
+    font-size: 17px !important;
+  }
+  .cl-x > div {
+    margin-top: 20px !important;
+  }
+  .cl-l {
+    justify-content: center;
+  }
+}
+@keyframes clin {
+  from {
+    transform: translateY(-34px) rotate(-3deg);
+    opacity: 0;
+  }
+}

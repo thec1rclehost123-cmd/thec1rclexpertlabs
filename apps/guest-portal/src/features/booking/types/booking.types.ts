@@ -52,6 +52,8 @@ export interface BookingEventFixture {
   title: string;
   category: string;
   image: string;
+  /** The host's lettering, used where a poster would be. */
+  titleFont?: string | undefined;
   accentTone: EventAccentTone;
   startsAt: string;
   venue: string;

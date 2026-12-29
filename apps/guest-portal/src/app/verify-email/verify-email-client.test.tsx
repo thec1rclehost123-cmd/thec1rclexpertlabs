@@ -19,7 +19,7 @@ vi.mock('@/lib/auth/email-verification', () => ({
   verifyEmail: vi.fn(),
 }));
 const send = () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Send verification code' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
 };
 
 describe('email verification for an existing account', () => {
@@ -35,14 +35,14 @@ describe('email verification for an existing account', () => {
     send();
     expect(await screen.findByRole('alert')).toHaveTextContent('could not send a code');
     send();
-    expect(await screen.findByLabelText('Verification code')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Code')).toBeInTheDocument();
     expect(replace).not.toHaveBeenCalled();
   });
 
   it('verifies before redirecting and rejects an external return destination', async () => {
     render(<VerifyEmailClient email="existing@example.invalid" userId="guest" />);
     send();
-    fireEvent.change(await screen.findByLabelText('Verification code'), {
+    fireEvent.change(await screen.findByLabelText('Code'), {
       target: { value: '123456' },
     });
     expect(replace).not.toHaveBeenCalled();

@@ -8,7 +8,7 @@ import { createApiClient } from '@c1rcle/api-client';
 import { captureGuestReturnFragment } from '@/lib/auth/return-fragment';
 import { SOCIAL_PROVIDER_ORIGINS, type SocialProvider } from '@/lib/auth/social-providers';
 
-import { authErrorClass } from './AuthShell';
+import styles from './auth.module.css';
 
 export function SocialButton({
   provider,
@@ -43,21 +43,21 @@ export function SocialButton({
     }
   }
   return (
-    <div className="mb-5 space-y-3">
+    <div className={styles['social']}>
       <button
         type="button"
         disabled={pending}
         onClick={() => {
           void start();
         }}
-        className="flex min-h-12 w-full items-center justify-center gap-3 rounded-full border border-[#747775] bg-white px-3 text-sm font-medium text-[#1F1F1F] disabled:opacity-50"
+        className={styles['socialButton']}
       >
         {logo}
         {pending ? 'Connecting…' : `Continue with ${name}`}
       </button>
       {error && (
-        <p role="alert" className={authErrorClass}>
-          {name} sign-in is unavailable right now. Try again or use your email.
+        <p role="alert" className={styles['error']}>
+          {name} log-in isn’t working right now. Try again or use your email.
         </p>
       )}
     </div>

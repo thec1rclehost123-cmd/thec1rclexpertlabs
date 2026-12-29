@@ -1,0 +1,150 @@
+@container ev (min-width:860px) {
+  .m {
+    display: none !important;
+  }
+}
+@container ev (max-width:859px) {
+  .d {
+    display: none !important;
+  }
+}
+.gg-in {
+  min-height: calc(100vh - 150px);
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 600px) minmax(0, 480px);
+  justify-content: center;
+  align-items: center;
+  gap: 72px;
+  padding: 28px 48px 48px;
+  position: relative;
+}
+.gg-rec {
+  position: relative;
+  width: 600px;
+  height: 520px;
+}
+.gg-sl {
+  position: absolute;
+  left: 0;
+  top: 10px;
+  width: 400px;
+  height: 480px;
+}
+.gg-ds {
+  position: absolute;
+  right: 0;
+  top: 46px;
+  width: 408px;
+  height: 408px;
+}
+.gg-nm {
+  display: none;
+}
+.gg-fc {
+  display: flex;
+  margin-top: 22px;
+}
+@container ev (max-width:1159px) {
+  .gg-in {
+    gap: 36px;
+    padding: 28px 32px 40px;
+    grid-template-columns: minmax(0, 440px) minmax(0, 440px);
+  }
+  .gg-rec {
+    width: 440px;
+    height: 400px;
+  }
+  .gg-sl {
+    width: 300px;
+    height: 360px;
+  }
+  .gg-ds {
+    width: 300px;
+    height: 300px;
+  }
+}
+@container ev (max-width:859px) {
+  .gg-solo {
+    margin-top: 26px;
+  }
+  .gg-in {
+    display: block;
+    min-height: 0;
+    padding: 0 18px 0;
+    max-width: 460px;
+    margin: 0 auto;
+  }
+  .gg-nm {
+    display: block;
+    position: relative;
+    height: 240px;
+  }
+  .gg-rec {
+    width: 100%;
+    height: 300px;
+  }
+  .gg-sl {
+    width: 240px;
+    height: 288px;
+    top: 0;
+  }
+  .gg-ds {
+    width: 256px;
+    height: 256px;
+    top: 16px;
+    right: -48px;
+  }
+  .gg-tx {
+    margin-top: 18px;
+  }
+  .gg-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .gg-fc {
+    margin-top: 4px;
+    flex-shrink: 0;
+  }
+  .gg-fc img {
+    width: 44px !important;
+    height: 44px !important;
+  }
+  .gg-big {
+    font-size: 30px !important;
+  }
+  .gg-bar {
+    position: sticky;
+    bottom: 0;
+    margin: 0 -18px;
+    padding: 34px 18px 24px !important;
+  }
+}
+@keyframes ggspin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ggout {
+  from {
+    transform: translateX(-46%);
+  }
+}
+@keyframes ggtip {
+  from {
+    transform: none;
+  }
+}
+@keyframes ggmq {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes ggup {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}

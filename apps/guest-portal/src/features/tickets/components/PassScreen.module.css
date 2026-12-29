@@ -1,0 +1,293 @@
+/* Phone rules come first; 860px and up is the computer layout. Drawn from src/design/pages/Claim.jsx. */
+.page {
+  --event-colour: #7a2a0c;
+  position: relative;
+  min-height: 100dvh;
+  overflow-x: clip;
+  background: linear-gradient(
+    180deg,
+    var(--event-colour),
+    color-mix(in srgb, var(--event-colour) 68%, #000) 45%,
+    color-mix(in srgb, var(--event-colour) 34%, #000)
+  );
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+.page[data-look='grey'],
+.page[data-look='loading'] {
+  background: linear-gradient(180deg, #2c2c2c, #0a0a0a);
+}
+.page :is(h1, p, dl, dd) {
+  margin: 0;
+}
+.page :is(a, button) {
+  transition: transform 0.15s ease-out;
+}
+.page :is(a, button):active {
+  transform: scale(0.98);
+}
+.page :is(a, button):focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  box-sizing: border-box;
+  padding: 84px 16px 112px;
+  text-align: center;
+}
+.lift {
+  filter: drop-shadow(0 30px 50px rgb(0 0 0 / 50%));
+  animation: drop 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ticket {
+  --fold: 200px;
+  position: relative;
+  width: 200px;
+  height: 272px;
+  overflow: hidden;
+  border-radius: 22px;
+  background: #1a1a1a;
+  mask:
+    radial-gradient(circle 14px at 0 var(--fold), transparent 96%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle 14px at 100% var(--fold), transparent 96%, #000) right / 51% 100%
+      no-repeat;
+  text-align: left;
+}
+.art {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--fold);
+  overflow: hidden;
+  container-type: inline-size;
+}
+.stub {
+  position: absolute;
+  inset: var(--fold) 0 0;
+  box-sizing: border-box;
+  padding: 12px 18px 0;
+  border-top: 2px dashed rgb(0 0 0 / 45%);
+  background: #fff;
+  color: #000;
+}
+.stubTitle,
+.stubNote {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stubTitle {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.stubNote {
+  margin-top: 3px;
+  font-size: 16px;
+  font-weight: 500;
+}
+.page:not([data-look='lit']) .stub {
+  border-top-color: rgb(255 255 255 / 40%);
+  background: #3a3a3a;
+  color: #fff;
+}
+.page[data-look='grey'] .art {
+  filter: grayscale(1) brightness(0.55);
+}
+.page[data-look='loading'] .ticket {
+  animation: breathe 1.6s ease-in-out infinite;
+}
+.words {
+  /* Above the ticket's shadow. */
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 440px;
+}
+.words h1 {
+  outline: none;
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.038em;
+  line-height: 1.02;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.text {
+  color: #f2f2f2;
+  font-size: 17px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.text p {
+  margin-top: 10px;
+}
+.text .facts {
+  color: #fff;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.problem {
+  margin-top: 16px !important;
+  font-size: 16px;
+  font-weight: 600;
+}
+.buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 440px;
+  margin-top: 20px;
+}
+.main,
+.other {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 64px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: 32px;
+  background: #ff6b3f;
+  box-shadow: 0 6px 20px rgb(255 90 40 / 36%);
+  color: #fff;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.other {
+  background: rgb(0 0 0 / 42%);
+  box-shadow: none;
+  font-size: 18px;
+}
+.page:not([data-look='lit']) .main {
+  background: #fff;
+  box-shadow: none;
+  color: #000;
+}
+.page:not([data-look='lit']) .other {
+  background: rgb(255 255 255 / 14%);
+}
+.page button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px !important;
+  padding: 16px 20px;
+  border-radius: 20px;
+  background: rgb(0 0 0 / 28%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.rows dt {
+  color: rgb(255 255 255 / 84%);
+}
+.rows dd {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+@media (min-width: 860px) {
+  .body {
+    display: grid;
+    grid-template-columns: 320px minmax(0, 440px);
+    align-items: center;
+    justify-content: center;
+    gap: 48px;
+    min-height: 100vh;
+    padding: 104px 48px 56px;
+    text-align: left;
+  }
+  .ticket {
+    --fold: 344px;
+    width: 320px;
+    height: 450px;
+    border-radius: 32px;
+  }
+  .stub {
+    padding: 18px 22px 0;
+  }
+  .stubTitle {
+    font-size: 32px;
+    line-height: 1.12;
+  }
+  .stubNote {
+    margin-top: 5px;
+    font-size: 17px;
+  }
+  .words {
+    max-width: none;
+  }
+  .words h1 {
+    font-size: 60px;
+  }
+  .text {
+    font-size: 19px;
+  }
+  .text p {
+    margin-top: 16px;
+  }
+  .buttons {
+    margin-top: 32px;
+  }
+}
+/* The phone menu stays until the navbar takes over. */
+@media (min-width: 860px) and (max-width: 1023px) {
+  .body {
+    padding-bottom: 112px;
+  }
+}
+@media (min-width: 1100px) {
+  .body {
+    grid-template-columns: 400px minmax(0, 500px);
+    gap: 104px;
+  }
+  .ticket {
+    --fold: 430px;
+    width: 400px;
+    height: 560px;
+  }
+  .stub {
+    padding: 26px 28px 0;
+  }
+}
+
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-34px) rotate(-3deg);
+  }
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

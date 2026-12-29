@@ -3,10 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TicketTransferClaimClient } from './TicketTransferClaimClient';
 
-const { mockGet, mockPost, mockReplace, mockUseSession } = vi.hoisted(() => ({
+const { mockGet, mockPost, mockUseSession } = vi.hoisted(() => ({
   mockGet: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   mockPost: vi.fn<(...args: readonly unknown[]) => Promise<unknown>>(),
-  mockReplace: vi.fn(),
   mockUseSession: vi.fn<() => { isAuthenticated: boolean; isLoading: boolean }>(),
 }));
 
@@ -16,7 +15,6 @@ vi.mock('@/lib/bff/bff-client', () => ({
     post: (...args: unknown[]) => mockPost(...args),
   },
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: mockReplace }) }));
 vi.mock('@c1rcle/auth', () => ({ useSession: () => mockUseSession() }));
 
 const ACCEPTED = {
@@ -57,12 +55,12 @@ describe('TicketTransferClaimClient', () => {
     mockUseSession.mockReturnValue({ isAuthenticated: false, isLoading: false });
     render(<TicketTransferClaimClient transferId="TRF-test-1" />);
 
-    expect(screen.getByRole('link', { name: 'Sign in to continue' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Log in to claim' })).toHaveAttribute(
       'href',
       '/login?next=%2Fticket-transfer%2FTRF-test-1',
     );
-    expect(screen.queryByRole('button', { name: 'Accept ticket' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Decline invitation' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Claim pass' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'No thanks' })).not.toBeInTheDocument();
   });
 
   it('accepts only after an explicit click and reports QR rotation', async () => {
@@ -70,17 +68,19 @@ describe('TicketTransferClaimClient', () => {
     mockPost.mockResolvedValue(ACCEPTED);
     render(<TicketTransferClaimClient transferId="TRF-test-1" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Accept ticket' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Claim pass' }));
 
-    expect(await screen.findByText(/previous entry code has been replaced/i)).toBeInTheDocument();
+    expect(await screen.findByText(/code for this pass has stopped working/i)).toBeInTheDocument();
     expect(mockPost).toHaveBeenCalledWith(
       expect.objectContaining({
         path: '/api/ticket-transfers/TRF-test-1/accept',
         body: {},
       }),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'View my tickets' }));
-    expect(mockReplace).toHaveBeenCalledWith('/tickets');
+    expect(screen.getByRole('link', { name: 'Go to my tickets' })).toHaveAttribute(
+      'href',
+      '/tickets',
+    );
   });
 
   it('does not reveal whether a transfer id exists when email binding fails', async () => {
@@ -88,11 +88,11 @@ describe('TicketTransferClaimClient', () => {
     mockPost.mockRejectedValue(new Error('not found'));
     render(<TicketTransferClaimClient transferId="TRF-test-1" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Accept ticket' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Claim pass' }));
 
     expect(
       await screen.findByText(
-        'This invitation is unavailable or does not match your verified account.',
+        'That didn’t work. The pass may be gone, or this account does not match it.',
       ),
     ).toBeInTheDocument();
   });
@@ -104,9 +104,9 @@ describe('TicketTransferClaimClient', () => {
     });
     render(<TicketTransferClaimClient transferId="TRF-test-1" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Decline invitation' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'No thanks' }));
 
-    expect(await screen.findByText(/ticket stays with its current holder/i)).toBeInTheDocument();
+    expect(await screen.findByText(/The pass stays with Sender/)).toBeInTheDocument();
     expect(mockPost).toHaveBeenCalledWith(
       expect.objectContaining({
         path: '/api/ticket-transfers/TRF-test-1/decline',
@@ -120,10 +120,8 @@ it('does not reveal a preview or offer acceptance after a mismatched identity', 
   mockUseSession.mockReturnValue({ isAuthenticated: true, isLoading: false });
   mockGet.mockRejectedValue(new Error('not found'));
   render(<TicketTransferClaimClient transferId="TRF-test-1" />);
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'does not match your verified account',
-  );
-  expect(screen.queryByRole('button', { name: 'Accept ticket' })).not.toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent('This account does not match it');
+  expect(screen.queryByRole('button', { name: 'Claim pass' })).not.toBeInTheDocument();
   expect(mockPost).not.toHaveBeenCalled();
 });
 it('shows expired invitations without a claim action', async () => {
@@ -135,6 +133,16 @@ it('shows expired invitations without a claim action', async () => {
     unavailableReason: 'This invitation is expired.',
   });
   render(<TicketTransferClaimClient transferId="TRF-test-1" />);
-  expect(await screen.findByText('This invitation is expired.')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Accept ticket' })).not.toBeInTheDocument();
+  expect(await screen.findByText('This pass ran out of time')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Claim pass' })).not.toBeInTheDocument();
+});
+it.each([
+  ['cancelled', 'Sender took this pass back'],
+  ['frozen', 'This pass is on hold'],
+])('explains a %s pass without a claim action', async (status, title) => {
+  mockUseSession.mockReturnValue({ isAuthenticated: true, isLoading: false });
+  mockGet.mockResolvedValue({ ...PREVIEW, status, canAccept: false });
+  render(<TicketTransferClaimClient transferId="TRF-test-1" />);
+  expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Claim pass' })).not.toBeInTheDocument();
 });

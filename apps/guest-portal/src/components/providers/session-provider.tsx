@@ -80,5 +80,5 @@ export function SessionProvider({ initialUser, children }: SessionProviderProps)
     };
   }, [router]);
 
-  return <OnboardingGuard>{children}</OnboardingGuard>;
+  return <OnboardingGuard signedOut={initialUser === null}>{children}</OnboardingGuard>;
 }

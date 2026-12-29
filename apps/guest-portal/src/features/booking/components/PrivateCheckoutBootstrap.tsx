@@ -1,9 +1,16 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { eventDtoSchema } from '@c1rcle/contracts';
 
+import {
+  EventMessage,
+  EventMessageActions,
+  messageActionClass,
+  messageQuietActionClass,
+} from '@/features/event-detail/components/EventMessage';
 import { useTicketAccessGrantId } from '@/lib/access/use-ticket-access-grant-id';
 import { bffClient } from '@/lib/bff/bff-client';
 
@@ -56,25 +63,36 @@ function PrivateCheckoutBootstrapState({
     return <CheckoutView event={event} eventSlug={event.eventId} initialTierId={initialTierId} />;
   }
 
+  const checking = grantId !== undefined && status === 'loading';
   return (
-    <section className="relative z-10 mx-auto flex min-h-[75vh] max-w-2xl flex-col justify-center px-6 py-24 text-white">
-      <p className="text-[10px] font-black uppercase tracking-[0.3em] text-[#FF6842]">
-        Private checkout
-      </p>
-      <h1 className="mt-5 text-3xl font-black uppercase">
-        {!grantId
-          ? 'Private event access required'
-          : status === 'loading'
-            ? 'Checking access'
-            : 'Private event access unavailable'}
-      </h1>
-      <p className="mt-4 text-sm leading-6 text-white/55">
-        {grantId && status === 'loading'
-          ? 'Confirming this account’s event grant before loading checkout.'
-          : !grantId
-            ? 'Open the private event link and enter its access code before continuing to checkout.'
-            : 'This private checkout could not be confirmed. Return to the event link and try again.'}
-      </p>
-    </section>
+    <div role={checking ? 'status' : 'alert'}>
+      <EventMessage
+        title={
+          checking
+            ? 'Opening your tickets'
+            : grantId
+              ? 'We couldn’t open these tickets'
+              : 'This night is private'
+        }
+        text={
+          checking
+            ? 'Checking that you’re on the list.'
+            : grantId
+              ? 'Go back to the event and enter your code again.'
+              : 'Open the event and enter your code first.'
+        }
+      >
+        {checking ? null : (
+          <EventMessageActions>
+            <Link href={`/event/${encodeURIComponent(eventId)}`} className={messageActionClass}>
+              Go to the event
+            </Link>
+            <Link href="/explore" className={messageQuietActionClass}>
+              Browse events
+            </Link>
+          </EventMessageActions>
+        )}
+      </EventMessage>
+    </div>
   );
 }

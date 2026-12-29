@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { useSession } from '@c1rcle/auth';
 import {
@@ -13,12 +13,14 @@ import {
   venueDtoSchema,
 } from '@c1rcle/contracts';
 
+import ui from '@/components/ui/ui.module.css';
 import { apiClient } from '@/lib/api/client';
 import { bffClient } from '@/lib/bff/bff-client';
 
-import { EventChangeNoticesClient } from '../../features/tickets/components/EventChangeNoticesClient';
 import { TicketsGuestView } from '../../features/tickets/components/TicketsGuestView';
 import { UserTicketsView } from '../../features/tickets/components/UserTicketsView';
+import { WalletLoading } from '../../features/tickets/components/WalletFrame';
+import { WalletMessage } from '../../features/tickets/components/WalletMessage';
 import { toTicketWalletData } from '../../features/tickets/wallet-mapping';
 
 import type { TicketWalletData } from '../../features/tickets/types/tickets.types';
@@ -49,35 +51,38 @@ const WALLET_READ_TIMEOUT_MS = 15_000;
 const WALLET_ENRICHMENT_TIMEOUT_MS = 10_000;
 
 type WalletState =
-  | { kind: 'idle' }
   | { kind: 'loading' }
-  | { kind: 'ready'; wallet: TicketWalletData }
-  | { kind: 'error' };
+  | { kind: 'ready'; wallet: TicketWalletData; stale: boolean }
+  | { kind: 'error'; offline: boolean };
 
 /**
  * Authenticated guests see their real wallet: entitlements from the BFF
  * (`GET /api/wallet/tickets`, session-cookie authenticated) mapped to cards
  * with public event/venue reads. Logged-out visitors get an authentication
- * prompt. A failed wallet read is distinct from a legitimately empty wallet.
+ * prompt. A failed wallet read is distinct from a legitimately empty wallet, and
+ * reading again after a change happens quietly, with the open order left open.
  */
 export function TicketsClient() {
-  const { isAuthenticated, isLoading: isSessionLoading } = useSession();
-  const [walletState, setWalletState] = useState<WalletState>({ kind: 'idle' });
+  const { isAuthenticated, isLoading: isSessionLoading, user } = useSession();
+  if (isSessionLoading) return <WalletLoading label="Checking your login" />;
+  if (!isAuthenticated) return <TicketsGuestView />;
+  // Keyed by guest, so one person's tickets can never stay on screen for the next.
+  return <GuestWallet key={user?.id ?? 'guest'} />;
+}
+
+function GuestWallet() {
+  const [walletState, setWalletState] = useState<WalletState>({ kind: 'loading' });
   const [loadAttempt, setLoadAttempt] = useState(0);
   const retry = useCallback(() => {
+    setWalletState((current) => (current.kind === 'error' ? { kind: 'loading' } : current));
     setLoadAttempt((attempt) => attempt + 1);
   }, []);
 
   useEffect(() => {
-    // Logged-out visitors never reach the wallet fetch.
-    if (!isAuthenticated) {
-      return;
-    }
     let cancelled = false;
     Promise.resolve()
-      .then(() => {
-        if (!cancelled) setWalletState({ kind: 'loading' });
-        return Promise.all([
+      .then(() =>
+        Promise.all([
           bffClient.get({
             path: '/api/wallet/tickets',
             query: { limit: 50 },
@@ -99,8 +104,8 @@ export function TicketsClient() {
             timeoutMs: WALLET_READ_TIMEOUT_MS,
             retries: 0,
           }),
-        ]);
-      })
+        ]),
+      )
       .then(async ([tickets, eventCovers, purchasedTickets, orders]) => {
         const managedTickets = [...purchasedTickets];
         const known = new Set(managedTickets.map((ticket) => ticket.id));
@@ -150,55 +155,50 @@ export function TicketsClient() {
         );
       })
       .then((data) => {
-        if (!cancelled) setWalletState({ kind: 'ready', wallet: data });
+        if (!cancelled) setWalletState({ kind: 'ready', wallet: data, stale: false });
       })
       .catch(() => {
-        if (!cancelled) setWalletState({ kind: 'error' });
+        if (cancelled) return;
+        // Tickets already on screen stay there: a guest at the door must not lose them to a bad signal.
+        setWalletState((current) =>
+          current.kind === 'ready'
+            ? { ...current, stale: true }
+            : { kind: 'error', offline: !navigator.onLine },
+        );
       });
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, loadAttempt]);
+  }, [loadAttempt]);
 
+  const missing =
+    walletState.kind === 'error' || (walletState.kind === 'ready' && walletState.stale);
+  useEffect(() => {
+    if (!missing) return;
+    window.addEventListener('online', retry);
+    return () => {
+      window.removeEventListener('online', retry);
+    };
+  }, [missing, retry]);
+
+  if (walletState.kind === 'loading') return <WalletLoading label="Loading your tickets" />;
+  if (walletState.kind === 'error')
+    return (
+      <WalletMessage
+        role="alert"
+        title={walletState.offline ? 'You’re offline' : 'Your tickets didn’t load'}
+        text={
+          walletState.offline
+            ? 'Your tickets are safe. Check your connection, then try again.'
+            : 'They’re safe. This is a problem on our side, so try again in a moment.'
+        }
+      >
+        <button type="button" onClick={retry} className={ui['pill']}>
+          Try again
+        </button>
+      </WalletMessage>
+    );
   return (
-    <div className="relative min-h-screen w-full flex flex-col justify-between">
-      {isSessionLoading ? (
-        <div
-          role="status"
-          className="relative z-10 mx-auto flex max-w-5xl flex-1 flex-col items-center justify-center px-6 py-28 text-center"
-        >
-          <p className="text-[10px] font-black uppercase tracking-[0.4em] text-white/40">
-            Checking your session
-          </p>
-        </div>
-      ) : !isAuthenticated ? (
-        <TicketsGuestView />
-      ) : walletState.kind === 'loading' || walletState.kind === 'idle' ? (
-        <div className="relative z-10 mx-auto flex max-w-5xl flex-1 flex-col items-center justify-center px-6 py-28 text-center">
-          <p className="text-[10px] font-black uppercase tracking-[0.4em] text-white/40">
-            Loading passes
-          </p>
-        </div>
-      ) : walletState.kind === 'error' ? (
-        <div className="relative z-10 mx-auto flex max-w-5xl flex-1 flex-col items-center justify-center px-6 py-28 text-center text-white">
-          <h1 className="text-4xl font-black uppercase tracking-tight">Tickets unavailable</h1>
-          <p className="mt-4 max-w-md text-sm leading-6 text-white/50">
-            We could not load your wallet. Your tickets have not been removed.
-          </p>
-          <button
-            type="button"
-            onClick={retry}
-            className="mt-7 rounded-full bg-white px-7 py-3 text-xs font-black uppercase tracking-widest text-black"
-          >
-            Try again
-          </button>
-        </div>
-      ) : (
-        <>
-          <EventChangeNoticesClient />
-          <UserTicketsView wallet={walletState.wallet} onRefresh={retry} />
-        </>
-      )}
-    </div>
+    <UserTicketsView wallet={walletState.wallet} stale={walletState.stale} onRefresh={retry} />
   );
 }

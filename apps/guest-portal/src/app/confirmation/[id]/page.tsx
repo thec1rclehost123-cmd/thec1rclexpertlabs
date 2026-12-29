@@ -1,18 +1,17 @@
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
 
-import { createApiClient } from '@c1rcle/api-client';
+import { createApiClient, isApiClientError } from '@c1rcle/api-client';
 import { withGatewaySessionCookieName } from '@c1rcle/auth/gateway-session-cookie';
-import { eventDtoSchema, orderDtoSchema, venueDtoSchema } from '@c1rcle/contracts';
+import { eventPublicDetailDtoSchema, orderDtoSchema } from '@c1rcle/contracts';
 
-import { toBookingEventFixture } from '@/features/booking/booking-mapping';
+import { toBookingEventFromPublicDetail } from '@/features/booking/booking-mapping';
 import { ConfirmationView } from '@/features/booking/components/ConfirmationView';
+import { FALLBACK_CITY, toEventDetailFixture } from '@/features/event-detail/event-detail-mapping';
 
-import type {
-  BookingConfirmationFixture,
-  BookingEventFixture,
-} from '@/features/booking/types/booking.types';
+import type { EventDetailFixture } from '@/features/event-detail/types/event-detail.types';
 import type { Metadata } from 'next';
+import type { ComponentProps } from 'react';
 
 interface ConfirmationPageProps {
   params: Promise<{ id: string }>;
@@ -27,17 +26,24 @@ export async function generateMetadata({ params }: ConfirmationPageProps): Promi
   };
 }
 
+function withoutPrivateAddress(event: EventDetailFixture, hide: boolean): EventDetailFixture {
+  if (!hide && event.address !== FALLBACK_CITY) return event;
+  const { mapUrl, ...rest } = event;
+  return { ...rest, address: '', ...(hide || !mapUrl ? {} : { mapUrl }) };
+}
+
 /**
  * Real fulfilled orders (e.g. an RSVP just placed) render through the same
  * `ConfirmationView` as the fixtures. The order read is buyer-scoped and
  * cookie-authenticated, so strangers and logged-out guests land on `notFound`
  * — never on someone else's pass. The gateway asserts ownership (404, never
- * 403), and an unavailable order maps to `notFound`. Public event details may
+ * 403). When the server itself is down the error page offers another try, so a
+ * guest who just paid isn't told the booking doesn't exist. Public event details may
  * disappear after purchase; the authorized order still supplies financial facts.
  */
 async function getRealConfirmation(
   id: string,
-): Promise<{ confirmation: BookingConfirmationFixture; event: BookingEventFixture } | null> {
+): Promise<ComponentProps<typeof ConfirmationView> | null> {
   const cookieHeader = withGatewaySessionCookieName(
     (await cookies())
       .getAll()
@@ -53,31 +59,33 @@ async function getRealConfirmation(
       schema: orderDtoSchema,
       headers: authed,
     })
-    .catch(() => null);
+    .catch((error: unknown) => {
+      if (isApiClientError(error) && (error.status === undefined || error.status >= 500))
+        throw error;
+      return null;
+    });
   if (!order) return null;
 
+  // The same read as the event page. It already carries the venue, the artists and the lettering.
   const event = await client
     .get({
       path: `/api/v2/public/events/${encodeURIComponent(order.eventId)}`,
-      schema: eventDtoSchema,
+      schema: eventPublicDetailDtoSchema,
     })
     .catch(() => null);
 
-  const venue = event?.venueId
-    ? await client
-        .get({
-          path: `/api/v2/public/venues/by-id/${event.venueId}`,
-          schema: venueDtoSchema,
-        })
-        .catch(() => null)
+  const eventCancelled = order.eventCancellation !== null || event?.status === 'cancelled';
+  const addressPrivate = event !== null && event.addressDisclosure !== 'public';
+  // An address the host keeps private never leaves the server.
+  const details = event
+    ? withoutPrivateAddress(toEventDetailFixture(event, []), addressPrivate)
     : null;
-
   const line = order.lines[0];
   return {
     confirmation: {
       id: order.id,
       bookingReference: order.bookingReference,
-      status: order.eventCancellation && order.status === 'paid' ? 'cancelled' : order.status,
+      status: eventCancelled && order.status === 'paid' ? 'cancelled' : order.status,
       fulfillmentState: order.fulfillmentState,
       admissionRefundState: order.admissionRefundState,
       refundedPaise: order.refundedPaise,
@@ -88,8 +96,14 @@ async function getRealConfirmation(
       quantity: order.lines.reduce((total, entry) => total + entry.quantity, 0),
       total: { amountPaise: order.grandTotalPaise, currency: 'INR' },
     },
+    details,
+    eventCancelled,
+    addressPrivate,
     event: event
-      ? toBookingEventFixture(event, venue, [])
+      ? {
+          ...toBookingEventFromPublicDetail(event, []),
+          address: details?.address ?? '',
+        }
       : {
           id: order.eventId,
           eventId: order.eventId,
@@ -115,5 +129,5 @@ export default async function ConfirmationPage({ params }: ConfirmationPageProps
 
   const real = await getRealConfirmation(decoded);
   if (!real) notFound();
-  return <ConfirmationView confirmation={real.confirmation} event={real.event} />;
+  return <ConfirmationView {...real} />;
 }

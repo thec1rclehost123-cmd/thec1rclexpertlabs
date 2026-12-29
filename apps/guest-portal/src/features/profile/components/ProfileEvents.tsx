@@ -1,8 +1,16 @@
 import Link from 'next/link';
 
+import styles from './Account.module.css';
+import { BackLink, EmptyPosters } from './AccountPage';
 import { ProfileEventCollection } from './ProfileEventCollection';
+import { RetryButton } from './RetryButton';
 
 import type { ProfileEventFilter, ProfileEventSummary } from '../types/profile.types';
+
+const filters = [
+  { value: 'upcoming', label: 'Coming up' },
+  { value: 'attended', label: 'Been to' },
+] as const;
 
 export function ProfileEvents({
   activeFilter,
@@ -13,68 +21,55 @@ export function ProfileEvents({
   events: readonly ProfileEventSummary[];
   available?: boolean;
 }) {
-  const title = activeFilter === 'upcoming' ? 'Upcoming events' : 'Events you’ve attended';
+  const isAttended = activeFilter === 'attended';
 
   return (
-    <section aria-labelledby="profile-events-heading" className="mx-auto max-w-[1500px]">
-      <div className="mb-6 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2
-            id="profile-events-heading"
-            className="font-heading text-2xl font-semibold tracking-[-0.04em] text-white sm:text-3xl"
+    <section aria-labelledby="profile-events-heading">
+      <BackLink />
+      <h1 id="profile-events-heading" className={styles['live']}>
+        Your nights
+      </h1>
+      <nav aria-label="Which nights" className={styles['pick']}>
+        {filters.map((filter) => (
+          <Link
+            key={filter.value}
+            href={`/profile?view=events&filter=${filter.value}`}
+            aria-current={filter.value === activeFilter ? 'page' : undefined}
           >
-            {title}
-          </h2>
-        </div>
-        <nav
-          aria-label="Profile event filters"
-          className="flex w-full gap-1 rounded-full border border-white/10 bg-white/[0.05] p-1 sm:w-fit"
-        >
-          {(['upcoming', 'attended'] as const).map((filter) => {
-            const active = filter === activeFilter;
-            return (
-              <Link
-                key={filter}
-                href={`/profile?view=events&filter=${filter}`}
-                aria-current={active ? 'page' : undefined}
-                className={`inline-flex min-h-10 flex-1 items-center justify-center rounded-full px-4 text-[10px] font-semibold transition-colors sm:flex-none sm:px-5 ${
-                  active
-                    ? 'bg-white text-black'
-                    : 'text-white/60 hover:bg-white/[0.08] hover:text-white'
-                }`}
-              >
-                {filter === 'upcoming' ? 'Upcoming' : 'Attended'}
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
+            {filter.label}
+          </Link>
+        ))}
+      </nav>
 
       {!available ? (
-        <div role="alert" className="py-8 text-sm text-white/55">
-          {activeFilter === 'attended'
-            ? 'Attendance history is temporarily unavailable.'
-            : 'Your upcoming events are temporarily unavailable.'}
-          <p className="mt-1 text-xs text-white/40">
-            Your bookings are still safe. Try again shortly.
+        <div role="alert">
+          <p className={styles['note']}>
+            {isAttended
+              ? 'We couldn’t load the nights you’ve been to.'
+              : 'We couldn’t load your bookings.'}{' '}
+            They’re safe, so try again in a moment.
           </p>
+          <RetryButton className={`${styles['orange'] ?? ''} ${styles['gapTop'] ?? ''}`} />
         </div>
       ) : events.length > 0 ? (
-        <ProfileEventCollection events={events} label={title} />
+        <ProfileEventCollection
+          key={activeFilter}
+          events={events}
+          label={isAttended ? 'Nights you’ve been to' : 'Upcoming nights'}
+        />
       ) : (
-        <div className="flex min-h-36 flex-col items-start justify-center rounded-2xl border border-white/10 bg-white/[0.035] px-5 py-6 sm:px-7">
-          <p className="text-sm text-white/60">
-            {activeFilter === 'upcoming' ? 'No upcoming events yet.' : 'No attended events yet.'}
-          </p>
-          {activeFilter === 'upcoming' ? (
-            <Link
-              href="/explore"
-              className="mt-3 inline-flex min-h-10 items-center text-xs font-semibold text-white/80 underline decoration-white/25 underline-offset-4 hover:text-white"
-            >
-              Explore events
-            </Link>
-          ) : null}
-        </div>
+        <EmptyPosters
+          title={isAttended ? 'No nights yet' : 'Nothing booked yet'}
+          text={
+            isAttended
+              ? 'A night shows up here after your pass is scanned at the door.'
+              : 'Book a night and it shows up here.'
+          }
+        >
+          <Link href="/explore" className={styles['orange']}>
+            Browse events
+          </Link>
+        </EmptyPosters>
       )}
     </section>
   );

@@ -15,7 +15,8 @@ const mocks = vi.hoisted(() => {
   const push = vi.fn();
   return {
     push,
-    user: { displayName: 'A Buyer', email: 'b@example.com' },
+    // Set before each test.
+    user: null as { displayName: string; email: string } | null,
     router: { push },
     fetchQuote: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     pollPaymentRecovery: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -133,10 +134,10 @@ function deps(overrides: Partial<PaidCheckoutDeps> = {}): PaidCheckoutDeps {
   };
 }
 
-async function toPaymentStep(event: BookingEventFixture = LIVE_EVENT) {
+async function toPaymentStep(event: BookingEventFixture = LIVE_EVENT, heading = 'Checkout') {
   render(<CheckoutView event={event} initialTierId="tier_1" />);
-  fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
-  await screen.findByRole('heading', { name: 'Your order' });
+  fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
+  await screen.findByRole('heading', { name: heading });
   expect(screen.queryByLabelText('Full Name')).not.toBeInTheDocument();
 }
 
@@ -144,12 +145,9 @@ beforeEach(() => {
   mocks.user = { displayName: 'A Buyer', email: 'b@example.com' };
   vi.mocked(readOnboardingStatus).mockResolvedValue({
     displayName: 'A Buyer',
-    dateOfBirth: '',
-    tastes: [],
-    phoneNumber: '+919876543210',
     phoneVerified: true,
+    maskedPhone: null,
     complete: true,
-    interestOptions: [],
   });
   mocks.push.mockReset();
   mocks.fetchQuote.mockReset().mockResolvedValue(quote());
@@ -166,12 +164,12 @@ describe('checkout authentication entry', () => {
     mocks.user = null;
     render(<CheckoutView event={LIVE_EVENT} initialTierId="tier_1" />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue with Email' })).toBeInTheDocument();
-    expect(screen.getByText(/selection will be saved/i)).toBeInTheDocument();
+    expect(screen.getByText(/keep the tickets you picked/i)).toBeInTheDocument();
   });
 
   it('restores the saved ticket quantity from the current event selection', async () => {
@@ -189,27 +187,24 @@ describe('checkout authentication entry', () => {
     vi.mocked(readOnboardingStatus).mockRejectedValueOnce(new Error('offline'));
     render(<CheckoutView event={LIVE_EVENT} initialTierId="tier_1" />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
-    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
+    expect(screen.getByRole('button', { name: /^Checking…/ })).toBeDisabled();
     expect(await screen.findByText(/could not confirm your phone verification/i)).toBeVisible();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
-    expect(await screen.findByRole('heading', { name: 'Your order' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
+    expect(await screen.findByRole('heading', { name: 'Checkout' })).toBeInTheDocument();
   });
 
   it('requires phone verification before opening the order review', async () => {
     vi.mocked(readOnboardingStatus).mockResolvedValue({
       displayName: 'A Buyer',
-      dateOfBirth: '',
-      tastes: [],
-      phoneNumber: null,
       phoneVerified: false,
+      maskedPhone: null,
       complete: false,
-      interestOptions: [],
     });
     render(<CheckoutView event={LIVE_EVENT} initialTierId="tier_1" />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
 
     await waitFor(() => {
       expect(mocks.push).toHaveBeenCalledWith(
@@ -229,8 +224,8 @@ describe('authenticated RSVP submission', () => {
     vi.mocked(bffClient.post).mockResolvedValue({ order: { id: 'RSVP-abc123' } });
     render(<CheckoutView event={RSVP_EVENT} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Confirm RSVP' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Count me in Free' }));
 
     await waitFor(() => {
       expect(bffClient.post).toHaveBeenCalledWith(
@@ -248,8 +243,8 @@ describe('authenticated RSVP submission', () => {
     vi.mocked(bffClient.post).mockResolvedValue({ order: { id: 'RSVP-csrf-test' } });
     render(<CheckoutView event={RSVP_EVENT} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Confirm RSVP' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Count me in Free' }));
 
     await waitFor(() => {
       expect(bffClient.post).toHaveBeenCalledWith(
@@ -274,8 +269,8 @@ describe('authenticated RSVP submission', () => {
     );
     render(<CheckoutView event={RSVP_EVENT} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Confirm RSVP' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Count me in Free' }));
 
     expect(await screen.findByText(/already on the list/)).toBeInTheDocument();
     expect(mocks.push).not.toHaveBeenCalled();
@@ -300,7 +295,7 @@ describe('paid checkout step', () => {
     vi.mocked(bffClient.get).mockClear();
     render(<CheckoutView event={LIVE_EVENT} initialTierId="tier_1" />);
     expect(screen.getByRole('alert')).toHaveTextContent('Waitlist checkout is unavailable');
-    expect(screen.queryByRole('button', { name: 'Review order →' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Checkout/ })).not.toBeInTheDocument();
     expect(bffClient.get).not.toHaveBeenCalled();
     expect(mocks.fetchQuote).not.toHaveBeenCalled();
     expect(mocks.pollPaymentRecovery).not.toHaveBeenCalled();
@@ -309,22 +304,56 @@ describe('paid checkout step', () => {
   });
 
   it('removes a failed checkout poster without losing ticket selection', () => {
-    render(<CheckoutView event={LIVE_EVENT} />);
-    fireEvent.error(screen.getByRole('img', { name: 'Sky Night event poster' }));
-    expect(screen.queryByRole('img', { name: 'Sky Night event poster' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^General/ })).toBeInTheDocument();
+    const { container } = render(<CheckoutView event={LIVE_EVENT} />);
+    const posters = () => container.querySelectorAll('section img');
+    expect(posters().length).toBeGreaterThan(0);
+    posters().forEach((poster) => fireEvent.error(poster));
+    expect(posters()).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Checkout ₹1,000' })).toBeInTheDocument();
   });
 
   it('does not let a paid tier quantity exceed its per-order limit', () => {
     render(<CheckoutView event={LIVE_EVENT} />);
-    const generalTier = screen.getByRole('button', { name: /^General/ });
-    if (generalTier.getAttribute('aria-expanded') !== 'true') fireEvent.click(generalTier);
-    const increase = screen.getByRole('button', { name: 'Increase General count' });
+    const increase = screen.getByRole('button', { name: 'Add one General' });
 
-    for (let quantity = 1; quantity < 4; quantity += 1) fireEvent.click(increase);
+    for (let press = 0; press < 6; press += 1) fireEvent.click(increase);
 
-    expect(screen.getByText('4 selected')).toBeInTheDocument();
-    expect(increase).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Checkout ₹4,000' })).toBeInTheDocument();
+    expect(increase).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('empties the last ticket, moves the keyboard to Add and takes the button away', () => {
+    render(<CheckoutView event={LIVE_EVENT} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove one General' }));
+    expect(screen.getByRole('button', { name: 'Add one General' })).toHaveFocus();
+    expect(screen.getByText('Add a ticket to continue')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Checkout/ })).not.toBeInTheDocument();
+  });
+
+  it('shows a sold-out ticket without a way to add it', () => {
+    const [tier] = LIVE_EVENT.ticketTiers;
+    render(
+      <CheckoutView
+        event={{
+          ...LIVE_EVENT,
+          ticketTiers: [
+            ...LIVE_EVENT.ticketTiers,
+            { ...tier!, id: 'gone', name: 'VIP', maximumQuantity: 0 },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByRole('group', { name: 'VIP' })).toHaveTextContent('sold out');
+    expect(screen.queryByRole('button', { name: 'Add one VIP' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the chosen tickets when going back from the order', async () => {
+    render(<CheckoutView event={LIVE_EVENT} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add one General' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Checkout ₹2,000' }));
+    await screen.findByRole('heading', { name: 'Checkout' });
+    fireEvent.click(screen.getByRole('button', { name: /Back to tickets/ }));
+    expect(screen.getByRole('button', { name: 'Checkout ₹2,000' })).toBeInTheDocument();
   });
 
   it('caps an unlocked free tier at one RSVP', async () => {
@@ -345,8 +374,12 @@ describe('paid checkout step', () => {
     });
     render(<CheckoutView event={{ ...LIVE_EVENT, ticketTiers: [] }} />);
     expect(
-      await screen.findByRole('button', { name: 'Increase Private free count' }),
-    ).toBeDisabled();
+      await screen.findByRole('button', { name: 'Remove one Private free' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add one Private free' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
   it('quotes and holds server-catalog add-ons as per-entitlement selections', async () => {
     mocks.fetchQuote.mockResolvedValueOnce(quote(148_000));
@@ -378,8 +411,8 @@ describe('paid checkout step', () => {
         initialTierId="tier_1"
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Increase Parking pass for General' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add one Parking pass for General' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
     await waitFor(() => {
       expect(mocks.fetchQuote).toHaveBeenCalledTimes(1);
     });
@@ -425,7 +458,7 @@ describe('paid checkout step', () => {
       />,
     );
 
-    expect(screen.getByText('Group of 3 · each attendee gets a separate pass')).toBeInTheDocument();
+    expect(screen.getByText(/Group of 3\. Everyone gets their own pass\./)).toBeInTheDocument();
   });
 
   it('keeps referral submission opaque while checkout continues', async () => {
@@ -478,11 +511,9 @@ describe('paid checkout step', () => {
       (onStatus as (value: typeof status) => void)(status);
       return Promise.resolve(status);
     });
-    await toPaymentStep();
-    const pay = await screen.findByRole('button', { name: 'Pay ₹1,180' });
-    await screen.findByText(/Contact support before trying again/);
-    expect(pay).toBeDisabled();
-    fireEvent.click(pay);
+    await toPaymentStep(LIVE_EVENT, 'We need to look at this payment');
+    expect(screen.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', '/help');
+    expect(screen.queryByRole('button', { name: /^(Pay|Try again)/ })).not.toBeInTheDocument();
     expect(mocks.clearPaymentRecovery).not.toHaveBeenCalled();
     expect(mocks.deps.createHold).not.toHaveBeenCalled();
     expect(mocks.deps.createAttempt).not.toHaveBeenCalled();
@@ -499,10 +530,8 @@ describe('paid checkout step', () => {
     });
     await toPaymentStep();
     fireEvent.click(await screen.findByRole('button', { name: 'Pay ₹1,180' }));
-    await screen.findByText(/Contact support before trying again/);
-    const pay = screen.getByRole('button', { name: 'Pay ₹1,180' });
-    expect(pay).toBeDisabled();
-    fireEvent.click(pay);
+    await screen.findByRole('heading', { name: 'We need to look at this payment' });
+    expect(screen.queryByRole('button', { name: /^(Pay|Try again)/ })).not.toBeInTheDocument();
     expect(mocks.deps.createHold).toHaveBeenCalledTimes(1);
     expect(mocks.deps.createAttempt).toHaveBeenCalledTimes(1);
     expect(mocks.deps.openCheckout).not.toHaveBeenCalled();
@@ -523,10 +552,16 @@ describe('paid checkout step', () => {
       return Promise.resolve(status);
     });
 
-    await toPaymentStep();
+    await toPaymentStep(LIVE_EVENT, 'Still checking your payment');
+    expect(screen.getByText(/Please don’t pay again/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Pay|Try again)/ })).not.toBeInTheDocument();
 
-    expect(await screen.findByText(/safely refresh and check again/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Pay/ })).toBeDisabled();
+    // Asking again reads the same payment. No answer must not bring the pay button back.
+    mocks.pollPaymentRecovery.mockResolvedValue(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText('No answer yet. Try again in a minute.')).toBeInTheDocument();
+    expect(mocks.pollPaymentRecovery).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: /^(Pay|Try again)/ })).not.toBeInTheDocument();
     expect(mocks.deps.createHold).not.toHaveBeenCalled();
     expect(mocks.deps.createAttempt).not.toHaveBeenCalled();
   });
@@ -539,8 +574,8 @@ describe('paid checkout step', () => {
       eventId: 'evt_1',
       lines: [{ tierId: 'tier_1', quantity: 1 }],
     });
-    expect(screen.getByText('Fees and taxes')).toBeInTheDocument();
-    expect(screen.getByText('Tax on fees')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fees and GST ₹180' }));
+    expect(screen.getByText('GST on fees').parentElement).toHaveTextContent('₹60');
     expect(screen.queryByText('Fees (estimate)')).not.toBeInTheDocument();
   });
 
@@ -563,15 +598,13 @@ describe('paid checkout step', () => {
     });
     await toPaymentStep();
 
-    expect(
-      await screen.findByText(/Early Bird: ₹650 per ticket \(regular ₹800\)/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Early Bird: ₹650 each, usually ₹800/)).toBeInTheDocument();
   });
 
   it('flags an event with no supplied refund policy before payment', async () => {
     await toPaymentStep();
-    expect(screen.getByRole('region', { name: 'Event refund policy' })).toHaveTextContent(
-      'Refund policy not provided for this event',
+    expect(screen.getByRole('region', { name: 'Refunds' })).toHaveTextContent(
+      'hasn’t shared a refund policy',
     );
   });
 
@@ -585,9 +618,9 @@ describe('paid checkout step', () => {
         initialTierId="tier_1"
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
-    expect(await screen.findByRole('region', { name: 'Event refund policy' })).toHaveTextContent(
-      'refund request cutoff of 30 Nov 2026',
+    fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
+    expect(await screen.findByRole('region', { name: 'Refunds' })).toHaveTextContent(
+      'You can ask until 4 PM, Mon, 30 Nov',
     );
   });
 
@@ -610,13 +643,14 @@ describe('paid checkout step', () => {
         initialTierId="couple"
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Review order →' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
 
-    const acknowledgement = await screen.findByLabelText(
-      /one male \+ one female attendee per Couple ticket/i,
-    );
+    const acknowledgement = await screen.findByLabelText('I confirm everyone coming fits this');
+    expect(
+      screen.getByText('Couple Entry: one man and one woman on each ticket'),
+    ).toBeInTheDocument();
     expect(acknowledgement).not.toBeChecked();
-    expect(screen.getByRole('button', { name: 'Pay securely' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Pay/ })).toBeDisabled();
     fireEvent.click(acknowledgement);
     expect(screen.getByRole('button', { name: 'Pay ₹1,180' })).toBeEnabled();
   });
@@ -653,10 +687,11 @@ describe('paid checkout step', () => {
     await toPaymentStep();
 
     await screen.findByRole('button', { name: 'Pay ₹1,180' });
-    fireEvent.change(screen.getByPlaceholderText('Enter code'), { target: { value: 'NIGHT' } });
+    fireEvent.change(screen.getByLabelText('Promo code'), { target: { value: 'NIGHT' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
-    expect(await screen.findByText('Promo NIGHT applied.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Remove code NIGHT' })).toBeInTheDocument();
+    expect(screen.getByText('₹180 off')).toBeInTheDocument();
     expect(mocks.fetchQuote).toHaveBeenLastCalledWith({
       eventId: 'evt_1',
       lines: [{ tierId: 'tier_1', quantity: 1 }],
@@ -671,15 +706,20 @@ describe('paid checkout step', () => {
     await toPaymentStep();
 
     await screen.findByRole('button', { name: 'Pay ₹1,180' });
-    fireEvent.change(screen.getByPlaceholderText('Enter code'), { target: { value: 'NOT-VALID' } });
+    fireEvent.change(screen.getByLabelText('Promo code'), { target: { value: 'NOT-VALID' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
-    expect(
-      await screen.findByText(/promo could not be applied.*clear the code.*retry/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/We couldn’t use that code/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pay securely' })).toBeDisabled();
     expect(mocks.deps.createHold).not.toHaveBeenCalled();
     expect(mocks.deps.createAttempt).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go on without it' }));
+    expect(await screen.findByRole('button', { name: 'Pay ₹1,180' })).toBeEnabled();
+    expect(mocks.fetchQuote).toHaveBeenLastCalledWith({
+      eventId: 'evt_1',
+      lines: [{ tierId: 'tier_1', quantity: 1 }],
+    });
   });
 
   it('keeps Pay disabled until the quote arrives', async () => {
@@ -687,7 +727,7 @@ describe('paid checkout step', () => {
     await toPaymentStep();
 
     expect(screen.getByRole('button', { name: 'Pay securely' })).toBeDisabled();
-    expect(screen.getByText('Calculating your total…')).toBeInTheDocument();
+    expect(screen.getByText('Getting your total…')).toBeInTheDocument();
     expect(screen.queryByText('₹1,050')).not.toBeInTheDocument();
     expect(screen.queryByText('Fees (estimate)')).not.toBeInTheDocument();
   });
@@ -741,8 +781,8 @@ describe('paid checkout step', () => {
     await toPaymentStep();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Pay ₹1,180' }));
-    await screen.findByText(/Payment cancelled/);
-    fireEvent.click(screen.getByRole('button', { name: 'Pay ₹1,180' }));
+    await screen.findByRole('heading', { name: 'Payment cancelled' });
+    fireEvent.click(screen.getByRole('button', { name: 'Try again ₹1,180' }));
     await waitFor(() => {
       expect(mocks.deps.createHold).toHaveBeenCalledTimes(2);
     });
@@ -760,6 +800,8 @@ describe('paid checkout step', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Pay ₹1,180' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Card declined');
+    expect(screen.getByRole('button', { name: 'Try again ₹1,180' })).toBeEnabled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Back to checkout' })[0]!);
     expect(screen.getByRole('button', { name: 'Pay ₹1,180' })).toBeEnabled();
     expect(mocks.push).not.toHaveBeenCalled();
   });
@@ -783,9 +825,10 @@ describe('paid checkout step', () => {
       'full affected amount originally paid, including applicable fees and taxes',
     );
     expect(policy).toHaveTextContent('Policy version: synthetic-quote-policy-one');
+    fireEvent.click(screen.getByRole('button', { name: /^Fees and GST/ }));
     expect(screen.getByText('C1RCLE booking fee').parentElement).toHaveTextContent('₹100.01');
     expect(screen.getByText('Additional C1RCLE fee').parentElement).toHaveTextContent('₹20.01');
-    expect(screen.getByText('Tax on fees').parentElement).toHaveTextContent('₹60.01');
+    expect(screen.getByText('GST on fees').parentElement).toHaveTextContent('₹60.01');
     expect(mocks.deps.createHold).not.toHaveBeenCalled();
   });
 
@@ -842,8 +885,11 @@ describe('paid checkout step', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Pay ₹1,180' }));
 
-    expect(await screen.findByText(/Checkout in progress/)).toHaveTextContent('contact support');
-    expect(screen.getByRole('link', { name: 'My Tickets' })).toHaveAttribute('href', '/tickets');
+    await screen.findByRole('heading', { name: 'Still checking your payment' });
+    expect(screen.queryByRole('button', { name: /^(Pay|Try again)/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'What if it failed?' }));
+    expect(screen.getByRole('link', { name: 'contact support' })).toHaveAttribute('href', '/help');
+    expect(screen.getByRole('link', { name: 'Go to Tickets' })).toHaveAttribute('href', '/tickets');
     expect(mocks.push).not.toHaveBeenCalled();
   });
 
@@ -865,7 +911,7 @@ describe('paid checkout step', () => {
         expect(mocks.push).toHaveBeenCalledWith(`/confirmation/${id}`);
       });
       expect(mocks.deps.openCheckout).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole('button', { name: 'Pay ₹1,180' })).toBeDisabled();
+      expect(screen.queryByRole('button', { name: /^(Pay|Try again)/ })).not.toBeInTheDocument();
       expect(screen.queryByText(/It has been refunded in full/)).not.toBeInTheDocument();
     },
   );
@@ -881,7 +927,7 @@ describe('paid checkout step', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Pay ₹1,180' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('It has been refunded in full');
-    expect(screen.queryByText(/Checkout in progress/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Still checking/)).not.toBeInTheDocument();
     expect(mocks.deps.waitForTickets).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();
   });
@@ -914,7 +960,6 @@ describe('paid checkout step', () => {
     expect(screen.getByText('Tickets unavailable')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Pay/ })).not.toBeInTheDocument();
     expect(mocks.fetchQuote).not.toHaveBeenCalled();
-    expect(screen.getByText('Checkout unavailable')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Complete Payment →' })).not.toBeInTheDocument();
   });
 });

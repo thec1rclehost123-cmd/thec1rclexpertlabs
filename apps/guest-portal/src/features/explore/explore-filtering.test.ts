@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { deriveCategories, filterExploreEvents, filtersToQuery } from './explore-filtering';
+import {
+  deriveCategories,
+  filterExploreEvents,
+  filtersToQuery,
+  matchVenues,
+} from './explore-filtering';
 
 import type { ExploreEvent, ExploreFilters } from './types/explore.types';
 
@@ -109,6 +114,38 @@ describe('filterExploreEvents', () => {
       'evt_1',
       'evt_2',
     ]);
+  });
+});
+
+describe('extra filters', () => {
+  const [first, second] = [EVENTS[0]!, EVENTS[1]!];
+
+  it('finds New Year’s Eve by the date in India', () => {
+    const early = { ...first, startsAt: '2026-12-30T18:45:00.000Z' };
+    const late = { ...second, startsAt: '2026-12-31T18:45:00.000Z' };
+    expect(filterExploreEvents([early, late], { ...BASE_FILTERS, date: 'nye' })).toEqual([early]);
+  });
+
+  it('keeps only events the server says are free', () => {
+    const free = { ...first, price: null, isFree: true };
+    const unknown = { ...second, price: null };
+    expect(filterExploreEvents([free, unknown], { ...BASE_FILTERS, free: true })).toEqual([free]);
+  });
+
+  it('puts an unknown price last, never first', () => {
+    const unknown = { ...first, price: null };
+    expect(filterExploreEvents([unknown, second], { ...BASE_FILTERS, sort: 'price-low' })).toEqual([
+      second,
+      unknown,
+    ]);
+  });
+
+  it('matches venues by their own name, once each', () => {
+    const at = { ...first, venueSlug: 'blue-room' };
+    expect(matchVenues([at, { ...at, id: 'evt_3' }, second], 'blue')).toEqual([
+      { slug: 'blue-room', name: 'Blue Room', city: 'Pune' },
+    ]);
+    expect(matchVenues([at], ' ')).toEqual([]);
   });
 });
 

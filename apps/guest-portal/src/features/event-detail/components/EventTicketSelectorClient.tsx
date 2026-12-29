@@ -97,7 +97,7 @@ export function EventTicketSelectorClient({
       aria-modal={open === true ? true : undefined}
       aria-labelledby="ticket-options-heading"
       tabIndex={open === true ? -1 : undefined}
-      className={`${open === true ? 'fixed inset-x-0 bottom-0 z-[90] max-h-[88svh] overflow-y-auto rounded-t-[1.5rem] border bg-[#0d0d0d] p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[1.5rem] sm:p-6' : 'rounded-[1.75rem] border bg-black/65 p-5 backdrop-blur-xl'} ${accent.border} ${accent.eventGlow}`}
+      className={`${open === true ? 'fixed inset-x-0 bottom-0 z-[90] max-h-[88svh] overflow-y-auto rounded-t-[1.5rem] border bg-[#0d0d0d] p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[1.5rem] sm:p-6' : 'rounded-[1.75rem] border bg-black/65 p-5 backdrop-blur-xl'} border-white/15`}
     >
       {open === true ? (
         <div className="mb-3 flex justify-end">

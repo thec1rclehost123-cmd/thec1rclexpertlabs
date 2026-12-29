@@ -14,28 +14,26 @@ describe('RSVP self-cancellation', () => {
   it('requires confirmation and reports release only after the server accepts', async () => {
     const cancelled = vi.fn();
     post.mockResolvedValue({ order: { status: 'cancelled' } });
-    render(<RsvpCancellation orderId="RSVP-1" onCancelled={cancelled} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel RSVP' }));
+    render(<RsvpCancellation orderId="RSVP-1" onBack={vi.fn()} onCancelled={cancelled} />);
     expect(post).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Your place has been released');
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, give it up' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Your spot is free again');
     expect(post).toHaveBeenCalledWith(
       expect.objectContaining({ path: '/api/rsvp/RSVP-1/cancel', body: {} }),
     );
     expect(cancelled).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('button', { name: 'Confirm cancellation' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Yes, give it up' })).not.toBeInTheDocument();
   });
   it('preserves the RSVP and allows retry after a server failure', async () => {
     const cancelled = vi.fn();
     post.mockRejectedValue(new Error('Offline'));
-    render(<RsvpCancellation orderId="RSVP-1" onCancelled={cancelled} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel RSVP' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not cancel');
+    render(<RsvpCancellation orderId="RSVP-1" onBack={vi.fn()} onCancelled={cancelled} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, give it up' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('You still have your spot');
     expect(cancelled).not.toHaveBeenCalled();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     post.mockResolvedValue({ order: { status: 'cancelled' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, give it up' }));
     await waitFor(() => {
       expect(cancelled).toHaveBeenCalledOnce();
     });

@@ -16,6 +16,8 @@ import { csrfHeaders } from '@/lib/bff/csrf';
 import { toEventDetailFixture } from '../event-detail-mapping';
 
 import { EventDetailView } from './EventDetailView';
+import styles from './EventDetailView.module.css';
+import { EventMessage } from './EventMessage';
 import { EventTicketSelectorClient } from './EventTicketSelectorClient';
 
 import type {
@@ -25,14 +27,20 @@ import type {
 } from '../types/event-detail.types';
 import type { BookingEventFixture } from '@/features/booking/types/booking.types';
 
+/** The shortest code the server accepts. */
+const MIN_CODE_LENGTH = 20;
+
 export function PrivateTierUnlockClient({
   eventId,
   accentTone,
   referralCode,
+  standalone = false,
 }: {
   eventId: string;
   accentTone: EventAccentTone;
   referralCode?: string;
+  /** The whole page, for a night that stays hidden until a code is entered. */
+  standalone?: boolean;
 }) {
   const [code, setCode] = useState('');
   const [grantId, setGrantId] = useState<string | null>(null);
@@ -41,22 +49,30 @@ export function PrivateTierUnlockClient({
   const [checkoutEvent, setCheckoutEvent] = useState<BookingEventFixture | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
 
   async function unlock() {
+    const entered = code.trim();
+    if (entered.length < MIN_CODE_LENGTH) {
+      setError(
+        entered ? 'That code is too short. Check it and try again.' : 'Enter your code first.',
+      );
+      return;
+    }
     setBusy(true);
     setError(null);
     setTiers([]);
     setPrivateEvent(null);
     setGrantId(null);
     try {
-      const input = redeemTicketAccessCodeSchema.parse({ code });
+      const input = redeemTicketAccessCodeSchema.parse({ code: entered });
       const grant = await bffClient.post({
         path: '/api/ticket-access-codes/redeem',
         body: input,
         headers: csrfHeaders(),
         schema: ticketAccessGrantDtoSchema,
       });
-      if (grant.scope === 'event') {
+      if (standalone && grant.scope === 'event') {
         const event = await bffClient.get({
           path: `/api/public/events/${encodeURIComponent(eventId)}`,
           headers: { 'x-ticket-access-grant-id': grant.id },
@@ -96,74 +112,105 @@ export function PrivateTierUnlockClient({
       setGrantId(grant.id);
       setCode('');
       if (!mapped.length)
-        setError('This code does not unlock a ticket currently available to book.');
+        setError('That code works, but there are no tickets to book with it right now.');
     } catch {
-      setError('We could not unlock tickets with that code. Check it and try again.');
+      setError('That code didn’t work. Check it and try again.');
     } finally {
       setBusy(false);
     }
   }
 
-  return (
-    <section className="rounded-2xl border border-white/10 bg-black/45 p-4">
-      {privateEvent && checkoutEvent && grantId ? (
-        <EventDetailView
-          event={privateEvent}
-          checkoutEvent={checkoutEvent}
+  if (privateEvent && checkoutEvent && grantId) {
+    return (
+      <EventDetailView
+        event={privateEvent}
+        checkoutEvent={checkoutEvent}
+        accessGrantId={grantId}
+        {...(referralCode ? { referralCode } : {})}
+      />
+    );
+  }
+
+  const form = (
+    <form
+      className={styles['codeForm']}
+      onSubmit={(submitEvent) => {
+        submitEvent.preventDefault();
+        void unlock();
+      }}
+    >
+      <label htmlFor="ticket-access-code" className={styles['label']}>
+        {standalone ? 'Your code' : 'Private ticket code'}
+      </label>
+      <div className={styles['field']}>
+        <input
+          id="ticket-access-code"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={code}
+          onChange={(event) => {
+            setCode(event.target.value);
+            setError(null);
+          }}
+          aria-describedby="ticket-access-help"
+        />
+        <button type="submit" disabled={busy} className={styles['fieldButton']}>
+          {busy ? 'Checking…' : 'Unlock'}
+        </button>
+      </div>
+      <p id="ticket-access-help" className={styles['fieldHelp']}>
+        You need to be logged in. Each code works a set number of times.
+      </p>
+      {error ? (
+        <p role="alert" className={styles['fieldError']}>
+          {error}
+        </p>
+      ) : null}
+    </form>
+  );
+  const unlockedTickets =
+    grantId && tiers.length ? (
+      <div className={styles['unlocked']}>
+        <EventTicketSelectorClient
+          accentTone={accentTone}
+          eventId={eventId}
+          tiers={tiers}
           accessGrantId={grantId}
+          initialVisibleCount={3}
+          headerNote="Private access"
           {...(referralCode ? { referralCode } : {})}
         />
+      </div>
+    ) : null;
+
+  if (standalone) {
+    return (
+      <EventMessage
+        title="Enter your code"
+        text="This night is private, or the link is wrong. The host gives a code to the people they invite."
+      >
+        {form}
+        {unlockedTickets}
+      </EventMessage>
+    );
+  }
+  return (
+    <div>
+      {open ? (
+        form
       ) : (
-        <>
-          <label htmlFor="ticket-access-code" className="text-sm font-semibold text-white">
-            Have an event or private ticket code?
-          </label>
-          <div className="mt-3 flex gap-2">
-            <input
-              id="ticket-access-code"
-              autoComplete="off"
-              value={code}
-              onChange={(event) => {
-                setCode(event.target.value);
-              }}
-              className="min-w-0 flex-1 rounded-xl border border-white/15 bg-neutral-950 px-3 py-3 text-sm text-white"
-              aria-describedby="ticket-access-help"
-            />
-            <button
-              type="button"
-              disabled={busy || code.trim().length < 20}
-              onClick={() => void unlock()}
-              className="rounded-full bg-white px-4 py-2 text-xs font-bold text-black disabled:opacity-50"
-            >
-              {busy ? 'Checking…' : 'Unlock'}
-            </button>
-          </div>
-          <p id="ticket-access-help" className="mt-2 text-xs text-white/45">
-            A verified account is required. Each code has a limited number of redemptions.
-          </p>
-          {error ? (
-            <p role="alert" className="mt-3 text-sm text-rose-300">
-              {error}
-            </p>
-          ) : null}
-          {grantId && tiers.length ? (
-            <div className="mt-4">
-              <p className="mb-2 text-xs font-bold uppercase tracking-widest text-white/55">
-                Unlocked ticket options
-              </p>
-              <EventTicketSelectorClient
-                accentTone={accentTone}
-                eventId={eventId}
-                tiers={tiers}
-                accessGrantId={grantId}
-                initialVisibleCount={3}
-                headerNote="Private access"
-                {...(referralCode ? { referralCode } : {})}
-              />
-            </div>
-          ) : null}
-        </>
+        <button
+          type="button"
+          className={styles['textButton']}
+          onClick={() => {
+            setOpen(true);
+          }}
+        >
+          Have a private ticket code?
+        </button>
       )}
-    </section>
+      {unlockedTickets}
+    </div>
   );
 }

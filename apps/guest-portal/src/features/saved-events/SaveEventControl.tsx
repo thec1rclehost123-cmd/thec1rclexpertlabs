@@ -6,13 +6,24 @@ import { isApiClientError } from '@c1rcle/api-client';
 import { useSessionStore } from '@c1rcle/auth';
 import { savedEventStateSchema } from '@c1rcle/contracts/saved-events';
 
+import styles from '@/features/event-detail/components/EventDetailView.module.css';
+import { EventIcon } from '@/features/event-detail/components/EventIcon';
 import { guestContinuePath } from '@/lib/auth/continue-path';
 import { csrfHeaders } from '@/lib/bff/csrf';
 
 import { savedClient } from './client';
 import { savedEventReturnPath } from './return-intent';
 
-export function SaveEventControl({ eventId, slug }: { eventId: string; slug: string }) {
+export function SaveEventControl({
+  eventId,
+  slug,
+  variant = 'round',
+}: {
+  eventId: string;
+  slug: string;
+  /** `round` is the heart on the poster. `main` is the page's big button. */
+  variant?: 'round' | 'main';
+}) {
   const session = useSessionStore();
   const router = useRouter();
   const userId = session.session?.user.id;
@@ -90,34 +101,42 @@ export function SaveEventControl({ eventId, slug }: { eventId: string; slug: str
       setBusy(false);
     }
   }
+  const needsRetry = saved === undefined && error !== '' && !accountRequired;
+  const label = needsRetry ? 'Retry save status' : saved ? 'Unsave event' : 'Save event';
+  const button = {
+    type: 'button',
+    'aria-label': label,
+    'aria-pressed': saved ?? false,
+    disabled:
+      busy ||
+      !session.hydrated ||
+      (session.status === 'authenticated' && saved === undefined && !error && !accountRequired),
+    onClick: () => void toggle(),
+  } as const;
   return (
-    <div>
-      <button
-        type="button"
-        aria-label={
-          saved === undefined && error && !accountRequired
-            ? 'Retry save status'
-            : saved
-              ? 'Unsave event'
-              : 'Save event'
-        }
-        aria-pressed={saved ?? false}
-        disabled={
-          busy ||
-          !session.hydrated ||
-          (session.status === 'authenticated' && saved === undefined && !error && !accountRequired)
-        }
-        onClick={() => void toggle()}
-        className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/15 bg-black/50 px-4 text-[11px] font-semibold text-white disabled:opacity-50"
-      >
-        <span aria-hidden="true">{saved ? '♥' : '♡'}</span>
-        {saved === undefined && error && !accountRequired ? 'Retry' : saved ? 'Saved' : 'Save'}
-      </button>
+    <>
+      {variant === 'main' ? (
+        <button {...button} className={`${styles['cta'] ?? ''} ${styles['ctaCalm'] ?? ''}`}>
+          <span className={styles['ctaLabel']}>
+            {needsRetry ? 'Try again' : saved ? 'Saved' : 'Save this night'}
+          </span>
+          <span className={styles['ctaDetail']}>Not on sale yet</span>
+        </button>
+      ) : (
+        <button {...button} className={styles['round']}>
+          <span className={saved ? 'text-[#FF6B3F]' : undefined}>
+            <EventIcon name="heart" filled={saved ?? false} />
+          </span>
+        </button>
+      )}
       {error && (
-        <p role="status" className="mt-2 max-w-xs text-xs text-white/70">
+        <p
+          role="status"
+          className="fixed inset-x-4 top-[88px] z-[60] mx-auto w-fit max-w-md rounded-[26px] bg-[#1c1c1c] px-6 py-3 text-center text-base font-medium text-white shadow-2xl"
+        >
           {error}
         </p>
       )}
-    </div>
+    </>
   );
 }

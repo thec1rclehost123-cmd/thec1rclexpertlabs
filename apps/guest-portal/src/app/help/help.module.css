@@ -1,0 +1,518 @@
+/* Same as src/design/pages/Help.jsx. */
+.wash {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 560px;
+  background: radial-gradient(
+    ellipse 60% 560px at 22% 0,
+    #5c2617,
+    #2c120b 46%,
+    rgb(0 0 0 / 0%) 78%
+  );
+  pointer-events: none;
+}
+.wrap {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 1296px;
+  margin: 0 auto;
+  padding: 124px 16px 96px;
+}
+.heading {
+  font-family: var(--font-inter), Inter, sans-serif;
+  font-size: clamp(40px, 5.6vw, 82px);
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  line-height: 0.92;
+  text-transform: uppercase;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  max-width: 760px;
+  height: 58px;
+  margin-top: 22px;
+  padding: 0 7px 0 20px;
+  border-radius: 32px;
+  background: rgb(48 42 40 / 90%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 20%);
+}
+.search:focus-within {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 54px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 17px;
+}
+.search input:focus-visible {
+  outline: 0;
+}
+.search input::placeholder {
+  color: #c0c0c0;
+  opacity: 1;
+}
+.columns {
+  margin-top: 44px;
+}
+.group + .group {
+  margin-top: 52px;
+}
+.group > h2 {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.group > h2::before {
+  flex-shrink: 0;
+  width: 4px;
+  height: 0.95em;
+  border-radius: 2px;
+  background: #ff6b3f;
+  box-shadow: 0 0 14px 1px rgb(255 107 63 / 75%);
+  content: '';
+}
+.article {
+  border-top: 1px solid rgb(255 255 255 / 20%);
+}
+.article:last-child {
+  border-bottom: 1px solid rgb(255 255 255 / 20%);
+}
+.article h3 button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
+  min-height: 64px;
+  padding: 14px 0;
+  cursor: pointer;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  line-height: 1.2;
+  text-align: left;
+}
+.article h3 svg {
+  transition: transform 0.2s ease-out;
+}
+.article [aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.answer {
+  padding: 2px 0 24px;
+  color: #e2e2e2;
+  font-size: 17px;
+  line-height: 1.55;
+  animation: open 0.22s ease-out;
+}
+.answer ol {
+  counter-reset: step;
+}
+.answer li {
+  display: flex;
+  gap: 16px;
+  counter-increment: step;
+}
+.answer li + li {
+  margin-top: 10px;
+}
+.answer li::before {
+  flex-shrink: 0;
+  width: 20px;
+  color: #ff6b3f;
+  content: counter(step);
+  font-weight: 700;
+}
+.answer a {
+  display: inline-flex;
+  align-items: center;
+  height: 48px;
+  margin-top: 20px;
+  padding: 0 22px;
+  border-radius: 24px;
+  background: #fff;
+  color: #000;
+  font-size: 16px;
+  font-weight: 600;
+}
+.nothing p {
+  color: #d0d0d0;
+  font-size: 18px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.nothing p:first-child {
+  margin-bottom: 10px;
+  color: #fff;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  line-height: 1.2;
+}
+
+/* Write to us */
+.contact {
+  margin-top: 56px;
+  scroll-margin-top: 96px;
+}
+.contact:focus {
+  outline: none;
+}
+.form {
+  padding: 26px 24px 24px;
+  border-radius: 28px;
+  background: #151515;
+}
+.form h2 {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  line-height: 1.15;
+}
+.guide {
+  margin-top: 12px;
+  color: #d0d0d0;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.form label {
+  display: block;
+  margin-top: 16px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.form select,
+.form textarea,
+.reply textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  border: 0;
+  border-radius: 18px;
+  background-color: #262626;
+  color: #fff;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 500;
+}
+.form select {
+  height: 54px;
+  margin-top: 8px;
+  padding: 0 44px 0 18px;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, #fff 50%),
+    linear-gradient(135deg, #fff 50%, transparent 50%);
+  background-position:
+    calc(100% - 25px) 24px,
+    calc(100% - 18px) 24px;
+  background-repeat: no-repeat;
+  background-size: 7px 7px;
+  text-overflow: ellipsis;
+}
+.form textarea {
+  height: 128px;
+  margin-top: 8px;
+  padding: 15px 18px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.form :is(select, textarea):focus-visible,
+.reply textarea:focus-visible {
+  outline: 0;
+  box-shadow: inset 0 0 0 2px #fff;
+}
+.contact textarea::placeholder {
+  color: #a8a8a8;
+  opacity: 1;
+}
+.problem {
+  margin-top: 8px;
+  color: #ff6b3f;
+  font-size: 15px;
+}
+.form button {
+  justify-content: center;
+  height: 58px;
+  margin-top: 10px;
+  font-size: 18px;
+}
+
+/* Your requests */
+.requests {
+  margin-top: 32px;
+}
+.requestsTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+}
+.requestsTop h2 {
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.requestsTop button {
+  height: 44px;
+  padding: 0 4px;
+  color: #d0d0d0;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+}
+.requestsTop button:disabled {
+  opacity: 0.55;
+}
+.listProblem {
+  padding: 4px 0 16px;
+  color: #d0d0d0;
+  font-size: 16px;
+}
+.requests li button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 70px;
+  padding: 10px 0;
+  border-top: 1px solid rgb(255 255 255 / 20%);
+  cursor: pointer;
+  text-align: left;
+}
+.requests li button > span {
+  flex: 1;
+  min-width: 0;
+}
+.subject,
+.live,
+.done {
+  display: block;
+}
+.subject {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.live,
+.done {
+  margin-top: 3px;
+  color: #ff6b3f;
+  font-size: 15px;
+}
+.done {
+  color: #b8b8b8;
+}
+.listLoading > span + span {
+  display: block;
+  height: 50px;
+  margin-top: 10px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 7%);
+}
+
+/* One request */
+.thread {
+  padding: 16px 20px 20px;
+  border-radius: 28px;
+  background: #151515;
+  scroll-margin: 96px 0 112px;
+}
+.threadTop {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-left: -8px;
+}
+.threadTop button {
+  background: transparent;
+}
+.threadTop > div {
+  flex: 1;
+  min-width: 0;
+  padding-top: 11px;
+}
+.threadTop h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.threadTop h2:focus {
+  outline: none;
+}
+.threadTop p {
+  margin-top: 2px;
+  color: #b8b8b8;
+  font-size: 15px;
+}
+.notice {
+  margin-top: 14px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 10%);
+  font-size: 16px;
+}
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+}
+.messages li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.messages .mine {
+  align-items: flex-end;
+}
+.bubble {
+  box-sizing: border-box;
+  max-width: 88%;
+  padding: 12px 16px;
+  border-radius: 20px;
+  background: #2a2a2a;
+  font-size: 16px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.mine .bubble {
+  background: #fff;
+  color: #000;
+}
+.by {
+  margin: 5px 8px 0;
+  color: #b8b8b8;
+  font-size: 14px;
+}
+.reply {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+.reply textarea {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  max-height: 160px;
+  padding: 14px 18px;
+  border-radius: 27px;
+  field-sizing: content;
+  line-height: 26px;
+  min-height: 54px;
+  resize: none;
+}
+.reply button {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 27px;
+  background: #ff6b3f;
+  box-shadow: 0 6px 20px rgb(255 90 40 / 36%);
+  cursor: pointer;
+}
+.reply button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.over {
+  margin-top: 18px;
+  color: #d0d0d0;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.failed {
+  padding: 16px 0 4px;
+}
+.failed p {
+  margin-bottom: 14px;
+  color: #d0d0d0;
+  font-size: 16px;
+}
+.threadLoading {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.threadLoading > span + span {
+  height: 64px;
+  border-radius: 20px;
+  background: rgb(255 255 255 / 7%);
+}
+
+@keyframes open {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@media (min-width: 860px) {
+  .wrap {
+    padding: 132px 48px 96px;
+  }
+  .search {
+    height: 64px;
+    margin-top: 34px;
+    padding: 0 10px 0 24px;
+  }
+  .search input {
+    height: 60px;
+    font-size: 18px;
+  }
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 48px;
+    margin-top: 64px;
+  }
+  .article h3 button {
+    min-height: 76px;
+    font-size: 24px;
+  }
+  .answer {
+    padding: 2px 72px 28px 0;
+    font-size: 18px;
+  }
+  .contact {
+    align-self: start;
+    margin-top: 0;
+  }
+}
+/* On a short screen a fixed form would hide its own Send button. */
+@media (min-width: 860px) and (min-height: 860px) {
+  .contact {
+    position: sticky;
+    top: 104px;
+  }
+}
+@media (min-width: 1160px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 104px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .answer {
+    animation: none;
+  }
+}

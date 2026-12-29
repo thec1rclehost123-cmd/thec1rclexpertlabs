@@ -46,7 +46,7 @@ describe('Guest onboarding', () => {
     vi.mocked(readOnboarding).mockResolvedValue(saved);
     render(<OnboardingClient initialName="Google Name" />);
     expect(await screen.findByLabelText('Date of birth')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Your name')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Full name, as on your ID')).not.toBeInTheDocument();
   });
   it('skips the phone step when the number was proved at sign-up', async () => {
     const proved = { ...saved, phoneNumber: '+919876543210', phoneVerified: true };
@@ -71,7 +71,7 @@ describe('Guest onboarding', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByRole('button', { name: 'House' })).toBeInTheDocument();
-    expect(screen.getByText('Step 3 of 3')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Step 3 of 3' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Phone number')).not.toBeInTheDocument();
     document.cookie = 'c1rcle_guest_google=; path=/; max-age=0';
   });
@@ -80,8 +80,10 @@ describe('Guest onboarding', () => {
       .mockResolvedValueOnce({ ...saved, displayName: '' })
       .mockResolvedValueOnce(saved);
     render(<OnboardingClient initialName="Google Name" />);
-    expect(await screen.findByLabelText('Your name')).toHaveValue('Google Name');
-    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Edited Name' } });
+    expect(await screen.findByLabelText('Full name, as on your ID')).toHaveValue('Google Name');
+    fireEvent.change(screen.getByLabelText('Full name, as on your ID'), {
+      target: { value: 'Edited Name' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByLabelText('Date of birth');
     expect(saveOnboarding).toHaveBeenCalledWith({ displayName: 'Edited Name' });
@@ -122,7 +124,7 @@ describe('Guest onboarding', () => {
     render(<OnboardingClient initialName="Guest" />);
     fireEvent.click(await screen.findByRole('button', { name: 'House' }));
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved');
+    expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t save that');
     expect(replace).not.toHaveBeenCalled();
   });
   it.each(['wrong-code', 'expired-code'])(
@@ -136,10 +138,10 @@ describe('Guest onboarding', () => {
         target: { value: '+919876543210' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
-      fireEvent.change(await screen.findByLabelText('Verification code'), {
+      fireEvent.change(await screen.findByLabelText('Code'), {
         target: { value: '000000' },
       });
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('Verification failed');
       expect(verifyOnboardingPhone).not.toHaveBeenCalled();
     },
@@ -160,15 +162,41 @@ describe('Guest onboarding', () => {
       target: { value: '+919876543210' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
-    const input = await screen.findByLabelText('Verification code');
-    const resend = screen.getByRole('button', { name: /Resend in/ });
+    const input = await screen.findByLabelText('Code');
+    const resend = screen.getByRole('button', { name: /Send a new code in 60s/ });
     expect(resend).toBeDisabled();
     fireEvent.click(resend);
     expect(requestPhoneCode).toHaveBeenCalledTimes(1);
     fireEvent.change(input, { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText('Choose at least one.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('Pick at least one.')).toBeInTheDocument();
     expect(verifyOnboardingPhone).toHaveBeenCalledWith('+919876543210', 'synthetic-proof');
+  });
+  it('asks for a new code when the number changes, and not before the wait is over', async () => {
+    vi.mocked(readOnboarding).mockResolvedValue({ ...saved, dateOfBirth: '2000-01-01' });
+    vi.mocked(requestPhoneCode).mockResolvedValue({} as never);
+    render(<OnboardingClient initialName="Guest" />);
+    fireEvent.change(await screen.findByLabelText('Phone number'), {
+      target: { value: '+919876543210' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change number' }));
+    // The same number still has a working code, so nothing is sent again.
+    fireEvent.click(screen.getByRole('button', { name: 'Enter the code' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change number' }));
+    fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '9876543211' } });
+    expect(screen.getByRole('button', { name: /Send a new code in/ })).toBeDisabled();
+    expect(requestPhoneCode).toHaveBeenCalledTimes(1);
+  });
+  it('stops a birthday under 18 before saving', async () => {
+    vi.mocked(readOnboarding).mockResolvedValue(saved);
+    render(<OnboardingClient initialName="Guest" />);
+    fireEvent.change(await screen.findByLabelText('Date of birth'), {
+      target: { value: `${String(new Date().getFullYear() - 10)}-01-01` },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('18 or older');
+    expect(saveOnboarding).not.toHaveBeenCalled();
   });
   it('keeps send failure recoverable without claiming phone verification', async () => {
     vi.mocked(readOnboarding).mockResolvedValue({ ...saved, dateOfBirth: '2000-01-01' });

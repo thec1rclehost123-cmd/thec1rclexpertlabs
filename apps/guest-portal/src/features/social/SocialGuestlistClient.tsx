@@ -1,14 +1,17 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
 import { useState } from 'react';
 
 import { socialMutationReceiptSchema, socialGuestlistSchema } from '@c1rcle/contracts/guest-social';
-import { Button } from '@c1rcle/ui';
 
+import { Icon } from '@/components/ui/Icon';
+import account from '@/features/profile/components/Account.module.css';
+import { AccountPage, BackLink } from '@/features/profile/components/AccountPage';
+import { GuestAvatar } from '@/features/profile/components/GuestAvatar';
 import { csrfHeaders } from '@/lib/bff/csrf';
 
+import styles from './Guestlist.module.css';
 import { socialClient } from './social-client';
 
 import type { SocialGuestlist } from '@c1rcle/contracts/guest-social';
@@ -35,7 +38,7 @@ export function SocialGuestlistClient({ initial }: { initial: SocialGuestlist })
         }),
       );
     } catch {
-      setError('Your event visibility could not be updated. Try again.');
+      setError('We couldn’t change that. Try again.');
     } finally {
       setBusy(false);
     }
@@ -56,87 +59,84 @@ export function SocialGuestlistClient({ initial }: { initial: SocialGuestlist })
         ],
       });
     } catch {
-      setError('The next Guests could not be loaded. Try again.');
+      setError('We couldn’t load more people. Try again.');
     } finally {
       setBusy(false);
     }
   }
   return (
-    <div className="mx-auto max-w-3xl px-5 pb-28 pt-28 text-white sm:pt-36">
-      <Link
-        href={`/event/${encodeURIComponent(data.event.slug)}`}
-        className="inline-flex min-h-11 items-center text-sm text-white/60"
-      >
-        ← {data.event.title}
-      </Link>
-      <h1 className="mt-6 text-3xl font-bold">Who’s going</h1>
-      <p className="mt-3 text-sm text-white/60">
-        {data.visibleCount} {data.visibleCount === 1 ? 'Guest shares' : 'Guests share'} their
-        identity here. This is a social guestlist, not the full admission list.
+    <AccountPage>
+      <BackLink href={`/event/${encodeURIComponent(data.event.slug)}`}>{data.event.title}</BackLink>
+      <h1 className={account['live']}>Who’s going</h1>
+      <p className={account['lead']}>
+        Guests who chose to show up here. It isn’t everyone with a ticket.
       </p>
-      <div className="mt-6 space-y-3 border-y border-white/10 py-5">
-        <Button variant="secondary" disabled={busy} onClick={() => void hide()}>
-          {data.hiddenForMe ? 'Unhide me for this event' : 'Hide me for this event'}
-        </Button>
-        <p className="text-sm text-white/55">
-          Hiding removes this event from your social profile and guestlists. Your ticket and
-          admission stay unchanged.
-        </p>
-        <Link
-          href="/profile?view=settings&section=social"
-          className="inline-flex min-h-10 items-center text-sm underline"
-        >
-          Manage overall visibility
-        </Link>
+      <div className={styles['split']}>
+        <div className={styles['you']}>
+          <label htmlFor="hide-me-here" className={styles['toggle']}>
+            <span className={account['words']}>
+              <span className={account['key']}>Hide me on this night</span>
+              <span id="hide-me-detail" className={account['detail']}>
+                Takes this night off your profile and you off this page. Your ticket stays the same.
+              </span>
+            </span>
+            <input
+              id="hide-me-here"
+              type="checkbox"
+              role="switch"
+              aria-label="Hide me on this night"
+              aria-describedby="hide-me-detail"
+              checked={data.hiddenForMe}
+              disabled={busy}
+              onChange={() => void hide()}
+              className={account['switch']}
+            />
+          </label>
+          <Link href="/profile?view=settings&section=social" className={account['link']}>
+            All privacy settings
+          </Link>
+          {error && (
+            <p role="alert" className={account['alert']}>
+              {error}
+            </p>
+          )}
+        </div>
+        <div>
+          {data.items.length === 0 ? (
+            <p className={styles['none']}>Nobody is showing up here yet.</p>
+          ) : (
+            <ul className={styles['people']}>
+              {data.items.map((guest) => (
+                <li key={guest.id}>
+                  <Link
+                    href={`/profile/${encodeURIComponent(guest.id)}`}
+                    className={account['line']}
+                  >
+                    <GuestAvatar name={guest.displayName} url={guest.avatarUrl} size="small" />
+                    <span className={account['words']}>
+                      <span className={account['key']}>{guest.displayName}</span>
+                      {guest.interests.length > 0 ? (
+                        <span className={account['detail']}>{guest.interests.join(', ')}</span>
+                      ) : null}
+                    </span>
+                    <Icon name="next" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {data.nextCursor && (
+            <button
+              type="button"
+              className={`${account['soft'] ?? ''} ${account['gapTop'] ?? ''}`}
+              disabled={busy}
+              onClick={() => void more()}
+            >
+              Show more people
+            </button>
+          )}
+        </div>
       </div>
-      {error && (
-        <p role="alert" className="mt-4 text-sm text-red-300">
-          {error}
-        </p>
-      )}
-      {data.items.length === 0 ? (
-        <p className="py-8 text-white/60">No Guests are sharing their identity here yet.</p>
-      ) : (
-        <ul className="mt-3 divide-y divide-white/10">
-          {data.items.map((guest) => (
-            <li key={guest.id}>
-              <Link
-                href={`/profile/${encodeURIComponent(guest.id)}`}
-                className="flex min-h-24 items-center gap-4 py-4"
-              >
-                <span className="relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/10 font-semibold">
-                  {guest.avatarUrl ? (
-                    <Image
-                      src={guest.avatarUrl}
-                      alt=""
-                      fill
-                      unoptimized
-                      sizes="56px"
-                      className="object-cover"
-                    />
-                  ) : (
-                    guest.displayName[0]
-                  )}
-                </span>
-                <span className="min-w-0">
-                  <span className="block break-words font-semibold">{guest.displayName}</span>
-                  <span className="mt-1 block text-sm text-white/50">
-                    {guest.interests.join(' · ')}
-                  </span>
-                </span>
-                <span aria-hidden="true" className="ml-auto">
-                  →
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-      {data.nextCursor && (
-        <Button variant="secondary" disabled={busy} onClick={() => void more()}>
-          More Guests
-        </Button>
-      )}
-    </div>
+    </AccountPage>
   );
 }

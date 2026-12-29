@@ -53,7 +53,7 @@ describe('founder-approved Guest social profile', () => {
     );
     expect(screen.getByRole('heading', { name: 'Synthetic Guest B' })).toBeInTheDocument();
     expect(screen.getByText('House')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Block Guest' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Block' })).toBeInTheDocument();
   });
   it.each(['private', 'blocked', 'missing'])(
     'uses the same unavailable response for a %s profile',
@@ -72,7 +72,9 @@ describe('founder-approved Guest social profile', () => {
   it('does not substitute fixture identities when the service is unavailable', async () => {
     mocks.get.mockRejectedValue({ status: 503 });
     render(await PublicProfilePage({ params: Promise.resolve({ userId: 'guest-b' }) }));
-    expect(screen.getByRole('heading', { name: 'Profile unavailable' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'We couldn’t open this profile' }),
+    ).toBeInTheDocument();
     expect(screen.queryByText('Synthetic Guest B')).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,254 @@
+/* Sizes come from src/design/styles/Search.css. Phone first; 860px and up is the computer layout. */
+.glow {
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(100%, 1180px);
+  overflow: hidden;
+  background:
+    radial-gradient(
+      ellipse 100% 360px at 50% 200px,
+      rgb(255 107 63 / 56%),
+      rgb(178 72 41 / 28%) 46%,
+      transparent 78%
+    ),
+    radial-gradient(ellipse 80% 380px at 100% 760px, rgb(206 84 48 / 28%), transparent 74%);
+  mask-image: linear-gradient(0deg, transparent, #000 160px);
+  pointer-events: none;
+  animation: glow 7s ease-in-out;
+}
+@keyframes glow {
+  from {
+    opacity: 0.78;
+  }
+}
+.wrap {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 1296px;
+  min-height: 700px;
+  margin: 0 auto;
+  padding: 124px 16px 88px;
+}
+.title {
+  margin: 0;
+  font-size: clamp(32px, 3.4vw, 46px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  text-align: center;
+  text-wrap: balance;
+}
+.box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  max-width: 664px;
+  height: 60px;
+  margin: 26px auto 0;
+  padding: 0 8px 0 22px;
+  border-radius: 30px;
+  background: rgb(48 46 46 / 72%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%);
+}
+.box:has(input:focus) {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+.box input {
+  flex: 1;
+  min-width: 0;
+  height: 60px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  appearance: none;
+  background: none;
+  color: #fff;
+  font-family: inherit;
+  font-size: 18px;
+  text-overflow: ellipsis;
+}
+/* The whole box shows the focus ring instead. */
+.box.box input:focus-visible {
+  outline: 0;
+}
+.box input::placeholder {
+  color: #b4b4b4;
+  opacity: 1;
+}
+.box input::-webkit-search-cancel-button {
+  display: none;
+}
+.clear {
+  background: #141414;
+}
+/* One row to swipe on a phone, so the events stay in view. */
+.chips {
+  display: flex;
+  gap: 10px;
+  margin: 16px -16px 0;
+  padding: 4px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chips button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 24px;
+  background: rgb(48 46 46 / 72%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 20%);
+  color: #fff;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chips button[aria-pressed='true'] {
+  background: #fff;
+  color: #000;
+}
+.found {
+  padding-top: 40px;
+}
+.subtitle {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  text-align: center;
+}
+.nothing {
+  padding: 44px 0 64px;
+  text-align: center;
+}
+.nothing h2 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.nothing p {
+  margin: 10px 0 0;
+  color: #c8c8c8;
+  font-size: 17px;
+}
+.nothing button {
+  margin-top: 24px;
+}
+.venues {
+  margin-top: 64px;
+}
+.venuesTitle {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  font-size: clamp(24px, 2.4vw, 32px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.venuesTitle::before {
+  width: 4px;
+  height: 24px;
+  border-radius: 2px;
+  background: #ff6b3f;
+  box-shadow: 0 0 12px rgb(255 107 63 / 70%);
+  content: '';
+}
+.venueList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px 28px;
+  margin-top: 14px;
+}
+.venue {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 -8px;
+  padding: 10px 8px;
+  border-radius: 20px;
+  color: #fff;
+  text-decoration: none;
+}
+.venue:hover {
+  background: rgb(255 255 255 / 8%);
+}
+.venueMark {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #7a2a0c, #2b0f04);
+  font-size: 26px;
+  font-weight: 700;
+}
+.venueWords {
+  flex: 1;
+  min-width: 0;
+}
+.venueWords span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.venueWords span:first-child {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+.venueWords span:last-child {
+  margin-top: 2px;
+  color: #c8c8c8;
+  font-size: 15px;
+}
+@media (min-width: 860px) {
+  .glow {
+    background:
+      radial-gradient(
+        ellipse 50% 380px at 50% 190px,
+        rgb(255 107 63 / 60%),
+        rgb(178 72 41 / 30%) 46%,
+        transparent 78%
+      ),
+      radial-gradient(ellipse 44% 440px at 84% 620px, rgb(214 88 50 / 44%), transparent 74%),
+      radial-gradient(ellipse 38% 400px at 10% 700px, rgb(150 61 35 / 34%), transparent 74%);
+  }
+  .wrap {
+    padding: 132px 48px 88px;
+  }
+  .chips {
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 700px;
+    margin: 16px auto 0;
+    padding: 4px 0;
+    overflow: visible;
+  }
+  .found {
+    padding-top: 68px;
+  }
+  .nothing {
+    padding-top: 80px;
+  }
+  .venueList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1100px) {
+  .chips {
+    max-width: none;
+  }
+}

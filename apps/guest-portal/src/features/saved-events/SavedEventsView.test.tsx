@@ -23,22 +23,29 @@ const page = {
   ],
   nextCursor: null,
 };
+const NOW = Date.parse('2026-11-05T00:00:00Z');
 beforeEach(() => {
   mocks.put.mockReset();
   mocks.get.mockReset();
 });
-it('retains the row on failed Unsave and removes it only after confirmed success', async () => {
-  render(<SavedEventsView initial={page} />);
+it('keeps the event when removing fails, removes it only once confirmed, and can put it back', async () => {
+  render(<SavedEventsView initial={page} now={NOW} />);
   mocks.put.mockRejectedValueOnce(new Error('offline'));
-  fireEvent.click(screen.getByRole('button', { name: 'Unsave' }));
-  expect(await screen.findByText(/could not be removed/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Synthetic Night from saved' }));
+  expect(await screen.findByText(/couldn’t remove this/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Synthetic Night/ })).toHaveAttribute(
     'href',
     '/event/night-a',
   );
   mocks.put.mockResolvedValueOnce({ saved: false });
-  fireEvent.click(screen.getByRole('button', { name: 'Unsave' }));
-  expect(await screen.findByText('No saved events yet.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Synthetic Night from saved' }));
+  expect(await screen.findByText('Removed')).toBeInTheDocument();
+  mocks.put.mockResolvedValueOnce({ saved: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Put Synthetic Night back' }));
+  expect(
+    await screen.findByRole('button', { name: 'Remove Synthetic Night from saved' }),
+  ).toBeInTheDocument();
+  expect(mocks.put).toHaveBeenLastCalledWith(expect.objectContaining({ body: { saved: true } }));
 });
 it('shows no copied event details when the canonical event becomes inaccessible', () => {
   render(
@@ -47,9 +54,10 @@ it('shows no copied event details when the canonical event becomes inaccessible'
         items: [{ eventId: 'event-a', savedAt: page.items[0]!.savedAt, event: null }],
         nextCursor: null,
       }}
+      now={NOW}
     />,
   );
-  expect(screen.getByText('Event unavailable')).toBeInTheDocument();
+  expect(screen.getByText('This event isn’t available any more')).toBeInTheDocument();
   expect(screen.queryByText('Synthetic Night')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Unsave' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Remove this event from saved' })).toBeInTheDocument();
 });

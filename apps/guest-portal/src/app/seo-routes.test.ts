@@ -38,6 +38,7 @@ describe('SEO metadata routes', () => {
     expect(entries.map((entry) => entry.url)).toEqual([
       'https://thec1rcle.com/',
       'https://thec1rcle.com/app',
+      'https://thec1rcle.com/refunds',
       'https://thec1rcle.com/explore',
       'https://thec1rcle.com/event/public-event',
     ]);

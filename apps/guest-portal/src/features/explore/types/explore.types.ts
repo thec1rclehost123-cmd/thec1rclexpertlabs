@@ -42,7 +42,7 @@ export interface ExploreCity {
 }
 
 export type ExploreSort = 'soonest' | 'newest' | 'price-low';
-export type ExploreDateFilter = 'any' | 'today' | 'weekend';
+export type ExploreDateFilter = 'any' | 'today' | 'weekend' | 'nye';
 
 export interface ExploreFilters {
   search: string;
@@ -50,4 +50,5 @@ export interface ExploreFilters {
   category: string;
   date: ExploreDateFilter;
   sort: ExploreSort;
+  free?: boolean;
 }

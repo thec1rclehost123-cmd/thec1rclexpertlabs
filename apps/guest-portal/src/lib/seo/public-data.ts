@@ -88,12 +88,18 @@ export const getPublicVenueForSeo = cache(
   },
 );
 
-export async function getPublicHostForSeo(slug: string): Promise<HostPublicDto | null> {
-  return readPublic<HostPublicDto>(
-    `/api/v2/public/hosts/${encodeURIComponent(slug)}`,
-    hostPublicDtoSchema,
-  );
-}
+/** Missing hosts are null. A failing server throws, so an outage never reads as "not here". */
+export const getPublicHostForSeo = cache(async (slug: string): Promise<HostPublicDto | null> => {
+  try {
+    return await createApiClient({ maxRetries: 0, timeoutMs: 25_000 }).get({
+      path: `/api/v2/public/hosts/${encodeURIComponent(slug)}`,
+      schema: hostPublicDtoSchema,
+    });
+  } catch (error) {
+    if (isApiClientError(error) && (error.status === 404 || error.status === 400)) return null;
+    throw error;
+  }
+});
 
 export async function getPublicEventsForSitemap(): Promise<readonly EventDto[]> {
   if (!isProductionSeo()) return [];

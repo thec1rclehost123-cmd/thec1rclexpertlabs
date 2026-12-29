@@ -23,15 +23,9 @@ vi.mock('@/lib/bff/csrf', () => ({ csrfHeaders: () => ({ 'x-csrf-token': 'test-t
 const IDENTITY: ProfileIdentity = {
   id: 'guest_1',
   displayName: 'M3 E2E Guest',
-  initials: 'MG',
   email: 'guest@example.invalid',
   phoneNumber: null,
   city: 'Pune',
-  instagram: null,
-  gender: null,
-  memberSince: null,
-  badges: ['Member'],
-  signInMethod: 'Email',
 };
 
 const RETAINED_FIELDS: Pick<UpsertGuestProfileRequest, 'dateOfBirth' | 'tastes' | 'intents'> = {
@@ -51,7 +45,7 @@ describe('PersonalProfileFormClient', () => {
     render(
       <PersonalProfileFormClient identity={{ ...IDENTITY, city: '' }} profileFields={fields} />,
     );
-    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Updated Guest' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Updated Guest' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => {
       expect(mocks.put).toHaveBeenCalledWith(
@@ -68,7 +62,7 @@ describe('PersonalProfileFormClient', () => {
     });
     render(<PersonalProfileFormClient identity={IDENTITY} profileFields={RETAINED_FIELDS} />);
 
-    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'M3 Guest Updated' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'M3 Guest Updated' } });
     fireEvent.change(screen.getByLabelText('City (optional)'), { target: { value: 'Mumbai' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
@@ -86,28 +80,28 @@ describe('PersonalProfileFormClient', () => {
         },
       }),
     );
-    expect(screen.getByRole('status')).toHaveTextContent('Profile updated.');
+    expect(screen.getByRole('status')).toHaveTextContent('Profile saved');
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
   it('validates name and city without sending a write', () => {
     render(<PersonalProfileFormClient identity={IDENTITY} profileFields={RETAINED_FIELDS} />);
 
-    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: ' ' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' ' } });
     fireEvent.change(screen.getByLabelText('City (optional)'), {
       target: { value: 'x'.repeat(101) },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    expect(screen.getByText('Enter at least two characters.')).toBeInTheDocument();
-    expect(screen.getByText('City must be 100 characters or fewer.')).toBeInTheDocument();
+    expect(screen.getByText('Your name needs at least 2 characters.')).toBeInTheDocument();
+    expect(screen.getByText('Keep your city to 100 characters or less.')).toBeInTheDocument();
     expect(mocks.put).not.toHaveBeenCalled();
   });
 
   it('shows useful validation rather than a connection error for an invalid DOB', async () => {
     mocks.put.mockRejectedValueOnce({ status: 400 });
     render(<PersonalProfileFormClient identity={IDENTITY} profileFields={RETAINED_FIELDS} />);
-    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Updated Guest' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Updated Guest' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Guests must be at least 18 years old.',
@@ -122,7 +116,7 @@ describe('PersonalProfileFormClient', () => {
     });
     render(<PersonalProfileFormClient identity={IDENTITY} profileFields={RETAINED_FIELDS} />);
 
-    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'M3 Guest Updated' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'M3 Guest Updated' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByRole('alert');
     expect(screen.getByRole('alert')).toHaveTextContent('Check your connection and try again.');
@@ -130,6 +124,6 @@ describe('PersonalProfileFormClient', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByRole('status');
     expect(mocks.put).toHaveBeenCalledTimes(2);
-    expect(screen.getByLabelText('Full name')).toHaveValue('M3 Guest Updated');
+    expect(screen.getByLabelText('Name')).toHaveValue('M3 Guest Updated');
   });
 });

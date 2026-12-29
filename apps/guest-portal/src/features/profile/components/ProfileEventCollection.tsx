@@ -2,11 +2,14 @@
 
 import { useState } from 'react';
 
+import { Icon } from '@/components/ui/Icon';
+
+import styles from './Account.module.css';
 import { ProfileEventCard } from './ProfileEventCard';
 
 import type { ProfileEventSummary } from '../types/profile.types';
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 12;
 
 export function ProfileEventCollection({
   events,
@@ -24,28 +27,24 @@ export function ProfileEventCollection({
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
+      <div className={styles['grid']}>
         {visibleEvents.map((event) => (
-          <ProfileEventCard key={event.id} event={event} posterOnly />
+          <ProfileEventCard key={event.id} event={event} />
         ))}
       </div>
       {pageCount > 1 ? (
-        <nav
-          aria-label={`${label} pagination`}
-          className="mt-6 flex items-center justify-center gap-4 text-xs text-white/55"
-        >
+        <nav aria-label={`${label} pages`} className={styles['pager']}>
           <button
             type="button"
             onClick={() => {
               setPage(currentPage - 1);
             }}
             disabled={currentPage === 0}
-            className="inline-flex size-11 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-lg text-white transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-30"
             aria-label={`Previous ${label.toLowerCase()} page`}
           >
-            ←
+            <Icon name="next" />
           </button>
-          <span aria-live="polite" className="min-w-24 text-center">
+          <span aria-live="polite">
             {currentPage + 1} / {pageCount}
           </span>
           <button
@@ -54,10 +53,9 @@ export function ProfileEventCollection({
               setPage(currentPage + 1);
             }}
             disabled={currentPage + 1 >= pageCount}
-            className="inline-flex size-11 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-lg text-white transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-30"
             aria-label={`Next ${label.toLowerCase()} page`}
           >
-            →
+            <Icon name="next" />
           </button>
         </nav>
       ) : null}

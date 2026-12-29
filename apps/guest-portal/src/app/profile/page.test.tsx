@@ -3,8 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearSession, useSessionStore } from '@c1rcle/auth';
 
-import { ProfileLoggedOutView } from '@/features/profile/components/ProfileLoggedOutView';
-
 import ProfilePage from './page';
 
 vi.mock('next/image', () => ({
@@ -91,18 +89,18 @@ describe('ProfilePage', () => {
     });
   });
 
-  it('renders the owner’s existing canonical session image without offering a fake upload', async () => {
+  it('shows the photo already on the account without offering an upload that does not exist', async () => {
     sessionAvatar.value = 'http://localhost:3100/c1rcle-logo.webp';
     render(
       await ProfilePage({
         searchParams: Promise.resolve({ view: 'settings', section: 'personal' }),
       }),
     );
-    expect(screen.getByRole('img', { name: 'Current profile photo' })).toHaveAttribute(
+    expect(screen.getByRole('img', { name: 'Your photo' })).toHaveAttribute(
       'src',
       sessionAvatar.value,
     );
-    expect(screen.getByText(/photo uploads are not available yet/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /photo/i })).not.toBeInTheDocument();
   });
 
   it('shows the owner their verified contact from the private profile', async () => {
@@ -126,7 +124,7 @@ describe('ProfilePage', () => {
       }),
     );
     expect(screen.getByText('+919000000041')).toBeInTheDocument();
-    expect(screen.getByText('C1RCLE account')).toBeInTheDocument();
+    expect(screen.getByText('aayush@example.com')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Request account deletion' })).toHaveAttribute(
       'href',
       '/help?request=account-deletion',
@@ -138,25 +136,19 @@ describe('ProfilePage', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Aayush Divase' })).toBeInTheDocument();
     expect(screen.getByText('Tempe')).toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: 'Profile sections' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open profile settings' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Edit profile' })).toHaveAttribute(
       'href',
       '/profile?view=settings&section=personal',
     );
-    expect(screen.getByRole('link', { name: 'Edit profile name' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
-      '/profile?view=settings&section=personal#profile-settings',
+      '/profile?view=settings&section=account',
     );
-    expect(
-      screen.getByRole('link', { name: 'Add Instagram profile link in settings' }),
-    ).toHaveAttribute('href', '/profile?view=settings&section=social#social-links');
-    expect(screen.getByRole('link', { name: 'Add X profile link in settings' })).toHaveAttribute(
-      'href',
-      '/profile?view=settings&section=social#social-links',
-    );
-    expect(screen.queryByText(/your c1rcle/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Upcoming events' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Events you’ve attended' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Your next night' })).toBeInTheDocument();
+    expect(screen.getByText(/^Nothing booked yet/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Saved events' })).toBeInTheDocument();
+    // Neither Instagram nor X links have a place to be saved, so neither may be offered.
+    expect(screen.queryByRole('link', { name: /Instagram|\bX\b/ })).not.toBeInTheDocument();
     expect(
       screen.queryByText(/events attended|tickets booked|total spent/i),
     ).not.toBeInTheDocument();
@@ -171,7 +163,7 @@ describe('ProfilePage', () => {
       await ProfilePage({ searchParams: Promise.resolve({ view: 'events' }) }),
     );
 
-    expect(screen.getByText('No upcoming events yet.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing booked yet')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Rooftop Jazz' })).not.toBeInTheDocument();
 
     rerender(
@@ -179,7 +171,7 @@ describe('ProfilePage', () => {
         searchParams: Promise.resolve({ filter: 'attended', view: 'events' }),
       }),
     );
-    expect(screen.getByText('No attended events yet.')).toBeInTheDocument();
+    expect(screen.getByText('No nights yet')).toBeInTheDocument();
   });
 
   it('requires a past event and a non-refunded redeemed scan to show attendance', async () => {
@@ -321,8 +313,10 @@ describe('ProfilePage', () => {
       }),
     );
 
-    expect(screen.getByText('Attendance history is temporarily unavailable.')).toBeInTheDocument();
-    expect(screen.queryByText('No attended events yet.')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'We couldn’t load the nights you’ve been to.',
+    );
+    expect(screen.queryByText('No nights yet')).not.toBeInTheDocument();
   });
 
   it('validates and resets unsaved personal-profile changes', async () => {
@@ -332,15 +326,15 @@ describe('ProfilePage', () => {
       }),
     );
 
-    const nameInput = screen.getByLabelText('Full name');
+    const nameInput = screen.getByLabelText('Name');
     fireEvent.change(nameInput, { target: { value: 'R' } });
     fireEvent.blur(nameInput);
-    expect(screen.getByText('Enter at least two characters.')).toBeInTheDocument();
+    expect(screen.getByText('Your name needs at least 2 characters.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reset changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo changes' }));
     expect(nameInput).toHaveValue('Aayush Divase');
-    expect(screen.queryByText('Enter at least two characters.')).not.toBeInTheDocument();
-    expect(screen.queryByText(/saved successfully/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Your name needs at least 2 characters.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/profile saved/i)).not.toBeInTheDocument();
   });
 
   it('shows concise Privacy settings without unsupported social-link UI', async () => {
@@ -352,17 +346,15 @@ describe('ProfilePage', () => {
 
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Privacy' })).toBeInTheDocument();
-    expect(
-      await screen.findByRole('checkbox', { name: 'Show my social profile' }),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole('checkbox')).toHaveLength(3);
+    expect(await screen.findByRole('switch', { name: 'Show my profile' })).toBeInTheDocument();
+    expect(screen.getAllByRole('switch')).toHaveLength(3);
     expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('aria-current', 'page');
     expect(
       screen.queryByText(/Instagram|Not connected|not supported by the Guest profile/i),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Add .* profile link/i })).not.toBeInTheDocument();
-    expect(screen.getByText('No blocked guests.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Report Guest' })).not.toBeInTheDocument();
+    expect(screen.getByText('You haven’t blocked anyone.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Report' })).not.toBeInTheDocument();
   });
 
   it('clears the local session and returns to login after sign-out confirmation', async () => {
@@ -373,22 +365,13 @@ describe('ProfilePage', () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    expect(screen.getByRole('dialog', { name: 'End this session?' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm sign out' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
+    expect(screen.getByRole('dialog', { name: 'Log out?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, log out' }));
 
     await waitFor(() => {
       expect(useSessionStore.getState().status).toBe('anonymous');
     });
     expect(replace).toHaveBeenCalledWith('/login?next=/profile');
-  });
-
-  it('provides a pure logged-out view with a safe return target', () => {
-    render(<ProfileLoggedOutView />);
-
-    expect(screen.getByRole('link', { name: 'Continue to login' })).toHaveAttribute(
-      'href',
-      '/login?next=/profile',
-    );
   });
 });

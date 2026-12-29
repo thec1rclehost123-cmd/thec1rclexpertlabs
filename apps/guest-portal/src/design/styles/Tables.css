@@ -1,0 +1,132 @@
+.tb-m {
+  position: relative;
+  box-sizing: border-box;
+  min-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+}
+.tb-g {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 440px;
+  gap: 48px;
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+}
+.tb-f {
+  position: relative;
+  min-height: 560px;
+  overflow: hidden;
+}
+.tb-z {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 390px;
+  height: 400px;
+  transform: translate(-50%, -50%) scale(1.5);
+}
+.tb-li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  height: 62px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+.tb-li:first-child {
+  border-top: 0;
+}
+.tb-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 14px 0;
+}
+.tb-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+  padding-top: 18px;
+  padding-bottom: 20px;
+}
+@container ev (max-width:1159px) {
+  .tb-g {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 20px;
+  }
+  .tb-z {
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+}
+@container ev (min-width:860px) {
+  .m {
+    display: none !important;
+  }
+}
+@container ev (max-width:859px) {
+  .d {
+    display: none !important;
+  }
+  .ty-pad {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+  .tb-m {
+    min-height: 100vh;
+  }
+  .tb-g {
+    display: block;
+    border: 0;
+    flex: 1;
+  }
+  .tb-f {
+    min-height: 0;
+    height: 392px;
+    margin: 0 -16px;
+  }
+  .tb-z {
+    transform: translate(-50%, -50%);
+  }
+  .tb-side {
+    padding: 12px 0;
+  }
+  .is-plan .tb-ls {
+    display: none;
+  }
+  .is-list .tb-f {
+    display: none;
+  }
+  .tb-bar {
+    display: block;
+    border: 0;
+    padding-top: 16px;
+    padding-bottom: 24px;
+    margin-top: -10px;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0), #000 34px) !important;
+    padding-top: 34px;
+  }
+  .tb-bar button {
+    width: 100% !important;
+    margin-top: 16px;
+  }
+  .tb-sz button {
+    flex: 1;
+    padding: 0 6px !important;
+    justify-content: center;
+  }
+}
+@container ev (max-width:385px) {
+  .tb-z {
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+}
+@container ev (max-width:349px) {
+  .tb-z {
+    transform: translate(-50%, -50%) scale(0.82);
+  }
+}

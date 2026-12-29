@@ -1,0 +1,11 @@
+.pg i {
+  display: block;
+  height: 7px;
+  border-radius: 4px;
+  transition:
+    width 0.4s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background 0.3s;
+}
+.pg:hover i {
+  background: #fff !important;
+}

@@ -20,21 +20,21 @@ describe('getOrderStatusPresentation', () => {
 
   it('does not present a failed payment as confirmed', () => {
     expect(getOrderStatusPresentation('failed')).toMatchObject({
-      heading: 'Payment failed',
+      heading: 'Payment didn’t go through',
       label: 'Failed',
       tone: 'danger',
     });
   });
   it('does not confirm a financially paid order after every original admission was refunded', () => {
     expect(getOrderStatusPresentation('paid', 'complete', 'all')).toMatchObject({
-      heading: 'Admissions refunded',
-      label: 'Admissions refunded',
+      heading: 'Your tickets were refunded',
+      label: 'Tickets refunded',
       ticketAccess: false,
     });
   });
   it('retains access to unaffected admissions while clearly reporting a partial admission refund', () => {
     expect(getOrderStatusPresentation('paid', 'complete', 'partial')).toMatchObject({
-      label: 'Partially refunded',
+      label: 'Partly refunded',
       ticketAccess: true,
     });
   });

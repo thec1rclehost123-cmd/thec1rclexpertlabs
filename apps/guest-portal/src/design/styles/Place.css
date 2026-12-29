@@ -1,0 +1,133 @@
+.pl-h {
+  position: relative;
+  margin-top: -80px;
+  min-height: 660px;
+  display: flex;
+  align-items: flex-end;
+}
+.pl-ph {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 62%;
+  overflow: hidden;
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent, #000 46%), linear-gradient(0deg, transparent, #000 34%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(90deg, transparent, #000 46%), linear-gradient(0deg, transparent, #000 34%);
+  mask-composite: intersect;
+}
+.pl-n {
+  margin: 0;
+  font-size: clamp(46px, 7.4cqw, 104px);
+  line-height: 0.98;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+.pl-c {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 56px;
+}
+.pl-face {
+  width: 300px;
+  height: 300px;
+  flex-shrink: 0;
+}
+.pl-nx {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 24px;
+}
+.pl-nx.one {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pl-k {
+  height: 212px;
+}
+.pl-k:last-child:nth-child(odd) {
+  grid-column: 1/-1;
+}
+.pl-kp {
+  width: 160px;
+}
+.pl-lo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 56px;
+}
+.pl-lo.solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pl-ps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+.pl-lo.solo .pl-ps {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.pl-k {
+  transition: background 0.2s;
+}
+.pl-k:hover {
+  background: #242424 !important;
+}
+@container ev (max-width:1159px) {
+  .pl-lo.solo .pl-ps {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .pl-nx {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container ev (max-width:859px) {
+  .pl-h {
+    margin-top: -72px;
+    min-height: 0;
+    padding-top: 330px;
+  }
+  .pl-ph {
+    width: 100%;
+    bottom: auto;
+    height: 480px;
+    -webkit-mask-image: linear-gradient(0deg, transparent, #000 62%);
+    mask-image: linear-gradient(0deg, transparent, #000 62%);
+  }
+  .pl-c {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 20px;
+  }
+  .pl-c > div:first-child {
+    width: 100%;
+  }
+  .art {
+    padding-top: 104px !important;
+  }
+  .pl-face {
+    width: 180px;
+    height: 180px;
+  }
+  .pl-k {
+    height: 148px;
+  }
+  .pl-kp {
+    width: 104px;
+  }
+  .pl-lo {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 52px;
+  }
+  .pl-ps,
+  .pl-lo.solo .pl-ps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}

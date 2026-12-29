@@ -1,0 +1,57 @@
+.lx {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 680px);
+  gap: 120px;
+  padding-top: 64px;
+}
+.lx-n {
+  position: sticky;
+  top: 112px;
+  align-self: start;
+}
+.lx-n button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  font-size: 16px;
+  line-height: 1.35;
+  color: #c8c8c8;
+}
+.lx-n button:hover {
+  color: #fff;
+}
+.lx-sw {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 30px;
+}
+.lx section {
+  scroll-margin-top: 110px;
+}
+.lx section + section {
+  margin-top: 44px;
+}
+@container ev (max-width:1159px) {
+  .lx {
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 56px;
+  }
+}
+@container ev (max-width:859px) {
+  .lx {
+    display: block;
+    padding-top: 36px;
+  }
+  .lx-n {
+    display: none;
+  }
+  .lx-sw {
+    margin-top: 20px;
+    gap: 6px;
+  }
+  .lx-sw button {
+    padding: 0 15px !important;
+  }
+}

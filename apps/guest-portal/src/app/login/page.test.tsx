@@ -39,8 +39,8 @@ function show() {
   render(<LoginPageClient email="g@x.com" onChangeEmail={changeEmail} />);
 }
 function enter(code: string) {
-  fireEvent.change(screen.getByLabelText('Sign-in code'), { target: { value: code } });
-  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  fireEvent.change(screen.getByLabelText('Code'), { target: { value: code } });
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
 }
 
 describe('email code sign-in', () => {
@@ -57,8 +57,8 @@ describe('email code sign-in', () => {
 
   it('asks only for the emailed code, never a password', () => {
     show();
-    expect(screen.getByText('g@x.com')).toBeInTheDocument();
-    expect(screen.getByLabelText('Sign-in code')).toHaveFocus();
+    expect(screen.getByText(/If g@x\.com has an account/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Code')).toHaveFocus();
     expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
   });
 
@@ -84,7 +84,7 @@ describe('email code sign-in', () => {
   it('does not send an incomplete code', () => {
     show();
     enter('123');
-    expect(screen.getByRole('alert')).toHaveTextContent(/6-digit code/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/all 6 digits/i);
     expect(mockSignIn).not.toHaveBeenCalled();
   });
 
@@ -100,7 +100,7 @@ describe('email code sign-in', () => {
     enter('123456');
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(assignDocument).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
   });
 
   it('allows a new code only after the wait', async () => {
@@ -124,7 +124,7 @@ describe('email code sign-in', () => {
 
   it('lets the guest go back to a different email', () => {
     show();
-    fireEvent.click(screen.getByRole('button', { name: 'Use a different email' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use another email' }));
     expect(changeEmail).toHaveBeenCalledOnce();
   });
 
