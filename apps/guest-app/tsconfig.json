@@ -1,0 +1,12 @@
+{
+  "extends": "@c1rcle/tsconfig/react-native.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"],
+      "@assets/*": ["assets/*"]
+    }
+  },
+  "include": ["app", "src", "__tests__", "*.config.ts", "*.d.ts"],
+  "exclude": ["node_modules", ".expo", "dist"]
+}

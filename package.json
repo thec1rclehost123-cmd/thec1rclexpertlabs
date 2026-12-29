@@ -39,7 +39,18 @@
   },
   "pnpm": {
     "overrides": {
-      "lucide-react": "1.28.0"
+      "lucide-react": "1.28.0",
+      "@expo/cli@55>@expo/metro-runtime": "55.0.12",
+      "expo@55>@expo/metro-runtime": "55.0.12",
+      "expo@55>@expo/dom-webview": "55.0.6",
+      "expo@55>react-native-worklets": "-",
+      "expo-modules-core@55>react-native-worklets": "-",
+      "expo-router@55>@expo/metro-runtime": "55.0.12",
+      "expo-router@55>react-native-gesture-handler": "-",
+      "expo-router@55>react-native-reanimated": "-",
+      "@react-navigation/elements@2>@react-native-masked-view/masked-view": "-",
+      "@hookform/resolvers@5>@sinclair/typebox": "0.27.12",
+      "@react-native/community-cli-plugin@0.83>@react-native/metro-config": "-"
     }
   }
 }
