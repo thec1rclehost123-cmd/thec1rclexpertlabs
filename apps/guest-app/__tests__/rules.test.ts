@@ -3,6 +3,7 @@ import { problemWith } from '@/data/codes';
 import { eventFor } from '@/data/event';
 import { extraLines, extrasOf } from '@/data/extras';
 import { canAdd, feesOn, MAX_ORDER } from '@/data/limits';
+import { GOING, shownOf } from '@/data/people';
 import { askable, passValues } from '@/data/refunds';
 
 describe('ticket limits', () => {
@@ -76,5 +77,15 @@ describe('promo codes', () => {
     expect(problemWith('NEHA20')?.title).toBe('This code has expired');
     expect(problemWith('KABR')?.title).toBe('That code isn’t right');
     expect(problemWith('REDLAMP10', true)?.text).toBe('It’s for tickets only.');
+  });
+});
+
+describe("who's going", () => {
+  it('shows eight people and "More", then everyone', () => {
+    expect(shownOf(GOING, false)).toHaveLength(8);
+    expect(shownOf(GOING, true)).toEqual(GOING);
+  });
+  it('leaves "More" out when it would hide only one person', () => {
+    expect(shownOf(GOING.slice(0, 9), false)).toHaveLength(9);
   });
 });

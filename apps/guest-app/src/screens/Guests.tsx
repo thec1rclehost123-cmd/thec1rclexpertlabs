@@ -1,14 +1,110 @@
+import * as React from 'react';
+import { Dimensions } from 'react-native';
+
 import { demo } from '@/data/demo';
+import { GOING, shownOf } from '@/data/people';
 import { Screen } from '@/screens/Screen';
-import { Box, Grid, Icon, Img, Page, T, Tap, lettering } from '@/ui';
+import {
+  Box,
+  Grid,
+  Icon,
+  Img,
+  Page,
+  T,
+  Tap,
+  lettering,
+  safeBottom,
+  Scroll,
+  safeTop,
+  screenWidth,
+} from '@/ui';
 
 import type { Sample } from '@/data/demo';
+import type { Person } from '@/data/people';
+
+const SIZE = 104;
+const ROUND = {
+  width: SIZE,
+  height: SIZE,
+  borderRadius: '50%',
+  alignItems: 'center',
+  justifyContent: 'center',
+} as const;
+/** Three rows of people, and everything on the sheet above them. */
+const ROWS = SIZE * 3 + 18 * 2;
+const ABOVE = 155;
+
+/** One person in the grid, with a button to add them when they aren't a friend. */
+function Going({
+  person: { name, img, friend, profile },
+  sent,
+  onAdd,
+}: {
+  readonly person: Person;
+  readonly sent: boolean;
+  readonly onAdd: () => void;
+}): React.JSX.Element {
+  const face = img ? (
+    <Img src={img} label={name} style={{ width: SIZE, height: SIZE, borderRadius: '50%' }} />
+  ) : (
+    <Box role="img" label={name} style={{ ...ROUND, backgroundColor: 'rgba(255,255,255,.1)' }}>
+      <T style={{ color: '#D9C3C6', fontSize: 34, fontWeight: '600' }}>{name.charAt(0)}</T>
+    </Box>
+  );
+  return (
+    <Box style={{ alignItems: 'center' }}>
+      <Box style={{ width: SIZE, height: SIZE }}>
+        {profile ? (
+          <Tap to="UserProfile" style={{ borderRadius: '50%' }}>
+            {face}
+          </Tap>
+        ) : (
+          face
+        )}
+        {friend ? null : (
+          <Tap
+            label={sent ? `Cancel friend request to ${name}` : `Add ${name} as a friend`}
+            onPress={onAdd}
+            style={{
+              position: 'absolute',
+              right: -6,
+              bottom: -6,
+              width: 44,
+              height: 44,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Box
+              key={sent ? 'sent' : 'new'}
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: '50%',
+                backgroundColor: sent ? '#FF4400' : '#000',
+                alignItems: 'center',
+                justifyContent: 'center',
+                ...(sent ? { animation: 'pop3 .5s ease-out' } : null),
+              }}
+            >
+              <Icon name={sent ? 'check' : 'plus'} size={18} color={sent ? '#000' : '#fff'} />
+            </Box>
+          </Tap>
+        )}
+      </Box>
+    </Box>
+  );
+}
 
 /** 6 Who's going */
 export class Guests extends Screen {
   override state: Sample = {
     friends: false,
+    everyone: false,
     sent: {},
+  };
+  add = (id: string) => {
+    this.setState({ sent: { ...this.state.sent, [id]: !this.state.sent[id] } });
   };
   renderVals() {
     const v = this._rvX() || {};
@@ -45,26 +141,17 @@ export class Guests extends Screen {
           friends: true,
         }),
     };
-    ['arya', 'meher', 'riya', 'isha'].forEach((n) => {
-      const s = !!this.state.sent[n];
-      v['sent_' + n] = s;
-      v['new_' + n] = !s;
-      v['add_' + n] = () =>
-        this.setState({
-          sent: {
-            ...this.state.sent,
-            [n]: !s,
-          },
-        });
-    });
+    v.people = shownOf(GOING, this.state.everyone);
+    v.more = v.people.length < GOING.length;
+    v.showEveryone = () =>
+      this.setState({
+        everyone: true,
+      });
+    v.room = v.more ? ROWS : Dimensions.get('window').height - safeTop(96) - ABOVE;
     return v;
   }
   override render() {
     const {
-      add_arya,
-      add_isha,
-      add_meher,
-      add_riya,
       all,
       evAll,
       evC,
@@ -76,14 +163,10 @@ export class Guests extends Screen {
       friends,
       goAll,
       goFriends,
-      new_arya,
-      new_isha,
-      new_meher,
-      new_riya,
-      sent_arya,
-      sent_isha,
-      sent_meher,
-      sent_riya,
+      more,
+      people,
+      room,
+      showEveryone,
     }: Sample = {
       ...this.props,
       ...this.renderVals(),
@@ -160,8 +243,8 @@ export class Guests extends Screen {
             position: 'absolute',
             left: 0,
             right: 0,
-            top: 262,
             bottom: 0,
+            paddingBottom: friends ? safeBottom(34) : 0,
             backgroundColor: '#1C0308',
             borderTopLeftRadius: 32,
             borderTopRightRadius: 32,
@@ -271,419 +354,55 @@ export class Guests extends Screen {
                   </T>
                 </Tap>
               </Box>
-              <Grid
-                cols={3}
-                rowGap={18}
-                gap={8}
+              <Box
                 style={{
+                  height: room + safeBottom(34),
                   marginTop: 6,
+                  marginHorizontal: -20,
+                  transition: 'height .4s cubic-bezier(.2,.8,.2,1)',
                 }}
               >
-                <Box
-                  style={{
-                    justifyContent: 'center',
-                    flexDirection: 'row',
+                <Scroll
+                  style={{ flex: 1 }}
+                  inside={{
+                    paddingBottom: safeBottom(34),
+                    paddingHorizontal: Math.min(20, (screenWidth() - SIZE * 3 - 16) / 2),
                   }}
                 >
-                  <Box
-                    style={{
-                      width: 104,
-                      height: 104,
-                    }}
-                  >
-                    <Tap
-                      to="UserProfile"
-                      style={{
-                        borderRadius: '50%',
-                      }}
-                    >
-                      <Img
-                        src="img/person-arya.jpg"
-                        label="Arya"
-                        style={{
-                          width: 104,
-                          height: 104,
-                          borderRadius: '50%',
+                  <Grid cols={3} rowGap={18} gap={8}>
+                    {people.map((person: Person) => (
+                      <Going
+                        key={person.id}
+                        person={person}
+                        sent={!!this.state.sent[person.id]}
+                        onAdd={() => {
+                          this.add(person.id);
                         }}
                       />
-                    </Tap>
-                    <Tap
-                      label="Add Arya as a friend"
-                      onPress={add_arya}
-                      style={{
-                        position: 'absolute',
-                        right: -6,
-                        bottom: -6,
-                        width: 44,
-                        height: 44,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexDirection: 'row',
-                      }}
-                    >
-                      {new_arya ? (
-                        <Box
-                          style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: '50%',
-                            backgroundColor: '#000',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexDirection: 'row',
-                          }}
+                    ))}
+                    {more ? (
+                      <Box style={{ alignItems: 'center' }}>
+                        <Tap
+                          label="Show everyone"
+                          onPress={showEveryone}
+                          style={{ ...ROUND, backgroundColor: 'rgba(255,255,255,.1)' }}
                         >
-                          <Icon name="plus" size={18} />
-                        </Box>
-                      ) : null}
-                      {sent_arya ? (
-                        <Box
-                          style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: '50%',
-                            backgroundColor: '#FF4400',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            animation: 'pop3 .5s ease-out',
-                            flexDirection: 'row',
-                          }}
-                        >
-                          <Icon name="check" size={18} color="#000" />
-                        </Box>
-                      ) : null}
-                    </Tap>
-                  </Box>
-                </Box>
-                <Box
-                  style={{
-                    justifyContent: 'center',
-                    flexDirection: 'row',
-                  }}
-                >
-                  <Box
-                    style={{
-                      width: 104,
-                      height: 104,
-                    }}
-                  >
-                    <Img
-                      src="img/person-kabir.jpg"
-                      label="Kabir"
-                      style={{
-                        width: 104,
-                        height: 104,
-                        borderRadius: '50%',
-                      }}
-                    />
-                  </Box>
-                </Box>
-                <Box
-                  style={{
-                    justifyContent: 'center',
-                    flexDirection: 'row',
-                  }}
-                >
-                  <Box
-                    style={{
-                      width: 104,
-                      height: 104,
-                    }}
-                  >
-                    <Img
-                      src="img/person-meher.jpg"
-                      label="Meher"
-                      style={{
-                        width: 104,
-                        height: 104,
-                        borderRadius: '50%',
-                      }}
-                    />
-                    <Tap
-                      label="Add Meher as a friend"
-                      onPress={add_meher}
-                      style={{
-                        position: 'absolute',
-                        right: -6,
-                        bottom: -6,
-                        width: 44,
-                        height: 44,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexDirection: 'row',
-                      }}
-                    >
-                      {new_meher ? (
-                        <Box
-                          style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: '50%',
-                            backgroundColor: '#000',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexDirection: 'row',
-                          }}
-                        >
-                          <Icon name="plus" size={18} />
-                        </Box>
-                      ) : null}
-                      {sent_meher ? (
-                        <Box
-                          style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: '50%',
-                            backgroundColor: '#FF4400',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            animation: 'pop3 .5s ease-out',
-                            flexDirection: 'row',
-                          }}
-                        >
-                          <Icon name="check" size={18} color="#000" />
-                        </Box>
-                      ) : null}
-                    </Tap>
-                  </Box>
-                </Box>
-                <Box
-                  style={{
-                    justifyContent: 'center',
-                    flexDirection: 'row',
-                  }}
-                >
-                  <Box
-                    style={{
-                      width: 104,
-                      height: 104,
-                    }}
-                  >
-                    <Img
-                      src="img/person-riya.jpg"
-                      label="Riya"
-                      style={{
-                        width: 104,
-                        height: 104,
-                        borderRadius: '50%',
-                      }}
-                    />
-                    <Tap
-                      label="Add Riya as a friend"
-                      onPress={add_riya}
-                      style={{
-                        position: 'absolute',
-                        right: -6,
-                        bottom: -6,
-                        width: 44,
-                        height: 44,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexDirection: 'row',
-                      }}
-                    >
-                      {new_riya ? (
-                        <Box
-                          style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: '50%',
-                            backgroundColor: '#000',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexDirection: 'row',
-                          }}
-                        >
-                          <Icon name="plus" size={18} />
-                        </Box>
-                      ) : null}
-                      {sent_riya ? (
-                        <Box
-                          style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: '50%',
-                            backgroundColor: '#FF4400',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            animation: 'pop3 .5s ease-out',
-                            flexDirection: 'row',
-                          }}
-                        >
-                          <Icon name="check" size={18} color="#000" />
-                        </Box>
-                      ) : null}
-                    </Tap>
-                  </Box>
-                </Box>
-                <Box
-                  style={{
-                    justifyContent: 'center',
-                    flexDirection: 'row',
-                  }}
-                >
-                  <Box
-                    style={{
-                      width: 104,
-                      height: 104,
-                    }}
-                  >
-                    <Img
-                      src="img/person-dev.jpg"
-                      label="Dev"
-                      style={{
-                        width: 104,
-                        height: 104,
-                        borderRadius: '50%',
-                      }}
-                    />
-                  </Box>
-                </Box>
-                <Box
-                  style={{
-                    justifyContent: 'center',
-                    flexDirection: 'row',
-                  }}
-                >
-                  <Box
-                    style={{
-                      width: 104,
-                      height: 104,
-                    }}
-                  >
-                    <Img
-                      src="img/person-tara.jpg"
-                      label="Tara"
-                      style={{
-                        width: 104,
-                        height: 104,
-                        borderRadius: '50%',
-                      }}
-                    />
-                  </Box>
-                </Box>
-                <Box
-                  style={{
-                    justifyContent: 'center',
-                    flexDirection: 'row',
-                  }}
-                >
-                  <Box
-                    style={{
-                      width: 104,
-                      height: 104,
-                    }}
-                  >
-                    <Img
-                      src="img/person-isha.jpg"
-                      label="Isha"
-                      style={{
-                        width: 104,
-                        height: 104,
-                        borderRadius: '50%',
-                      }}
-                    />
-                    <Tap
-                      label="Add Isha as a friend"
-                      onPress={add_isha}
-                      style={{
-                        position: 'absolute',
-                        right: -6,
-                        bottom: -6,
-                        width: 44,
-                        height: 44,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexDirection: 'row',
-                      }}
-                    >
-                      {new_isha ? (
-                        <Box
-                          style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: '50%',
-                            backgroundColor: '#000',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexDirection: 'row',
-                          }}
-                        >
-                          <Icon name="plus" size={18} />
-                        </Box>
-                      ) : null}
-                      {sent_isha ? (
-                        <Box
-                          style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: '50%',
-                            backgroundColor: '#FF4400',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            animation: 'pop3 .5s ease-out',
-                            flexDirection: 'row',
-                          }}
-                        >
-                          <Icon name="check" size={18} color="#000" />
-                        </Box>
-                      ) : null}
-                    </Tap>
-                  </Box>
-                </Box>
-                <Box
-                  style={{
-                    justifyContent: 'center',
-                    flexDirection: 'row',
-                  }}
-                >
-                  <Box
-                    style={{
-                      width: 104,
-                      height: 104,
-                    }}
-                  >
-                    <Img
-                      src="img/person-neil.jpg"
-                      label="Neil"
-                      style={{
-                        width: 104,
-                        height: 104,
-                        borderRadius: '50%',
-                      }}
-                    />
-                  </Box>
-                </Box>
-                <Box
-                  style={{
-                    justifyContent: 'center',
-                    flexDirection: 'row',
-                  }}
-                >
-                  <Box
-                    style={{
-                      width: 104,
-                      height: 104,
-                      borderRadius: '50%',
-                      backgroundColor: 'rgba(255,255,255,.1)',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexDirection: 'row',
-                    }}
-                  >
-                    <T
-                      style={{
-                        color: '#fff',
-                        fontSize: 22,
-                        fontWeight: '600',
-                        letterSpacing: -0.18,
-                      }}
-                    >
-                      More
-                    </T>
-                  </Box>
-                </Box>
-              </Grid>
+                          <T
+                            style={{
+                              color: '#fff',
+                              fontSize: 22,
+                              fontWeight: '600',
+                              letterSpacing: -0.18,
+                            }}
+                          >
+                            More
+                          </T>
+                        </Tap>
+                      </Box>
+                    ) : null}
+                  </Grid>
+                </Scroll>
+              </Box>
             </>
           ) : null}
           {friends ? (
@@ -757,8 +476,8 @@ export class Guests extends Screen {
                     src="img/person-kabir.jpg"
                     label="Kabir"
                     style={{
-                      width: 136,
-                      height: 136,
+                      width: 112,
+                      height: 112,
                       borderRadius: '50%',
                     }}
                   />
@@ -796,8 +515,8 @@ export class Guests extends Screen {
                     src="img/person-tara.jpg"
                     label="Tara"
                     style={{
-                      width: 136,
-                      height: 136,
+                      width: 112,
+                      height: 112,
                       borderRadius: '50%',
                     }}
                   />
@@ -835,8 +554,8 @@ export class Guests extends Screen {
                     src="img/person-dev.jpg"
                     label="Dev"
                     style={{
-                      width: 136,
-                      height: 136,
+                      width: 112,
+                      height: 112,
                       borderRadius: '50%',
                     }}
                   />
@@ -874,8 +593,8 @@ export class Guests extends Screen {
                     src="img/person-neil.jpg"
                     label="Neil"
                     style={{
-                      width: 136,
-                      height: 136,
+                      width: 112,
+                      height: 112,
                       borderRadius: '50%',
                     }}
                   />
