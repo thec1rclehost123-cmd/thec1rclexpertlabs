@@ -16,15 +16,27 @@ const SOCIAL_PROVIDERS = ['google', 'apple'] as const;
 /** The only fields Apple's form POST may carry forward (Better Auth's callback schema). */
 const APPLE_CALLBACK_FIELDS = ['code', 'state', 'user', 'error', 'error_description', 'iss'];
 
-/** Social sign-in can also resolve to an existing staff account, whose cookie stays as issued. */
-async function extendIfGuest(auth: BetterAuthInstance, cookies: string[]): Promise<string[]> {
+/**
+ * Social sign-in belongs to the guest panel, so an email registered as a
+ * partner is refused: its new session is ended and never reaches the browser.
+ */
+async function guestCookies(
+  auth: BetterAuthInstance,
+  cookies: string[],
+): Promise<{ cookies: string[]; partnerEmail: boolean }> {
   const sessionCookie = cookies.filter(isSessionCookie).pop()?.split(';')[0];
-  if (!sessionCookie) return cookies;
-  const session = await auth.api
-    .getSession({ headers: new Headers({ cookie: sessionCookie }) })
-    .catch(() => null);
+  if (!sessionCookie) return { cookies, partnerEmail: false };
+  const headers = new Headers({ cookie: sessionCookie });
+  const session = await auth.api.getSession({ headers }).catch(() => null);
   const role = (session?.user as { role?: unknown } | undefined)?.role;
-  return role === 'guest' ? cookies.map(extendGuestSessionCookie) : cookies;
+  if (role === 'partner') {
+    await auth.api.signOut({ headers }).catch(() => undefined);
+    return { cookies: cookies.filter((cookie) => !isSessionCookie(cookie)), partnerEmail: true };
+  }
+  return {
+    cookies: role === 'guest' ? cookies.map(extendGuestSessionCookie) : cookies,
+    partnerEmail: false,
+  };
 }
 
 /** Expose only required native callbacks, not Better Auth's full account API. */
@@ -94,7 +106,11 @@ export async function registerNativeCallbacks(app: FastifyInstance, auth: Better
       for (const [name, value] of response.headers) {
         if (name !== 'set-cookie') reply.header(name, value);
       }
-      const cookies = await extendIfGuest(auth, response.headers.getSetCookie());
+      const { cookies, partnerEmail } = await guestCookies(auth, response.headers.getSetCookie());
+      const location = response.headers.get('location');
+      if (partnerEmail && location) {
+        reply.header('location', new URL('/login?error=partner_email', location).href);
+      }
       if (cookies.length > 0) reply.header('set-cookie', cookies);
       reply.header('cache-control', 'no-store');
       return reply.send(await response.text());

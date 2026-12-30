@@ -83,18 +83,18 @@ beforeEach(async () => {
 afterEach(() => app.close());
 
 describe('using a guest email in the Partner panel', () => {
-  it('logs in with the password the guest account was created with', async () => {
+  it('asks for a different email when a guest account has a password', async () => {
     const signup = { email: EMAIL, password: PASSWORD, displayName: 'Guest' };
     expect((await post('/signup', signup)).statusCode).toBe(201);
 
     const duplicate = await post('/partner/signup', signup);
     expect(duplicate.statusCode).toBe(409);
-    expect(duplicate.json().message).toMatch(/log in with the same password/i);
+    expect(duplicate.json().message).toMatch(/guest account, use a different email/i);
 
     expect((await post('/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(200);
   });
 
-  it('lets a guest without a password set one by email, then log in', async () => {
+  it('asks for a different email when a guest has no password, and never attaches one', async () => {
     const guest = await post('/guest/signup', {
       email: EMAIL,
       phoneNumber: PHONE,
@@ -108,7 +108,7 @@ describe('using a guest email in the Partner panel', () => {
     const takeover = { email: EMAIL, password: PASSWORD, displayName: 'Someone else' };
     const duplicate = await post('/partner/signup', takeover);
     expect(duplicate.statusCode).toBe(409);
-    expect(duplicate.json().message).toMatch(/forgot password/i);
+    expect(duplicate.json().message).toMatch(/guest account, use a different email/i);
     expect((await post('/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(401);
 
     expect((await post('/forgot-password', { email: EMAIL })).statusCode).toBe(200);

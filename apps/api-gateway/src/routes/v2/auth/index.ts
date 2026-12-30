@@ -64,13 +64,12 @@ import type { z } from 'zod';
  * `docs/roadmap/phase-00-foundation.md`.
  */
 /**
- * One email is one account across every panel, so a guest's email is already
- * taken here. Guests who joined with a code, Google or Apple have no password;
- * the reset email is how they prove the address is theirs and set one. The text
- * is the same with or without a password, so it doesn't reveal which it is.
+ * A guest's email cannot become a partner email (`OnboardingService.start`
+ * refuses it), so a guest needs a different one here. The text is the same for
+ * guest and partner accounts, so it doesn't reveal which the address belongs to.
  */
 const PARTNER_EMAIL_TAKEN_MESSAGE =
-  'This email is already registered. Log in with the same password, or use Forgot password to set one.';
+  'This email is already registered. If it is your partner account, log in. If it is a guest account, use a different email to register as a partner.';
 
 const AUTH_FAILED_MESSAGE = "We couldn't complete this request. Please try again.";
 

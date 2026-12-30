@@ -356,7 +356,7 @@ describe('auth routes — login failure is not an account-existence oracle', () 
     ['/signup', 'This email is already registered. Please sign in instead.'],
     [
       '/partner/signup',
-      'This email is already registered. Log in with the same password, or use Forgot password to set one.',
+      'This email is already registered. If it is your partner account, log in. If it is a guest account, use a different email to register as a partner.',
     ],
   ])('answers a duplicate email on %s with 409 and what to do next', async (path, message) => {
     const app = await buildTestApp(
