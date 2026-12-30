@@ -25,6 +25,15 @@ export function signedInWithGoogle(userId: string): boolean {
   return value === owner;
 }
 
+/** Server-side read of the same mark; the browser ties a pending one to the account later. */
+export function hasGoogleSignIn(cookieHeader: string, userId: string): boolean {
+  if (!userId) return false;
+  const pairs = cookieHeader.split(/;\s*/);
+  return [GOOGLE_SIGN_IN_PENDING, encodeURIComponent(userId)].some((value) =>
+    pairs.includes(`${GOOGLE_SIGN_IN_COOKIE}=${value}`),
+  );
+}
+
 /** Sign-up is finished for a Google guest once everything except the phone is saved. */
 export function completeWithoutPhone(
   state: Pick<GuestOnboardingState, 'displayName' | 'dateOfBirth' | 'tastes'>,

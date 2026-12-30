@@ -57,6 +57,19 @@ describe('Guest Google BFF', () => {
     expect(response.headers.get('set-cookie')).toContain('better-auth.oauth_state=synthetic');
     expect(response.headers.get('set-cookie')).not.toContain('Domain=');
   });
+  it('sends a partner email back to sign-in with its own reason and no session', async () => {
+    forward.mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: `${origin}/login?error=partner_email` },
+      }),
+    );
+    const response = await callback(
+      new NextRequest(`${origin}/api/auth/google/callback?code=synthetic&state=synthetic`),
+    );
+    expect(response.headers.get('location')).toBe(`${origin}/login?reason=partner_email`);
+    expect(response.headers.get('set-cookie')).toBeNull();
+  });
   it('forwards state and establishes the ordinary session and CSRF cookies', async () => {
     forward.mockResolvedValueOnce(
       new Response(null, {

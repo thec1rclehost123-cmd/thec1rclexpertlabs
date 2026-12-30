@@ -71,6 +71,8 @@ export async function finishSocialSignIn(
     if (!location || upstream.status < 300 || upstream.status >= 400) return failure();
     const target = new URL(location, req.url);
     if (target.origin !== req.nextUrl.origin) return failure();
+    if (target.searchParams.get('error') === 'partner_email')
+      return NextResponse.redirect(new URL('/login?reason=partner_email', req.url), 303);
     // Keep native callback errors out of Guest URLs and text.
     if (target.searchParams.has('error')) return failure();
     const response = NextResponse.redirect(

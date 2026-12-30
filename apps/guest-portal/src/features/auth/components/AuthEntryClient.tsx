@@ -80,6 +80,11 @@ export function AuthEntryClient() {
           Your session expired. Sign in again to continue.
         </p>
       )}
+      {reason === 'partner_email' && (
+        <p role="alert" className="mb-4 text-sm text-white/70">
+          This email is registered as a partner. Use a different email for your guest account.
+        </p>
+      )}
       {socialName && (
         <p role="alert" className="mb-4 text-sm text-white/70">
           {socialName} sign-in was not completed. Try again or continue with email.

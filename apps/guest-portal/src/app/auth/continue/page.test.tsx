@@ -66,6 +66,35 @@ describe('post-auth onboarding continuation', () => {
       expected,
     );
   });
+  it.each([
+    ['pending', {}, 'REDIRECT:/explore'],
+    ['guest', {}, 'REDIRECT:/explore'],
+    ['other', {}, 'REDIRECT:/onboarding?next=%2Fexplore'],
+    ['pending', { dateOfBirth: '' }, 'REDIRECT:/onboarding?next=%2Fexplore'],
+    ['pending', { tastes: [] }, 'REDIRECT:/onboarding?next=%2Fexplore'],
+  ])(
+    'skips onboarding for a returning Google guest without a phone (mark %s, %o)',
+    async (mark, missing, expected) => {
+      jar.value = `better-auth.session_token=synthetic; c1rcle_guest_google=${mark}`;
+      vi.mocked(requireGuestSession).mockResolvedValue({
+        user: { id: 'guest', email: 'g@x.com', emailVerified: true },
+      } as never);
+      vi.mocked(forwardToGateway).mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ...state,
+            phoneNumber: null,
+            phoneVerified: false,
+            complete: false,
+            ...missing,
+          }),
+        ),
+      );
+      await expect(
+        ContinueGuest({ searchParams: Promise.resolve({ next: '/explore' }) }),
+      ).rejects.toThrow(new RegExp(`${expected.replace('?', '\\?')}$`));
+    },
+  );
   it('does not ask a mobile-only Guest to verify their placeholder email', async () => {
     vi.mocked(requireGuestSession).mockResolvedValue({
       user: { email: '919876543210@phone.thec1rcle.invalid', emailVerified: false },

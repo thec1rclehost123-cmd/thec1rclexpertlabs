@@ -93,6 +93,7 @@ describe('auth entry', () => {
 
   it.each([
     ['google', 'Google sign-in was not completed'],
+    ['partner_email', 'This email is registered as a partner'],
     ['apple', 'Apple sign-in was not completed'],
   ])('explains an unfinished %s sign-in', (reason, message) => {
     search = `reason=${reason}`;
