@@ -70,7 +70,7 @@ export function CancelEventControl({
   if (!isCancellable(event.status)) return null;
   return (
     <>
-      <div className="mt-5">
+      <div>
         <button
           ref={cancelTriggerRef}
           type="button"

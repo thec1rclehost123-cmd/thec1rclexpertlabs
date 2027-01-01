@@ -127,18 +127,20 @@ export function VenueLiveEventSummaryScreen({
       {ownedEvent && isCancellable(ownedEvent.status) ? (
         <section className={styles['panel']} aria-labelledby="venue-event-manage">
           <h2 id="venue-event-manage">Manage event</h2>
-          <EventLifecycleActions
-            key={`${ownedEvent.id}:${String(ownedEvent.version)}`}
-            event={ownedEvent}
-            organizationId={ownedEvent.organizationId}
-            studio="venue"
-          />
-          <EventPublicationControls
-            event={ownedEvent}
-            organizationId={ownedEvent.organizationId}
-            eventsHref="/partner/venue/events"
-          />
-          <CancelEventControl event={ownedEvent} organizationId={ownedEvent.organizationId} />
+          <div className="mt-4 flex flex-wrap items-start gap-3">
+            <EventLifecycleActions
+              key={`${ownedEvent.id}:${String(ownedEvent.version)}`}
+              event={ownedEvent}
+              organizationId={ownedEvent.organizationId}
+              studio="venue"
+            />
+            <EventPublicationControls
+              event={ownedEvent}
+              organizationId={ownedEvent.organizationId}
+              eventsHref="/partner/venue/events"
+            />
+            <CancelEventControl event={ownedEvent} organizationId={ownedEvent.organizationId} />
+          </div>
         </section>
       ) : null}
     </main>

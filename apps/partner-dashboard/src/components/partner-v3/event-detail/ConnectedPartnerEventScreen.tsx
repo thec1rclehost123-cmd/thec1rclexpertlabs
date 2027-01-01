@@ -156,18 +156,20 @@ export function ConnectedPartnerEventScreen({
               </div>
             </dl>
           ) : null}
-          <EventLifecycleActions
-            key={`${event.id}:${String(event.version)}`}
-            event={event}
-            organizationId={organizationId}
-            studio={studio === 'venue' ? 'venue' : 'host'}
-          />
-          <EventPublicationControls
-            event={event}
-            organizationId={organizationId}
-            eventsHref={`/partner/${studio === 'venue' ? 'venue' : 'host'}/events`}
-          />
-          <CancelEventControl event={event} organizationId={organizationId} />
+          <div className="mt-6 flex flex-wrap items-start gap-3 border-t border-white/15 pt-5">
+            <EventLifecycleActions
+              key={`${event.id}:${String(event.version)}`}
+              event={event}
+              organizationId={organizationId}
+              studio={studio === 'venue' ? 'venue' : 'host'}
+            />
+            <EventPublicationControls
+              event={event}
+              organizationId={organizationId}
+              eventsHref={`/partner/${studio === 'venue' ? 'venue' : 'host'}/events`}
+            />
+            <CancelEventControl event={event} organizationId={organizationId} />
+          </div>
         </section>
       </main>
     </PageContainer>

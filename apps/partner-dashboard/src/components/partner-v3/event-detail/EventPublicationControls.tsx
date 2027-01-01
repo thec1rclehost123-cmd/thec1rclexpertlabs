@@ -130,8 +130,8 @@ export function EventPublicationControls({
 
   const copy = confirming ? confirmCopy[confirming] : null;
   return (
-    <>
-      <div className="mt-5 flex flex-wrap gap-3">
+    <div>
+      <div className="flex flex-wrap gap-3">
         {canPublish ? (
           <button
             type="button"
@@ -226,6 +226,6 @@ export function EventPublicationControls({
             document.body,
           )
         : null}
-    </>
+    </div>
   );
 }

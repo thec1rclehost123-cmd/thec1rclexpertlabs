@@ -123,7 +123,11 @@ export function EventLifecycleActions({
 
   if (!postponed && !canPostpone && !message) return null;
   return (
-    <section aria-label="Event lifecycle" className="mt-6 border-t border-white/15 pt-5">
+    <section
+      aria-label="Event lifecycle"
+      // Alone, its buttons share a row with the publication and cancel buttons; notices and forms take the full width.
+      className={postponed || mode !== null || message || error ? 'basis-full' : undefined}
+    >
       {postponed ? (
         <p className="text-sm text-amber-200">
           Postponed — new date to be announced. Sales, transfers, QR and admission are on hold.
@@ -137,11 +141,11 @@ export function EventLifecycleActions({
         </p>
       ) : null}
       {mode === null ? (
-        <div className="mt-3 flex flex-wrap gap-3">
+        <div className={`flex flex-wrap gap-3 ${postponed ? 'mt-3' : ''}`}>
           {canPostpone ? (
             <button
               type="button"
-              className="rounded-lg border border-white/25 px-3 py-2 text-sm"
+              className="rounded-full border border-white/30 px-4 py-2 text-sm font-semibold text-stone-100 hover:border-white/60"
               onClick={() => {
                 setMode('postpone');
                 setError(null);
@@ -153,7 +157,7 @@ export function EventLifecycleActions({
           {postponed ? (
             <button
               type="button"
-              className="rounded-lg border border-white/25 px-3 py-2 text-sm"
+              className="rounded-full border border-white/30 px-4 py-2 text-sm font-semibold text-stone-100 hover:border-white/60"
               onClick={() => void openReschedule()}
             >
               Announce replacement date
@@ -161,7 +165,10 @@ export function EventLifecycleActions({
           ) : null}
         </div>
       ) : (
-        <form onSubmit={(form) => void submit(form)} className="mt-4 grid max-w-xl gap-4">
+        <form
+          onSubmit={(form) => void submit(form)}
+          className={`grid max-w-xl gap-4 ${postponed ? 'mt-4' : ''}`}
+        >
           {mode === 'postpone' ? (
             <>
               <p className="text-sm text-stone-300">

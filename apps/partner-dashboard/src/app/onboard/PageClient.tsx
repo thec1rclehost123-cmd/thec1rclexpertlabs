@@ -1106,7 +1106,7 @@ export function OnboardingPage() {
       </header>
 
       {step !== 'success' && (
-        <div className="max-w-5xl mx-auto px-6 py-6">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-6">
           <div className="flex items-center">
             {stepSequence
               .filter((s) => s !== 'success')
@@ -1124,25 +1124,36 @@ export function OnboardingPage() {
                         onClick={() => {
                           if (isDone) setStep(s);
                         }}
-                        className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold transition-all ${isCurrent ? 'bg-[var(--accent-primary)] text-white' : isDone ? 'bg-[var(--state-success)] text-white cursor-pointer hover:opacity-80' : 'bg-[var(--surface-tertiary)] text-[var(--text-tertiary)] cursor-not-allowed'}`}
+                        className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[10px] sm:text-[11px] font-bold transition-all ${isCurrent ? 'bg-[var(--accent-primary)] text-white' : isDone ? 'bg-[var(--state-success)] text-white cursor-pointer hover:opacity-80' : 'bg-[var(--surface-tertiary)] text-[var(--text-tertiary)] cursor-not-allowed'}`}
                       >
                         {isDone ? '✓' : i + 1}
                       </button>
                       <span
-                        className={`text-[9px] font-semibold uppercase tracking-wider ${isCurrent ? 'text-[var(--accent-primary)]' : isDone ? 'text-[var(--state-success)]' : 'text-[var(--text-tertiary)]'}`}
+                        className={`hidden sm:block whitespace-nowrap text-[9px] font-semibold uppercase tracking-wider ${isCurrent ? 'text-[var(--accent-primary)]' : isDone ? 'text-[var(--state-success)]' : 'text-[var(--text-tertiary)]'}`}
                       >
                         {STEP_LABELS[s]}
                       </span>
                     </div>
                     {!isLast && (
                       <div
-                        className={`flex-1 h-0.5 rounded-full mx-2 mb-4 transition-all ${isDone ? 'bg-[var(--state-success)]' : 'bg-[var(--surface-tertiary)]'}`}
+                        className={`flex-1 min-w-[8px] h-0.5 rounded-full mx-1 sm:mx-2 sm:mb-4 transition-all ${isDone ? 'bg-[var(--state-success)]' : 'bg-[var(--surface-tertiary)]'}`}
                       />
                     )}
                   </div>
                 );
               })}
           </div>
+          {(() => {
+            const visibleSteps = stepSequence.filter((x) => x !== 'success');
+            const idx = visibleSteps.indexOf(step);
+            if (idx < 0) return null;
+            return (
+              <p className="sm:hidden mt-3 text-center text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
+                Step {idx + 1} of {visibleSteps.length} ·{' '}
+                <span className="text-[var(--accent-primary)]">{STEP_LABELS[step]}</span>
+              </p>
+            );
+          })()}
         </div>
       )}
 
@@ -2636,6 +2647,7 @@ function KycFileZone({
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [uploadError, setUploadError] = useState('');
+  const [dragActive, setDragActive] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = async (file: File) => {
@@ -2711,11 +2723,53 @@ function KycFileZone({
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="w-full p-5 rounded-xl border-2 border-dashed border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/40 bg-[var(--surface-secondary)] hover:bg-[var(--surface-tertiary)] transition-all text-center group"
+            onDragEnter={(e) => {
+              e.preventDefault();
+              setDragActive(true);
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+              if (!dragActive) setDragActive(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragActive(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragActive(false);
+              const file = e.dataTransfer.files[0];
+              if (file) void handleFile(file);
+            }}
+            className={`w-full p-5 rounded-xl border-2 border-dashed transition-all text-center group ${
+              dragActive
+                ? 'border-[var(--accent-primary)] bg-[var(--surface-tertiary)]'
+                : 'border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/40 bg-[var(--surface-secondary)] hover:bg-[var(--surface-tertiary)]'
+            }`}
           >
-            <Upload className="h-5 w-5 text-[var(--text-tertiary)] group-hover:text-[var(--accent-primary)] mx-auto mb-1.5 transition-colors" />
-            <p className="text-[11px] text-[var(--text-tertiary)] group-hover:text-[var(--text-secondary)] transition-colors">
-              Click to upload · JPG, PNG or WEBP · Max 5MB
+            <Upload
+              className={`h-5 w-5 mx-auto mb-1.5 transition-colors ${
+                dragActive
+                  ? 'text-[var(--accent-primary)]'
+                  : 'text-[var(--text-tertiary)] group-hover:text-[var(--accent-primary)]'
+              }`}
+            />
+            <p
+              className={`text-[11px] transition-colors ${
+                dragActive
+                  ? 'text-[var(--text-secondary)]'
+                  : 'text-[var(--text-tertiary)] group-hover:text-[var(--text-secondary)]'
+              }`}
+            >
+              {dragActive ? (
+                'Drop image to upload'
+              ) : (
+                <>
+                  <span className="hidden sm:inline">Drag &amp; drop or click</span>
+                  <span className="sm:hidden">Tap</span> to upload · JPG, PNG or WEBP · Max 5MB
+                </>
+              )}
             </p>
           </button>
           {uploadError && (
@@ -2731,7 +2785,11 @@ function KycFileZone({
         type="file"
         accept="image/jpeg,image/png,image/webp"
         className="hidden"
-        onChange={(e) => e.target.files?.[0] && void handleFile(e.target.files[0])}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void handleFile(file);
+        }}
       />
     </div>
   );
