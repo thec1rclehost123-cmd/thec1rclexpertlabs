@@ -2,6 +2,8 @@ import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 
 import { InvalidOperationError } from '../errors.js';
 
+import type { UserPanel } from './user-panel.js';
+
 /**
  * ─── Email OTP (auth signup/verification) ───────────────────────────────────
  *
@@ -18,7 +20,7 @@ import { InvalidOperationError } from '../errors.js';
  *    constant-time (`timingSafeEqual`) so a leaked response-time difference
  *    can't be used to narrow the search either.
  *
- * One doc per recipient. Repository transactions serialize the cooldown
+ * One doc per recipient and panel. Repository transactions serialize the cooldown
  * check and replacement, failed attempts, and successful consumption.
  */
 
@@ -30,8 +32,10 @@ export const EMAIL_OTP_COOLDOWN_SECONDS = 60;
 export const MAX_EMAIL_OTP_ATTEMPTS = 5;
 
 export interface EmailOtp {
-  /** Normalized (lower-cased, trimmed) recipient email — the doc key. */
+  /** Normalized (lower-cased, trimmed) recipient email. */
   recipient: string;
+  /** Which panel's account this code verifies. */
+  panel: UserPanel;
   /** Bound at issuance; absent on legacy codes, which must be resent. */
   userId?: string;
   codeHash: string;
@@ -42,6 +46,12 @@ export interface EmailOtp {
 
 export function normalizeEmailRecipient(email: string): string {
   return email.trim().toLowerCase();
+}
+
+/** Storage key of a code: the plain email for guests, prefixed for the other panels. */
+export function emailOtpKey(recipient: string, panel: UserPanel): string {
+  const email = normalizeEmailRecipient(recipient);
+  return panel === 'guest' ? email : `${panel}:${email}`;
 }
 
 /** 6-digit numeric code, CSPRNG. */
@@ -65,9 +75,11 @@ export function createEmailOtp(
   secret: string,
   now: Date,
   userId?: string,
+  panel: UserPanel = 'guest',
 ): EmailOtp {
   return {
     recipient: normalizeEmailRecipient(recipient),
+    panel,
     ...(userId ? { userId } : {}),
     codeHash: hashEmailOtpCode(code, secret),
     expiresAt: new Date(now.getTime() + EMAIL_OTP_EXPIRY_MINUTES * 60_000).toISOString(),

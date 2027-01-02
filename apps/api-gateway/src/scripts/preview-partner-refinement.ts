@@ -126,7 +126,7 @@ const staffSignup = await app.inject({
 });
 if (staffSignup.statusCode !== 201) throw new Error('Synthetic staff signup failed');
 const staffId = staffSignup.json<{ user: { id: string } }>().user.id;
-await fixture.db.collection('v2_auth_users').doc(staffId).update({ emailVerified: true });
+await fixture.db.collection('partner_users').doc(staffId).update({ emailVerified: true });
 await fixture.db
   .collection('v2_organizations')
   .doc(org.id)

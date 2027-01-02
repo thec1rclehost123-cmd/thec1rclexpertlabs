@@ -80,7 +80,9 @@ for (const account of fixture.accounts) {
 }
 
 async function accountBody(id: string): Promise<Identity> {
-  const user = await db.collection('v2_auth_users').doc(id).get();
+  const account = fixture.accounts.find((candidate) => candidate.id === id);
+  const table = account?.persona === 'partner' ? 'partner_users' : 'guest_users';
+  const user = await db.collection(table).doc(id).get();
   const email = String(user.get('email') ?? '');
   const existing = fixture.accounts.find((account) => account.id === id);
   return {
@@ -91,17 +93,21 @@ async function accountBody(id: string): Promise<Identity> {
   };
 }
 
-async function signUp(key: string, displayName: string): Promise<Identity> {
+async function signUp(
+  key: string,
+  displayName: string,
+  panel: 'guest' | 'partner' = 'partner',
+): Promise<Identity> {
   const email = `${key}@${fixture.projectId}.invalid`;
   const password = 'Synthetic-promoter-acceptance-2026';
   const response = await app.inject({
     method: 'POST',
-    url: '/api/v2/auth/partner/signup',
+    url: panel === 'partner' ? '/api/v2/auth/partner/signup' : '/api/v2/auth/signup',
     payload: { email, password, displayName },
   });
   if (response.statusCode !== 201) throw new Error(`${key} signup failed: ${response.statusCode}`);
   const result = response.json<{ user: { id: string }; accessToken: string }>();
-  await db.collection('v2_auth_users').doc(result.user.id).update({ emailVerified: true });
+  await db.collection(`${panel}_users`).doc(result.user.id).update({ emailVerified: true });
   const identity = { id: result.user.id, email, password, accessToken: result.accessToken };
   accounts.set(key, identity);
   return identity;
@@ -187,10 +193,24 @@ const promoterProfile = {
   },
 };
 
-const admin = await signUp('local-admin', 'Synthetic Admin');
+const adminAccount = await signUp('local-admin', 'Synthetic Admin', 'guest');
 await services
   .repos()
-  .platformAdmins.save(createPlatformAdmin({ id: admin.id, email: admin.email, role: 'ops' }));
+  .platformAdmins.save(
+    createPlatformAdmin({ id: adminAccount.id, email: adminAccount.email, role: 'ops' }),
+  );
+// Admin routes only accept a session signed in to the Admin panel.
+const adminLogin = await app.inject({
+  method: 'POST',
+  url: '/api/v2/auth/login',
+  payload: { email: adminAccount.email, password: adminAccount.password },
+});
+if (adminLogin.statusCode !== 200) throw new Error(`Admin login failed: ${adminLogin.statusCode}`);
+const admin: Identity = {
+  ...adminAccount,
+  accessToken: adminLogin.json<{ accessToken: string }>().accessToken,
+};
+accounts.set('local-admin', admin);
 
 async function applyAndApprovePromoter(identity: Identity): Promise<string> {
   const agreement = await request<{ agreement: { version: string } }>({

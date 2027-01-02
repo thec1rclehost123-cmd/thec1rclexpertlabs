@@ -7,11 +7,13 @@ import {
 import { type z } from 'zod';
 
 import type { EmailOtpService } from '@c1rcle/core/application';
+import type { UserPanel } from '@c1rcle/core/domain';
 
 import { INVALID_CODE_MESSAGE, SERVER_ERROR_MESSAGE } from '../../../lib/user-messages.js';
 import { validateV2Response } from '../../../lib/v2-response-validation.js';
 import { createV2Services } from '../../../lib/v2-services.js';
 
+import type { PanelAuth } from '../../../lib/auth/panel-auth.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /**
@@ -35,9 +37,14 @@ const GENERIC_ACK = {
 
 export default async function otpRoutes(
   fastify: FastifyInstance,
-  options: { emailOtp?: EmailOtpService } = {},
+  options: { emailOtp?: EmailOtpService; auth?: PanelAuth | null } = {},
 ) {
   const emailOtp = options.emailOtp ?? services.emailOtp;
+  const auth = options.auth ?? services.auth;
+  // The same email can have an account in several panels: verify the one that
+  // is signed in, or else one that belongs to the calling page.
+  const panelsFor = (request: FastifyRequest): readonly UserPanel[] | undefined =>
+    request.authUser ? [request.authUser.platformRole] : auth?.signInPanels(request);
   fastify.post(
     '/otp/send',
     {
@@ -49,7 +56,7 @@ export default async function otpRoutes(
     async (request, reply) => {
       const body = request.body as z.infer<typeof otpSendRequestSchema>;
       const outcome = await emailOtp
-        .send(body.email)
+        .send(body.email, panelsFor(request))
         .then(() => 'sent' as const)
         .catch((error: unknown) => {
           // Missing accounts and the 60s resend cooldown use the same generic
@@ -89,7 +96,7 @@ export default async function otpRoutes(
     async (request, reply) => {
       const body = request.body as z.infer<typeof otpVerifyRequestSchema>;
       const result = await emailOtp
-        .verify(body.email, body.code)
+        .verify(body.email, body.code, panelsFor(request))
         .then(() => true as const)
         .catch((error: unknown) => {
           mapVerifyError(reply, request, error);

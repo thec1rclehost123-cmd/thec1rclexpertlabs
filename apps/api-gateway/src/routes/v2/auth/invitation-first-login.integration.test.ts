@@ -15,8 +15,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EmailSender, StaffInvitationEmail } from '@c1rcle/core/domain';
 
 import { getGatewayConfig } from '../../../config/index.js';
+import { buildPanelAuth } from '../../../lib/auth/panel-auth.js';
 import { BetterAuthStaffCredentialProvisioner } from '../../../lib/auth/staff-credential-provisioner.js';
-import { buildBetterAuth } from '../../../plugins/auth.js';
 import rateLimitPlugin from '../../../plugins/rate-limit.js';
 import validateV2Plugin from '../../../plugins/validate-v2.js';
 
@@ -53,7 +53,7 @@ describe.runIf(EMULATOR)('invited teammate first login (local emulator)', () => 
         sent.push(email);
       },
     } as unknown as EmailSender;
-    const auth = buildBetterAuth(
+    const auth = buildPanelAuth(
       getGatewayConfig({
         NODE_ENV: 'test',
         BETTER_AUTH_SECRET: 'local-emulator-invitation-login-at-least-32',

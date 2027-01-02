@@ -70,6 +70,7 @@ export {
 export * from './models/platform-settings.js';
 export * from './models/event-cover.js';
 export type * from './models/platform-user.js';
+export * from './models/user-panel.js';
 export * from './ports/email-sender.js';
 export type * from './ports/email-delivery.js';
 export * from './ports/staff-credentials.js';

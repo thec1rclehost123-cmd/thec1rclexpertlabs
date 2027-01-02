@@ -89,7 +89,7 @@ export function renderLandingPage(
       </section>
       <ol class="start">
         <li><strong>Find an API</strong>Search above, or pick a section below.</li>
-        <li><strong>Log in once</strong>Use “Log in” at the top of any section. It works for every API.</li>
+        <li><strong>Log in once</strong>Use “Log in” at the top of any section, with an account of the panel you are testing.</li>
         <li><strong>Press Execute</strong>Open an API, fill in the fields and send a real request.</li>
       </ol>
       <div class="cards">${rows}

@@ -7,12 +7,15 @@ import { MemoryInvitationRepository } from '@c1rcle/core/infrastructure';
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { UserPanel } from '@c1rcle/core/domain';
+
 import {
   TEMPORARY_PASSWORD_EXPIRED_MESSAGE,
   guestOnlyEmailOtpSender,
 } from '../../../plugins/auth.js';
 import rateLimitPlugin from '../../../plugins/rate-limit.js';
 import validateV2Plugin from '../../../plugins/validate-v2.js';
+import { panelAuthOf } from '../../../test-utils/panel-auth.js';
 
 import authRoutes from './index.js';
 
@@ -51,7 +54,11 @@ function fakeAuth(overrides: {
 }): BetterAuthInstance {
   return {
     $context: Promise.resolve({
-      internalAdapter: { updateUser: overrides.updateUser ?? (() => Promise.resolve(null)) },
+      internalAdapter: {
+        updateUser: overrides.updateUser ?? (() => Promise.resolve(null)),
+        findUserByEmail: () => Promise.resolve(null),
+        findVerificationValue: () => Promise.resolve(null),
+      },
     }),
     api: {
       signInEmail: overrides.signInEmail ?? (() => Promise.resolve(jsonResponse(401, {}))),
@@ -89,6 +96,7 @@ async function buildTestApp(
   auth: BetterAuthInstance,
   rateLimitEnabled = false,
   rotationStore = new MemoryStaffRotationStore(),
+  signInPanels?: readonly UserPanel[],
 ): Promise<FastifyInstance> {
   // Fixed request id so two failure responses are byte-comparable.
   const app = Fastify({ genReqId: () => 'req_test', logger: false });
@@ -97,7 +105,7 @@ async function buildTestApp(
   await app.register(
     async (instance) =>
       authRoutes(instance, {
-        auth,
+        auth: panelAuthOf(auth, signInPanels),
         rotationStore,
         organizations: testOrganizations().organizations,
       }),
@@ -158,7 +166,7 @@ describe('signup classification is controlled by the server', () => {
       expect(response.statusCode).toBe(201);
       expect(create).toHaveBeenCalledWith(
         expect.objectContaining({
-          body: { email: body.email, password: body.password, name: body.displayName, role },
+          body: { email: body.email, password: body.password, name: body.displayName },
         }),
       );
       expect(response.json().user.role).toBe(role);
@@ -356,7 +364,7 @@ describe('auth routes — login failure is not an account-existence oracle', () 
     ['/signup', 'This email is already registered. Please sign in instead.'],
     [
       '/partner/signup',
-      'This email is already registered. If it is your partner account, log in. If it is a guest account, use a different email to register as a partner.',
+      'This email already has a partner account. Please log in, or use Forgot password.',
     ],
   ])('answers a duplicate email on %s with 409 and what to do next', async (path, message) => {
     const app = await buildTestApp(
@@ -392,7 +400,7 @@ describe('auth routes — first-login password rotation', () => {
     await app.register(
       async (instance) =>
         authRoutes(instance, {
-          auth,
+          auth: panelAuthOf(auth),
           rotationStore,
           organizations: testOrganizations().organizations,
         }),
@@ -646,7 +654,9 @@ describe('auth routes — my invitations', () => {
     await app.register(
       async (instance) =>
         authRoutes(instance, {
-          auth: fakeAuth({ getSession: () => Promise.resolve(sessionFor('user_staff')) }),
+          auth: panelAuthOf(
+            fakeAuth({ getSession: () => Promise.resolve(sessionFor('user_staff')) }),
+          ),
           rotationStore: new MemoryStaffRotationStore(),
           organizations,
         }),
@@ -1002,7 +1012,7 @@ describe('auth routes — phone OTP (one-time verification)', () => {
     await app.register(
       async (instance) =>
         authRoutes(instance, {
-          auth,
+          auth: panelAuthOf(auth),
           rotationStore: new MemoryStaffRotationStore(),
           organizations: testOrganizations().organizations,
           guestProfile: {
@@ -1207,17 +1217,13 @@ describe('auth routes — phone OTP (one-time verification)', () => {
 });
 
 describe('auth routes — email OTP sign-in (guest only)', () => {
-  /** Role stored per address; anything absent is an unknown account. */
-  const ROLES: Record<string, string> = {
-    'guest@example.com': 'guest',
-    'partner@example.com': 'partner',
-    'admin@example.com': 'admin',
-  };
+  /** The guest table. Partner and admin addresses are in other tables. */
+  const GUEST_EMAILS = ['guest@example.com'];
 
   function fakeAdapter() {
     return {
       findUserByEmail: vi.fn(async (email: string) =>
-        ROLES[email] ? { user: { id: `user_${ROLES[email]}`, email, role: ROLES[email] } } : null,
+        GUEST_EMAILS.includes(email) ? { user: { id: 'user_guest', email } } : null,
       ),
     };
   }
@@ -1398,11 +1404,11 @@ describe('auth routes — email OTP sign-in (guest only)', () => {
 });
 
 describe('guestOnlyEmailOtpSender (emailOTP plugin callback)', () => {
-  function adapterFor(role: string | null) {
+  function adapterFor(hasGuestAccount: boolean) {
     return {
       context: {
         internalAdapter: {
-          findUserByEmail: vi.fn(async () => (role ? { user: { role } } : null)),
+          findUserByEmail: vi.fn(async () => (hasGuestAccount ? { user: {} } : null)),
         },
       },
     };
@@ -1420,14 +1426,14 @@ describe('guestOnlyEmailOtpSender (emailOTP plugin callback)', () => {
 
   it('mails a sign-in code to a guest', async () => {
     const { sendOtpEmail, callback } = sender();
-    await callback({ email: 'g@example.com', otp: '111111', type: 'sign-in' }, adapterFor('guest'));
+    await callback({ email: 'g@example.com', otp: '111111', type: 'sign-in' }, adapterFor(true));
     expect(sendOtpEmail).toHaveBeenCalledWith('g@example.com', '111111');
   });
 
-  it.each(['partner', 'admin', null])('silently skips a sign-in code for role %s', async (role) => {
+  it('silently skips a sign-in code for an address without a guest account', async () => {
     const { sendOtpEmail, callback } = sender();
     await expect(
-      callback({ email: 'x@example.com', otp: '111111', type: 'sign-in' }, adapterFor(role)),
+      callback({ email: 'x@example.com', otp: '111111', type: 'sign-in' }, adapterFor(false)),
     ).resolves.toBeUndefined();
     expect(sendOtpEmail).not.toHaveBeenCalled();
   });
@@ -1438,16 +1444,13 @@ describe('guestOnlyEmailOtpSender (emailOTP plugin callback)', () => {
     expect(sendOtpEmail).not.toHaveBeenCalled();
   });
 
-  it.each(['partner', 'admin'])(
-    'still delivers the signup email-verification code to a %s (unchanged)',
-    async (role) => {
-      const { sendOtpEmail, callback } = sender();
-      const ctx = adapterFor(role);
-      await callback({ email: 'p@example.com', otp: '222222', type: 'email-verification' }, ctx);
-      expect(sendOtpEmail).toHaveBeenCalledWith('p@example.com', '222222');
-      expect(ctx.context.internalAdapter.findUserByEmail).not.toHaveBeenCalled();
-    },
-  );
+  it('delivers an email-verification code without looking for a guest account', async () => {
+    const { sendOtpEmail, callback } = sender();
+    const ctx = adapterFor(false);
+    await callback({ email: 'p@example.com', otp: '222222', type: 'email-verification' }, ctx);
+    expect(sendOtpEmail).toHaveBeenCalledWith('p@example.com', '222222');
+    expect(ctx.context.internalAdapter.findUserByEmail).not.toHaveBeenCalled();
+  });
 });
 
 describe('auth routes — partner and admin are unchanged (regression)', () => {
@@ -1473,8 +1476,8 @@ describe('auth routes — partner and admin are unchanged (regression)', () => {
     });
   }
 
-  it.each(['partner', 'admin'])('%s password login still signs in', async (role) => {
-    const app = await buildTestApp(signedIn(role));
+  it.each(['partner', 'admin'] as const)('%s password login still signs in', async (role) => {
+    const app = await buildTestApp(signedIn(role), false, undefined, [role]);
     const res = await app.inject({
       method: 'POST',
       url: '/api/v2/auth/login',

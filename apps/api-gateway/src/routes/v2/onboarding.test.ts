@@ -2,6 +2,7 @@ import { createOnboardingRequest, createPlatformAdmin } from '@c1rcle/core/domai
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AdminRole } from '@c1rcle/core/domain';
+import type { MemoryUserAccountRepository } from '@c1rcle/core/infrastructure';
 
 import { createV2Services } from '../../lib/v2-services.js';
 import { buildPartnerTestServer } from '../../test-utils/partner-test-server.js';
@@ -123,7 +124,9 @@ beforeEach(async () => {
   (repos.platformAdmins as unknown as { admins: Map<string, unknown> }).admins.clear();
   (repos.proposals as unknown as { proposals: Map<string, unknown> }).proposals.clear();
   (repos.verificationAttempts as unknown as { attempts: unknown[] }).attempts.length = 0;
-  (repos.users as unknown as { users: Map<string, unknown> }).users.clear();
+  const users = repos.users as MemoryUserAccountRepository;
+  users.users.clear();
+  users.partnerPhones.clear();
   (repos.guestProfiles as unknown as { entries: Map<string, unknown> }).entries.clear();
 
   await Promise.all(
@@ -533,6 +536,23 @@ describe('applicant onboarding', () => {
     expect(response.json().message).toContain(
       'Please verify the phone number with a code instead.',
     );
+  });
+
+  it('refuses an application with a phone number another partner already uses', async () => {
+    // Every seeded applicant here has verified the same number.
+    await startApplication('user_a');
+    const response = await server.inject({
+      method: 'POST',
+      url: '/onboarding/applications',
+      headers: asUser('user_b'),
+      payload: { requestedType: 'host', plan: 'basic', profile: FULL_PROFILE },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      code: 'conflict',
+      message:
+        'This phone number is already used by another partner account. Please use a different number.',
+    });
   });
 
   it('validates the dedicated phone proof request before verification', async () => {

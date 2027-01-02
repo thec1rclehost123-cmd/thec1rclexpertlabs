@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 
 import type { UserDirectoryPort } from './user-directory.js';
+import type { UserPanel } from '../models/user-panel.js';
 
 /**
  * ─── Staff credential ports ─────────────────────────────────────────────────
@@ -42,9 +43,14 @@ export interface StaffCredentialProvisioner {
   /**
    * Ensures a login exists for the address. Creates an account with a fresh
    * temporary password when none exists; otherwise returns the existing user
-   * without touching anything.
+   * without touching anything. `panels` is where the account may already live,
+   * first choice first; a new account is created in the first one.
    */
-  provisionLogin(email: string, displayName: string): Promise<StaffCredentialProvision>;
+  provisionLogin(
+    email: string,
+    displayName: string,
+    panels?: readonly UserPanel[],
+  ): Promise<StaffCredentialProvision>;
   /**
    * Issues a fresh temporary password for an account that has NEVER taken
    * ownership of its credentials (rotation still owed). The caller must have
@@ -54,8 +60,8 @@ export interface StaffCredentialProvisioner {
 }
 
 export interface StaffUserDirectory {
-  /** Better Auth user id for the address, or null when no login exists. */
-  findUserIdByEmail(email: string): Promise<string | null>;
+  /** Better Auth user id for the address in these panels, or null when no login exists. */
+  findUserIdByEmail(email: string, panels?: readonly UserPanel[]): Promise<string | null>;
   /** Email address for a user id, or null when not found. */
   getEmailById(userId: string): Promise<string | null>;
 }

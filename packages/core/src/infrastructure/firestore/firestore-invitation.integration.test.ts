@@ -39,7 +39,7 @@ describe.runIf(EMULATOR)('invitation recipient and membership transaction (local
     async function recipient(suffix: string, verified = true) {
       const userId = `${id}-${suffix}`;
       const email = `${userId}@example.invalid`;
-      const ref = db.collection('v2_auth_users').doc(userId);
+      const ref = db.collection('partner_users').doc(userId);
       refs.push(ref);
       await ref.set({ email, emailVerified: verified });
       return { userId, email, ref };

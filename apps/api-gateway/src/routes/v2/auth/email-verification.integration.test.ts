@@ -16,7 +16,7 @@ import type { OrganizationService, ServiceDeps } from '@c1rcle/core/application'
 import type { EmailSender } from '@c1rcle/core/domain';
 
 import { getGatewayConfig } from '../../../config/index.js';
-import { buildBetterAuth } from '../../../plugins/auth.js';
+import { buildPanelAuth } from '../../../lib/auth/panel-auth.js';
 import rateLimitPlugin from '../../../plugins/rate-limit.js';
 import validateV2Plugin from '../../../plugins/validate-v2.js';
 
@@ -59,7 +59,7 @@ describe.runIf(EMULATOR)('OTP account verification and existing sessions (local 
       BETTER_AUTH_SECRET: 'local-emulator-test-secret-at-least-32-chars',
       BETTER_AUTH_URL: 'http://localhost:8080',
     });
-    const auth = buildBetterAuth(config, db, sender);
+    const auth = buildPanelAuth(config, db, sender);
     const service = createEmailOtpService({
       emailOtp: otp,
       users,
@@ -79,7 +79,7 @@ describe.runIf(EMULATOR)('OTP account verification and existing sessions (local 
             rotationStore: new MemoryStaffRotationStore(),
             organizations: {} as OrganizationService,
           });
-          await otpRoutes(instance, { emailOtp: service });
+          await otpRoutes(instance, { emailOtp: service, auth });
         },
         { prefix: '/api/v2/auth' },
       );
@@ -120,9 +120,9 @@ describe.runIf(EMULATOR)('OTP account verification and existing sessions (local 
         });
         expect(rejected.statusCode).toBe(422);
       }
-      const login = await auth.api.signInEmail({ body: { email, password } });
+      const login = await auth.for('guest').api.signInEmail({ body: { email, password } });
       const headers = { authorization: `Bearer ${login.token}` };
-      const cookieLogin = await auth.api.signInEmail({
+      const cookieLogin = await auth.for('guest').api.signInEmail({
         body: { email, password },
         asResponse: true,
       });
@@ -201,9 +201,10 @@ describe.runIf(EMULATOR)('OTP account verification and existing sessions (local 
         expect(refreshed.statusCode).toBe(200);
         expect(refreshed.json().user.emailVerified).toBe(true);
       }
-      const reloadedAuth = buildBetterAuth(config, db, sender);
+      const reloadedAuth = buildPanelAuth(config, db, sender);
       expect(
-        (await reloadedAuth.api.getSession({ headers: new Headers(headers) }))?.user.emailVerified,
+        (await reloadedAuth.for('guest').api.getSession({ headers: new Headers(headers) }))?.user
+          .emailVerified,
       ).toBe(true);
       const replay = await app.inject({
         method: 'POST',
@@ -218,7 +219,8 @@ describe.runIf(EMULATOR)('OTP account verification and existing sessions (local 
           const docs = await db.collection(collection).where('userId', '==', userId).get();
           await Promise.all(docs.docs.map((doc) => doc.ref.delete()));
         }
-        await db.collection('v2_auth_users').doc(userId).delete();
+        for (const table of ['guest_users', 'partner_users'])
+          await db.collection(table).doc(userId).delete();
       }
       await Promise.all(
         emails.map((recipient) => db.collection('v2_email_otps').doc(recipient).delete()),

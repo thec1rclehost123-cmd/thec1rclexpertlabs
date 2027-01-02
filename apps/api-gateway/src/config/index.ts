@@ -7,7 +7,10 @@
 
 import { BlockList, isIP } from 'node:net';
 
+import { isUserPanel } from '@c1rcle/core/domain';
 import { z } from 'zod';
+
+import type { UserPanel } from '@c1rcle/core/domain';
 
 const LOCAL_ORIGINS = 'http://localhost:3000,http://localhost:3001,http://localhost:3002';
 const LOCAL_TRUSTED_PROXY_CIDRS = '127.0.0.1,::1';
@@ -95,6 +98,19 @@ function validateOrigins(value: string, field: string): string[] {
     if (!normalized.includes(parsed.origin)) normalized.push(parsed.origin);
   }
   return normalized;
+}
+
+/** `PANEL_API_HOSTS` as hostname -> panel. */
+export function parsePanelApiHosts(value: string | undefined): ReadonlyMap<string, UserPanel> {
+  const hosts = new Map<string, UserPanel>();
+  for (const entry of parseList(value ?? '')) {
+    const [panel, host, ...rest] = entry.split('=').map((part) => part.trim().toLowerCase());
+    if (!isUserPanel(panel) || !host || rest.length > 0 || !/^[a-z0-9.-]+$/.test(host))
+      throw new Error(`PANEL_API_HOSTS entries must look like partner=partner-api.example.com`);
+    if (hosts.has(host)) throw new Error(`PANEL_API_HOSTS lists ${host} more than once`);
+    hosts.set(host, panel);
+  }
+  return hosts;
 }
 
 const envSchema = z.object({
@@ -295,6 +311,14 @@ const envSchema = z.object({
     }, 'Use a Guest HTTP(S) origin without credentials or a path')
     .optional(),
   /**
+   * The API address of each panel, e.g.
+   * `guest=guest-api.example.com,partner=partner-api.example.com`. All of them
+   * reach this same server; the address is how it knows which panel is calling.
+   * A panel left out (or an unset value) keeps using the shared address, where
+   * a sign-in is matched against every panel. See `lib/auth/panel-auth.ts`.
+   */
+  PANEL_API_HOSTS: z.string().optional(),
+  /**
    * Comma-separated list of exact browser origins allowed to call the gateway
    * cross-origin (CORS) and trusted by Better Auth, e.g.
    * `https://c1rcle-v2-admin-console.vercel.app,https://partners.example.com`.
@@ -455,6 +479,16 @@ const validatedEnvSchema = envSchema.superRefine((value, ctx) => {
       return [];
     }
   })();
+
+  try {
+    parsePanelApiHosts(value.PANEL_API_HOSTS);
+  } catch (error) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['PANEL_API_HOSTS'],
+      message: error instanceof Error ? error.message : 'Invalid panel API hosts',
+    });
+  }
 
   const trustedOrigins = value.BETTER_AUTH_TRUSTED_ORIGINS ?? value.ALLOWED_ORIGINS;
   try {

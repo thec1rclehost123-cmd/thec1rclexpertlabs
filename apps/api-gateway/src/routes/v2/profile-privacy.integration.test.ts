@@ -63,7 +63,7 @@ async function createGuestProfilePrivacyFixture() {
     if (signup.statusCode !== 201) throw new Error(`Synthetic signup failed: ${signup.statusCode}`);
     const result = signup.json<{ user: { id: string }; accessToken: string }>();
     await db
-      .collection('v2_auth_users')
+      .collection(persona === 'partner' ? 'partner_users' : 'guest_users')
       .doc(result.user.id)
       .update({
         emailVerified: true,
@@ -106,7 +106,10 @@ async function createGuestProfilePrivacyFixture() {
           const docs = await db.collection(collection).where('userId', '==', account.id).get();
           await Promise.all(docs.docs.map((doc) => doc.ref.delete()));
         }
-        await db.collection('v2_auth_users').doc(account.id).delete();
+        await db
+          .collection(account.persona === 'partner' ? 'partner_users' : 'guest_users')
+          .doc(account.id)
+          .delete();
         await db.collection('v2_guest_profiles').doc(account.id).delete();
       }
       await db.terminate();

@@ -68,7 +68,7 @@ async function createSocialFixture() {
     if (signup.statusCode !== 201) throw new Error(`Synthetic signup failed: ${signup.statusCode}`);
     const result = signup.json<{ user: { id: string }; accessToken: string }>();
     await db
-      .collection('v2_auth_users')
+      .collection(persona === 'partner' ? 'partner_users' : 'guest_users')
       .doc(result.user.id)
       .update({
         emailVerified: true,
@@ -111,7 +111,10 @@ async function createSocialFixture() {
           const docs = await db.collection(collection).where('userId', '==', account.id).get();
           await Promise.all(docs.docs.map((doc) => doc.ref.delete()));
         }
-        await db.collection('v2_auth_users').doc(account.id).delete();
+        await db
+          .collection(account.persona === 'partner' ? 'partner_users' : 'guest_users')
+          .doc(account.id)
+          .delete();
         await db.collection('v2_guest_profiles').doc(account.id).delete();
       }
       for (const collection of await db.listCollections()) {
@@ -296,7 +299,7 @@ describe.runIf(emulator)('Guest social native auth and Firestore privacy', () =>
       });
       expect((await call('GET', listPath)).json().visibleCount).toBe(0);
       expect((await call('GET', endpoint)).json().upcomingEvents).toEqual([]);
-      await db.collection('v2_auth_users').doc(a.id).update({ emailVerified: false });
+      await db.collection('guest_users').doc(a.id).update({ emailVerified: false });
       expect((await call('GET', endpoint)).statusCode).toBe(403);
       expect((await call('POST', reportPath, a, reportBody, reportHeaders)).statusCode).toBe(403);
     } finally {

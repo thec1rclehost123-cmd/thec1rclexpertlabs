@@ -7,7 +7,7 @@ import type { EntityId, VersionedEntity } from '../identity.js';
  *
  * A separate aggregate rather than a field on `PlatformUser`, because
  * `UserAccountRepository` is deliberately READ-ONLY — admin routes never
- * mutate the Better Auth `v2_auth_users` collection directly (see
+ * mutate the Better Auth user tables directly (see
  * `platform-user.ts`'s doc comment). Ban state lives in its own collection
  * and is joined onto the directory read at query time.
  *

@@ -1,37 +1,42 @@
+import { STAFF_PANELS } from '../../domain/models/user-panel.js';
+
+import { FirestoreUserAccountRepository } from './firestore-user-account-repository.js';
+
 import type { EntityId } from '../../domain/identity.js';
+import type { UserPanel } from '../../domain/models/user-panel.js';
 import type { UserDirectoryPort } from '../../domain/ports/user-directory.js';
 import type { Firestore } from 'firebase-admin/firestore';
 
 /**
  * ─── Firestore-backed user directory ─────────────────────────────────────────
- * Reads straight from Better Auth's own collection (`v2_auth_users`, see
- * `apps/api-gateway/src/plugins/auth.ts`'s `firestoreAdapter` collections
- * map) rather than a domain repository — there is no separate "user"
- * aggregate in `packages/core`; Better Auth owns this data. A read-only seam,
- * same Rule 3 `firebase-admin` exemption as every other file in this
- * directory.
+ * Looks up accounts in Better Auth's own tables (one per panel, see
+ * `apps/api-gateway/src/plugins/auth.ts`). There is no separate "user"
+ * aggregate in `packages/core`; Better Auth owns this data. Partner accounts
+ * come first here: this directory serves organizations and their staff.
  */
-const AUTH_USERS_COLLECTION = 'v2_auth_users';
-
 export class FirestoreUserDirectory implements UserDirectoryPort {
   readonly name = 'firestore-auth-users';
+  private readonly users: FirestoreUserAccountRepository;
 
-  constructor(private readonly db: Firestore) {}
+  constructor(db: Firestore) {
+    this.users = new FirestoreUserAccountRepository(db);
+  }
 
   async getEmailById(userId: EntityId): Promise<string | null> {
-    const data = (await this.db.collection(AUTH_USERS_COLLECTION).doc(userId).get()).data();
-    const email = data?.email as unknown;
-    return typeof email === 'string' && email.length > 0 ? email : null;
+    const user = await this.users.getById(userId, ['partner', 'scanner', 'guest', 'admin']);
+    // An account without an email reads as an empty string.
+    return user === null || user.email === '' ? null : user.email;
   }
-  async findUserIdByEmail(email: string): Promise<string | null> {
-    const normalized = email.trim().toLowerCase();
-    const candidates = Array.from(new Set([email.trim(), normalized]));
-    const snap = await this.db
-      .collection(AUTH_USERS_COLLECTION)
-      .where('email', 'in', candidates)
-      .limit(1)
-      .get();
-    if (snap.empty) return null;
-    return snap.docs[0]?.id ?? null;
+
+  async findUserIdByEmail(
+    email: string,
+    panels: readonly UserPanel[] = STAFF_PANELS,
+  ): Promise<string | null> {
+    const exact = email.trim();
+    const normalized = exact.toLowerCase();
+    const user =
+      (await this.users.getByEmail(normalized, panels)) ??
+      (exact === normalized ? null : await this.users.getByEmail(exact, panels));
+    return user?.id ?? null;
   }
 }

@@ -8,7 +8,9 @@ import {
   verifyEmailOtpCode,
   WRONG_EMAIL_CODE_MESSAGE,
 } from '../../domain/models/email-otp.js';
+import { isUserPanel } from '../../domain/models/user-panel.js';
 
+import type { UserPanel } from '../../domain/models/user-panel.js';
 import type { EmailSender } from '../../domain/ports/email-sender.js';
 import type { EmailOtpRepository, UserAccountRepository } from '../../domain/ports/repositories.js';
 import type { ServiceDeps } from '../context.js';
@@ -35,23 +37,39 @@ export interface EmailOtpServiceDeps {
   fixedGuestCode?: string | undefined;
 }
 
+/**
+ * `panels` says whose account the code is for. An email can have an account in
+ * more than one panel, so the caller passes the panel it is serving.
+ */
 export interface EmailOtpService {
-  send(recipient: string): Promise<void>;
-  verify(recipient: string, code: string): Promise<void>;
+  send(recipient: string, panels?: readonly UserPanel[]): Promise<void>;
+  verify(recipient: string, code: string, panels?: readonly UserPanel[]): Promise<void>;
 }
 
 export function createEmailOtpService(deps: EmailOtpServiceDeps): EmailOtpService {
   const { emailOtp, users, emailSender, config, fixedGuestCode } = deps;
   const guestEmailSender = deps.guestEmailSender ?? emailSender;
 
-  async function send(recipient: string): Promise<void> {
+  async function findAccount(email: string, panels?: readonly UserPanel[]) {
+    const account = await users.getByEmail(email, panels);
+    return account && { ...account, panel: isUserPanel(account.role) ? account.role : 'guest' };
+  }
+
+  async function send(recipient: string, panels?: readonly UserPanel[]): Promise<void> {
     const normalized = normalizeEmailRecipient(recipient);
-    const account = await users.getByEmail(normalized);
+    const account = await findAccount(normalized, panels);
     if (!account) throw new InvalidOperationError("We couldn't find an account to verify.");
-    const code = (account.role === 'guest' ? fixedGuestCode : undefined) ?? generateEmailOtpCode();
+    const code = (account.panel === 'guest' ? fixedGuestCode : undefined) ?? generateEmailOtpCode();
     const now = config.clock.now();
-    const issuedOtp = createEmailOtp(normalized, code, config.emailOtpSecret, now, account.id);
-    await emailOtp.updateAtomically(normalized, (existing) => {
+    const issuedOtp = createEmailOtp(
+      normalized,
+      code,
+      config.emailOtpSecret,
+      now,
+      account.id,
+      account.panel,
+    );
+    await emailOtp.updateAtomically(normalized, account.panel, (existing) => {
       assertCanResend(existing, config.clock.now());
       return {
         next: issuedOtp,
@@ -60,12 +78,12 @@ export function createEmailOtpService(deps: EmailOtpServiceDeps): EmailOtpServic
     });
     // Provider calls must never run inside a retryable transaction.
     try {
-      const sender = account.role === 'guest' ? guestEmailSender : emailSender;
+      const sender = account.panel === 'guest' ? guestEmailSender : emailSender;
       await sender.sendOtpEmail(normalized, code);
     } catch (error) {
       // Do not strand the account behind an OTP that was never delivered. The
       // comparison prevents a late provider failure from deleting a newer code.
-      await emailOtp.updateAtomically(normalized, (current) => ({
+      await emailOtp.updateAtomically(normalized, account.panel, (current) => ({
         next: current?.codeHash === issuedOtp.codeHash ? null : current,
         result: undefined,
       }));
@@ -73,10 +91,17 @@ export function createEmailOtpService(deps: EmailOtpServiceDeps): EmailOtpServic
     }
   }
 
-  async function verify(recipient: string, code: string): Promise<void> {
+  async function verify(
+    recipient: string,
+    code: string,
+    panels?: readonly UserPanel[],
+  ): Promise<void> {
     const normalized = normalizeEmailRecipient(recipient);
+    const account = await findAccount(normalized, panels);
+    if (!account) throw new InvalidOperationError('Please request a new code for this email.');
     const failure = await emailOtp.updateAtomically<InvalidOperationError | null>(
       normalized,
+      account.panel,
       (otp) => {
         if (!otp) {
           throw new InvalidOperationError('Please request a new code for this email.');

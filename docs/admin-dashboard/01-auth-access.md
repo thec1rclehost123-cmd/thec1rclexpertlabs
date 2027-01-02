@@ -97,7 +97,7 @@ Sub-flows:
 | Plugin | `plugins/auth.ts` | builds Better Auth instance (firestore driver only) |
 | Service | `application/admin/admin-authority-service.ts` | requireAdmin / authorize / record / dual control / provisioning |
 | Domain | `domain/models/admin-authority.ts` | roles, actions, tiers, proposal FSM, `PlatformAdmin` |
-| Store | `v2_auth_users` · `v2_auth_sessions` · `v2_auth_accounts` · `v2_platform_admins` · `v2_admin_audit_logs` | Firestore |
+| Store | `admin_users` · `v2_auth_sessions` · `v2_auth_accounts` · `v2_admin_audit_logs` | Firestore |
 
 ---
 

@@ -223,17 +223,38 @@ describe('EmailOtpService', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('keeps the codes of two panels with the same email apart', async () => {
+    const { service, users, emailOtp } = build();
+    users.save({
+      id: 'partner_1',
+      email: 'foo@example.com',
+      name: 'Foo',
+      image: null,
+      emailVerified: false,
+      role: 'partner',
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    await service.send('foo@example.com', ['guest']);
+    // No cooldown clash: this is another account's code.
+    await service.send('foo@example.com', ['partner']);
+    expect((await emailOtp.get('foo@example.com', 'guest'))?.panel).toBe('guest');
+    expect((await emailOtp.get('foo@example.com', 'partner'))?.userId).toBe('partner_1');
+  });
+
   it('rechecks expiry if the repository retries a verification transition', async () => {
     const { service, clock, emailSender, emailOtp } = build();
     await service.send('foo@example.com');
     const { code } = firstSent(emailSender);
     const current = await emailOtp.get('foo@example.com');
     const update = emailOtp.updateAtomically.bind(emailOtp);
-    vi.spyOn(emailOtp, 'updateAtomically').mockImplementationOnce((recipient, transition) => {
-      transition(current); // Simulate a valid first attempt that loses a write conflict.
-      clock.advance(10 * 60_000);
-      return update(recipient, transition);
-    });
+    vi.spyOn(emailOtp, 'updateAtomically').mockImplementationOnce(
+      (recipient, panel, transition) => {
+        transition(current); // Simulate a valid first attempt that loses a write conflict.
+        clock.advance(10 * 60_000);
+        return update(recipient, panel, transition);
+      },
+    );
     await expect(service.verify('foo@example.com', code)).rejects.toThrow(/expired/);
     expect(await emailOtp.get('foo@example.com')).toEqual(current);
   });

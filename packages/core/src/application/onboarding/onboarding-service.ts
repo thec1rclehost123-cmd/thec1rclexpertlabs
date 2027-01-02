@@ -1,5 +1,6 @@
 import { currentPromoterAgreement } from '../../config/index.js';
 import {
+  ConflictError,
   ForbiddenError,
   InvalidOperationError,
   NotFoundError,
@@ -24,7 +25,7 @@ import {
   updateOnboardingProfile,
   verifyOnboardingDocument,
 } from '../../domain/models/onboarding.js';
-import { createOrganization } from '../../domain/models/organization.js';
+import { createOrganization, organizationTypes } from '../../domain/models/organization.js';
 import { recordPromoterAgreementAcceptance } from '../../domain/models/promoter-agreement.js';
 import { createVenue } from '../../domain/models/venue.js';
 import { searchList } from '../admin/list-search.js';
@@ -133,30 +134,18 @@ export class OnboardingService {
    * would leave admins deciding which of two drafts is real.
    */
   async start(userId: EntityId, command: StartApplicationCommand): Promise<OnboardingRequest> {
-    const account = await this.deps.repositories.users.getById(userId);
-    if (!account?.emailVerified) {
+    const account = await this.deps.repositories.users.getById(userId, ['partner']);
+    if (!account) {
+      throw new InvalidOperationError(
+        'Please sign up as a partner to start your application. You can use the same email.',
+      );
+    }
+    if (!account.emailVerified) {
       throw new InvalidOperationError(
         'Please verify your email before you start your application.',
       );
     }
-    // A guest account's email stays a guest email: partners register separately.
-    if (account.role === 'guest') {
-      throw new InvalidOperationError(
-        'This email is already used by a guest account. Please use a different email to register as a partner.',
-      );
-    }
-    const contactProfile = await this.deps.repositories.guestProfiles.getByUserId(userId);
-    if (!contactProfile?.phoneVerifiedAt || !contactProfile.phoneNumber) {
-      throw new InvalidOperationError(
-        'Please verify your phone before you start your application.',
-      );
-    }
-    if (
-      !command.profile.phone ||
-      normalizePhone(contactProfile.phoneNumber) !== normalizePhone(command.profile.phone)
-    ) {
-      throw new InvalidOperationError('Please use the phone number you verified for this account.');
-    }
+    await this.requireOwnPhone(userId, command.profile.phone);
     const open = await this.repo.findOpenForUser(userId);
     if (open) {
       throw new InvalidOperationError('You already have an application in progress.');
@@ -311,6 +300,8 @@ export class OnboardingService {
     const request = await this.requireOwn(userId, requestId);
     const now = this.deps.config.clock.now();
     const submitted = submitOnboardingRequest(request, now);
+    // Again, because autosave can change the number after the application is opened.
+    await this.requireOwnPhone(userId, request.profile.phone);
     await this.repo.save(submitted);
     {
       await this.deps.outbox.append(
@@ -389,16 +380,41 @@ export class OnboardingService {
     }
 
     try {
-      await createGuestProfileService({
+      const profiles = createGuestProfileService({
         guestProfiles: this.deps.repositories.guestProfiles,
         config: this.deps.config,
-      }).verifyPhone(userId, phoneNumber, idToken, this.deps.verification);
+      });
+      await profiles.checkPhoneProof(phoneNumber, idToken, this.deps.verification);
+      await this.claimPhone(userId, phoneNumber);
+      await profiles.recordVerifiedPhone(userId, phoneNumber);
     } catch (error) {
       await this.recordAttempt(userId, 'phone', 'error', this.deps.verification.name);
       throw error;
     }
     await this.recordAttempt(userId, 'phone', 'passed', 'firebase-phone');
     return { passed: true, provider: 'firebase-phone', reason: 'phone_verified' };
+  }
+
+  /** An application must carry the number its applicant verified, and no other partner's. */
+  private async requireOwnPhone(userId: EntityId, phone: string | undefined): Promise<void> {
+    const verified = await this.deps.repositories.guestProfiles.getByUserId(userId);
+    if (!verified?.phoneVerifiedAt || !verified.phoneNumber) {
+      throw new InvalidOperationError(
+        'Please verify your phone before you start your application.',
+      );
+    }
+    if (!phone || normalizePhone(verified.phoneNumber) !== normalizePhone(phone)) {
+      throw new InvalidOperationError('Please use the phone number you verified for this account.');
+    }
+    await this.claimPhone(userId, verified.phoneNumber);
+  }
+
+  /** One phone number can be on one partner account. */
+  private async claimPhone(userId: EntityId, phoneNumber: string): Promise<void> {
+    if (await this.deps.repositories.users.claimPartnerPhone(userId, phoneNumber)) return;
+    throw new ConflictError(
+      'This phone number is already used by another partner account. Please use a different number.',
+    );
   }
 
   private async recordAttempt(
@@ -613,6 +629,11 @@ export class OnboardingService {
         await this.deps.repositories.venues.save(venue);
       }
     }
+    // Before the workspace is saved: a retry stops early once that exists.
+    await this.deps.repositories.users.addPartnerTypes(
+      request.userId,
+      organizationTypes(organization),
+    );
     await this.deps.repositories.organizations.save(organization);
 
     await this.authority.record(admin, {

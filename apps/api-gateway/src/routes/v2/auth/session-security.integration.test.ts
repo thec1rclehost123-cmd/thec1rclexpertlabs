@@ -41,7 +41,7 @@ describe.runIf(emulator)('native session revocation (local Emulator)', () => {
     const reset = 'Synthetic-reset-password-16';
     try {
       const signup = await auth.api.signUpEmail({
-        body: { email, password, name: 'Synthetic', role: 'guest' },
+        body: { email, password, name: 'Synthetic' },
       });
       userId = signup.user.id;
       const login = await auth.api.signInEmail({ body: { email, password } });
@@ -50,7 +50,7 @@ describe.runIf(emulator)('native session revocation (local Emulator)', () => {
       const first = credentials(signup.token);
       const second = credentials(login.token);
       const provisioner = new BetterAuthStaffCredentialProvisioner(
-        auth,
+        { for: () => auth },
         {
           findUserIdByEmail: async (address) => (address === email ? (userId ?? null) : null),
           getEmailById: async () => email,
@@ -117,14 +117,13 @@ describe.runIf(emulator)('native session revocation (local Emulator)', () => {
         userId,
       );
     } finally {
-      userId ??= (await db.collection('v2_auth_users').where('email', '==', email).get()).docs[0]
-        ?.id;
+      userId ??= (await db.collection('guest_users').where('email', '==', email).get()).docs[0]?.id;
       if (userId) {
         for (const collection of ['v2_auth_sessions', 'v2_auth_accounts']) {
           const docs = await db.collection(collection).where('userId', '==', userId).get();
           await Promise.all(docs.docs.map((doc) => doc.ref.delete()));
         }
-        await db.collection('v2_auth_users').doc(userId).delete();
+        await db.collection('guest_users').doc(userId).delete();
       }
       if (resetToken) {
         const docs = await db

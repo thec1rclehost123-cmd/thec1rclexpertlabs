@@ -1,13 +1,17 @@
+import { FieldValue } from 'firebase-admin/firestore';
+
 import { OrganizationNotFoundError } from '../../domain/errors.js';
 import {
   acceptInvitationForRecipient,
   effectiveInvitationStatus,
   normalizeEmail,
+  organizationTypes,
 } from '../../domain/models/organization.js';
 
 import { compareAndSet } from './compare-and-set.js';
 import { toDoc, toOrganization } from './firestore-organization-repository.js';
 import { paginateQuery } from './pagination.js';
+import { USER_TABLES } from './panel-user-tables.js';
 
 import type { EntityId } from '../../domain/identity.js';
 import type { Organization, OrganizationInvitation } from '../../domain/models/organization.js';
@@ -43,8 +47,14 @@ export class FirestoreInvitationRepository implements InvitationRepository {
       if (!invitationData) throw new OrganizationNotFoundError(invitationId);
       const invitation = toInvitation(invitationData);
       const orgRef = this.db.collection('v2_organizations').doc(invitation.organizationId);
-      const accountRef = this.db.collection('v2_auth_users').doc(userId);
-      const [orgSnap, accountSnap] = await Promise.all([tx.get(orgRef), tx.get(accountRef)]);
+      const partnerRef = this.db.collection(USER_TABLES.partner).doc(userId);
+      const scannerRef = this.db.collection(USER_TABLES.scanner).doc(userId);
+      const [orgSnap, partnerSnap, scannerSnap] = await Promise.all([
+        tx.get(orgRef),
+        tx.get(partnerRef),
+        tx.get(scannerRef),
+      ]);
+      const accountSnap = partnerSnap.exists ? partnerSnap : scannerSnap;
       const orgData = orgSnap.data();
       if (!orgData) throw new OrganizationNotFoundError(invitation.organizationId);
       const org = toOrganization(orgData);
@@ -64,6 +74,9 @@ export class FirestoreInvitationRepository implements InvitationRepository {
       );
       if (result.organization !== org) tx.set(orgRef, toDoc(result.organization));
       tx.set(invitationRef, { ...result.invitation });
+      const types = organizationTypes(org);
+      if (partnerSnap.exists && types.length > 0)
+        tx.update(partnerRef, { types: FieldValue.arrayUnion(...types) });
       return result.organization;
     });
   }

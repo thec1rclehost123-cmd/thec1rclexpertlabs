@@ -6,6 +6,7 @@ import {
   getBetterAuthTrustedOrigins,
   getGatewayConfig,
   getTrustedProxyCidrs,
+  parsePanelApiHosts,
 } from './index.js';
 
 function productionEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
@@ -29,6 +30,27 @@ function productionEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.Proces
 }
 
 describe('gateway configuration', () => {
+  it('reads which API address belongs to which panel', () => {
+    expect([
+      ...parsePanelApiHosts('guest=Guest-API.example.test, partner=partner-api.example.test'),
+    ]).toEqual([
+      ['guest-api.example.test', 'guest'],
+      ['partner-api.example.test', 'partner'],
+    ]);
+    expect(parsePanelApiHosts(undefined).size).toBe(0);
+  });
+
+  it.each([
+    'partner',
+    'partner=',
+    'owner=api.example.test',
+    'partner=https://api.example.test',
+    'partner=api.example.test/partner',
+    'partner=api.example.test,admin=api.example.test',
+  ])('refuses to start with a panel address it cannot trust: %s', (PANEL_API_HOSTS) => {
+    expect(() => getGatewayConfig({ PANEL_API_HOSTS })).toThrow(/PANEL_API_HOSTS/);
+  });
+
   it('allows Firebase Auth Emulator only on loopback outside production', () => {
     expect(
       getGatewayConfig({

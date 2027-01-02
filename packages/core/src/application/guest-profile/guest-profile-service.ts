@@ -42,6 +42,8 @@ export interface GuestProfileService {
     proofToken: string,
     verifier: VerificationProvider,
   ): Promise<GuestProfile>;
+  /** Throws unless the proof shows this person holds the number. Saves nothing. */
+  checkPhoneProof(phone: string, proofToken: string, verifier: VerificationProvider): Promise<void>;
   /**
    * Records a phone the gateway has ALREADY verified server-side (Better Auth
    * SMS OTP on the signed-in account). No proof token is checked here, so this
@@ -84,12 +86,11 @@ export function createGuestProfileService(deps: GuestProfileServiceDeps): GuestP
     return profile;
   }
 
-  async function verifyPhone(
-    userId: EntityId,
+  async function checkPhoneProof(
     phone: string,
     proofToken: string,
     verifier: VerificationProvider,
-  ): Promise<GuestProfile> {
+  ): Promise<void> {
     if (!/^\+[1-9]\d{7,14}$/.test(phone) || !proofToken)
       throw new InvalidOperationError('Enter a valid phone number and verification code.');
     const result = await verifier.verify({
@@ -101,6 +102,15 @@ export function createGuestProfileService(deps: GuestProfileServiceDeps): GuestP
       throw new InvalidOperationError(
         'Phone verification failed. Request a new code and try again.',
       );
+  }
+
+  async function verifyPhone(
+    userId: EntityId,
+    phone: string,
+    proofToken: string,
+    verifier: VerificationProvider,
+  ): Promise<GuestProfile> {
+    await checkPhoneProof(phone, proofToken, verifier);
     return recordVerifiedPhone(userId, phone);
   }
 
@@ -128,5 +138,13 @@ export function createGuestProfileService(deps: GuestProfileServiceDeps): GuestP
       interestOptions: GUEST_INTERESTS,
     };
   };
-  return { getMine, upsertMine, saveOnboarding, verifyPhone, recordVerifiedPhone, getOnboarding };
+  return {
+    getMine,
+    upsertMine,
+    saveOnboarding,
+    verifyPhone,
+    checkPhoneProof,
+    recordVerifiedPhone,
+    getOnboarding,
+  };
 }

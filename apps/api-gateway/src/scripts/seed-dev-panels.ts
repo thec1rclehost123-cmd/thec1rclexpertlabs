@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { createGuestProfile, createPlatformAdmin } from '@c1rcle/core/domain';
+import { USER_TABLES } from '@c1rcle/core/infrastructure/firestore';
 import { getApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -165,7 +166,10 @@ async function main(): Promise<void> {
   console.info('2. Verified email/phone and platform admins');
   for (const user of USERS) {
     const { userId } = sessions.get(user.key)!;
-    await db.collection('v2_auth_users').doc(userId).set({ emailVerified: true }, { merge: true });
+    await db
+      .collection(USER_TABLES[user.kind])
+      .doc(userId)
+      .set({ emailVerified: true }, { merge: true });
     const existing = await repos.guestProfiles.getByUserId(userId);
     const base =
       existing ??
@@ -193,6 +197,10 @@ async function main(): Promise<void> {
       `  ok  ${user.email} verified${user.adminRole ? ` + ${user.adminRole} admin` : ''}`,
     );
   }
+
+  // Admin routes only accept a session signed in to the Admin panel.
+  for (const user of USERS.filter((candidate) => candidate.adminRole))
+    sessions.set(user.key, await signUpOrLogIn(user));
 
   const admin = sessions.get('admin')!;
 

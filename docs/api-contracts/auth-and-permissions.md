@@ -17,6 +17,10 @@ token (surfaced via the `bearer()` plugin's `set-auth-token` response header) â€
 not a separately minted JWT. Real auth requires `STORAGE_DRIVER=firestore`
 (`STORAGE_DRIVER=memory` is the test/CI sandbox and fabricates a dev actor).
 
+Every panel has its own accounts table, so one email can have a separate account
+in each. The API address a panel calls decides whose accounts can sign in there;
+see [User tables: one per panel](../architecture/panel-user-tables.md).
+
 ## Routes (live)
 
 | Method | Path | Body | Response | Rate class |

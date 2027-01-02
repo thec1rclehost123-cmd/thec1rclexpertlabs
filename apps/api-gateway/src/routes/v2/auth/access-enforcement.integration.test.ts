@@ -18,7 +18,8 @@ import type { OrganizationService } from '@c1rcle/core/application';
 import type { EmailSender } from '@c1rcle/core/domain';
 
 import { getGatewayConfig } from '../../../config/index.js';
-import authContextPlugin, { buildBetterAuth } from '../../../plugins/auth.js';
+import { buildPanelAuth } from '../../../lib/auth/panel-auth.js';
+import authContextPlugin from '../../../plugins/auth.js';
 import rateLimitPlugin from '../../../plugins/rate-limit.js';
 import validateV2Plugin from '../../../plugins/validate-v2.js';
 
@@ -46,7 +47,7 @@ describe.runIf(EMULATOR)(
         sendPasswordResetEmail: async () => {},
         sendOnboardingChangesRequestedEmail: async () => {},
       } as EmailSender;
-      const auth = buildBetterAuth(
+      const auth = buildPanelAuth(
         getGatewayConfig({
           NODE_ENV: 'test',
           BETTER_AUTH_SECRET: 'local-emulator-access-test-secret-at-least-32',
@@ -83,7 +84,7 @@ describe.runIf(EMULATOR)(
         };
         const signup = await app.inject({
           method: 'POST',
-          url: '/api/v2/auth/signup',
+          url: '/api/v2/auth/partner/signup',
           payload: body,
         });
         expect(signup.statusCode).toBe(201);
@@ -185,14 +186,14 @@ describe.runIf(EMULATOR)(
         await app.close();
         await db.collection('v2_organizations').doc(id).delete();
         userId ??= (
-          await db.collection('v2_auth_users').where('email', '==', `${id}@example.invalid`).get()
+          await db.collection('partner_users').where('email', '==', `${id}@example.invalid`).get()
         ).docs[0]?.id;
         if (userId) {
           for (const collection of ['v2_auth_sessions', 'v2_auth_accounts']) {
             const snapshot = await db.collection(collection).where('userId', '==', userId).get();
             await Promise.all(snapshot.docs.map((doc) => doc.ref.delete()));
           }
-          await db.collection('v2_auth_users').doc(userId).delete();
+          await db.collection('partner_users').doc(userId).delete();
           await db.collection('v2_user_bans').doc(userId).delete();
         }
         await db.terminate();

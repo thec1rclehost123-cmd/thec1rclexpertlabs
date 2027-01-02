@@ -1,8 +1,12 @@
 import { InvalidOperationError } from '../../domain/errors.js';
-import { normalizeEmailRecipient } from '../../domain/models/email-otp.js';
+import { emailOtpKey, normalizeEmailRecipient } from '../../domain/models/email-otp.js';
+import { isUserPanel } from '../../domain/models/user-panel.js';
+
+import { USER_TABLES } from './panel-user-tables.js';
 
 import type { EntityId } from '../../domain/identity.js';
 import type { EmailOtp } from '../../domain/models/email-otp.js';
+import type { UserPanel } from '../../domain/models/user-panel.js';
 import type { EmailOtpRepository, EmailOtpTransition } from '../../domain/ports/repositories.js';
 import type { DocumentData, Firestore } from 'firebase-admin/firestore';
 
@@ -20,24 +24,25 @@ export class FirestoreEmailOtpRepository implements EmailOtpRepository {
     return this.db.collection(EMAIL_OTP_COLLECTION);
   }
 
-  async get(recipient: EntityId): Promise<EmailOtp | null> {
-    const data = (await this.collection.doc(normalizeEmailRecipient(recipient)).get()).data();
+  async get(recipient: EntityId, panel: UserPanel = 'guest'): Promise<EmailOtp | null> {
+    const data = (await this.collection.doc(emailOtpKey(recipient, panel)).get()).data();
     return data ? toEmailOtp(data) : null;
   }
 
   async save(otp: EmailOtp): Promise<void> {
-    await this.collection.doc(otp.recipient).set(toDoc(otp));
+    await this.collection.doc(emailOtpKey(otp.recipient, otp.panel)).set(toDoc(otp));
   }
 
-  async delete(recipient: EntityId): Promise<void> {
-    await this.collection.doc(normalizeEmailRecipient(recipient)).delete();
+  async delete(recipient: EntityId, panel: UserPanel = 'guest'): Promise<void> {
+    await this.collection.doc(emailOtpKey(recipient, panel)).delete();
   }
 
   async updateAtomically<T>(
     recipient: EntityId,
+    panel: UserPanel,
     transition: (current: EmailOtp | null) => EmailOtpTransition<T>,
   ): Promise<T> {
-    const ref = this.collection.doc(normalizeEmailRecipient(recipient));
+    const ref = this.collection.doc(emailOtpKey(recipient, panel));
     return this.db.runTransaction(async (tx) => {
       const data = (await tx.get(ref)).data();
       const current = data ? toEmailOtp(data) : null;
@@ -48,7 +53,7 @@ export class FirestoreEmailOtpRepository implements EmailOtpRepository {
             'Your account details changed. Please request a new code.',
           );
         }
-        const userRef = this.db.collection('v2_auth_users').doc(current.userId);
+        const userRef = this.db.collection(USER_TABLES[panel]).doc(current.userId);
         const account = (await tx.get(userRef)).data();
         if (!account || account.email !== normalizeEmailRecipient(recipient)) {
           throw new InvalidOperationError(
@@ -69,6 +74,7 @@ export class FirestoreEmailOtpRepository implements EmailOtpRepository {
 function toDoc(otp: EmailOtp): DocumentData {
   return {
     recipient: otp.recipient,
+    panel: otp.panel,
     ...(otp.userId ? { userId: otp.userId } : {}),
     codeHash: otp.codeHash,
     expiresAt: otp.expiresAt,
@@ -80,6 +86,7 @@ function toDoc(otp: EmailOtp): DocumentData {
 function toEmailOtp(data: DocumentData): EmailOtp {
   return {
     recipient: data.recipient as string,
+    panel: isUserPanel(data.panel) ? data.panel : 'guest',
     ...(typeof data.userId === 'string' ? { userId: data.userId } : {}),
     codeHash: data.codeHash as string,
     expiresAt: data.expiresAt as string,

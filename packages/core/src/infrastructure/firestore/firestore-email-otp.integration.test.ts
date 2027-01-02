@@ -31,7 +31,7 @@ describe.runIf(EMULATOR)('email OTP atomicity (local Firestore emulator)', () =>
       recipients.splice(0).map((email) => db.collection('v2_email_otps').doc(email).delete()),
     );
     await Promise.all(
-      accountIds.splice(0).map((id) => db.collection('v2_auth_users').doc(id).delete()),
+      accountIds.splice(0).map((id) => db.collection('guest_users').doc(id).delete()),
     );
   });
 
@@ -46,7 +46,7 @@ describe.runIf(EMULATOR)('email OTP atomicity (local Firestore emulator)', () =>
     recipients.push(recipient);
     const userId = `otp-account-${randomUUID()}`;
     accountIds.push(userId);
-    await db.collection('v2_auth_users').doc(userId).set({
+    await db.collection('guest_users').doc(userId).set({
       email: recipient,
       name: 'Emulator OTP account',
       emailVerified: false,

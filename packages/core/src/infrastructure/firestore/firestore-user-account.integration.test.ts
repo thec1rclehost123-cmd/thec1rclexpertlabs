@@ -16,7 +16,7 @@ describe.runIf(EMULATOR)('verified user identity (Firestore emulator)', () => {
     const suffix = randomUUID();
     const verifiedId = `m5-verified-${suffix}`;
     const unverifiedId = `m5-unverified-${suffix}`;
-    const collection = db.collection('v2_auth_users');
+    const collection = db.collection('guest_users');
     const now = new Date();
     const repo = new FirestoreUserAccountRepository(db);
 
@@ -26,14 +26,12 @@ describe.runIf(EMULATOR)('verified user identity (Firestore emulator)', () => {
           email: `${verifiedId}@example.test`,
           name: 'Disposable verified account',
           emailVerified: true,
-          role: 'guest',
           createdAt: now,
           updatedAt: now,
         }),
         collection.doc(unverifiedId).set({
           email: `${unverifiedId}@example.test`,
           name: 'Disposable legacy account',
-          role: 'guest',
           createdAt: now,
           updatedAt: now,
         }),

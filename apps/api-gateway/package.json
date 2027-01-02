@@ -18,6 +18,7 @@
     "report:duplicate-tiers": "tsx --env-file-if-exists=.env.development src/scripts/report-duplicate-tiers.ts",
     "repair:bank-account-ids": "tsx --env-file-if-exists=.env.development src/scripts/repair-bank-account-ids.ts",
     "seed:admin": "tsx --env-file-if-exists=.env.development src/scripts/seed-platform-admin.ts",
+    "migrate:panel-users": "tsx --env-file-if-exists=.env.development src/scripts/migrate-panel-users.ts",
     "backfill:analytics": "tsx --env-file-if-exists=.env.development src/scripts/backfill-analytics.ts",
     "configure:storage-cors": "tsx --env-file-if-exists=.env.development src/scripts/configure-storage-cors.ts",
     "pass6:email-previews": "tsx src/scripts/pass6-email-previews.ts",

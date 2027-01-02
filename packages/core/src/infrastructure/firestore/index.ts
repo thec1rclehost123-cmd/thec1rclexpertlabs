@@ -37,6 +37,8 @@ export * from './firestore-refund-request-repository.js';
 export * from './firestore-support-ticket-repository.js';
 export * from './firestore-safety-report-repository.js';
 export * from './firestore-user-account-repository.js';
+export * from './panel-user-tables.js';
+export * from './panel-user-migration.js';
 export * from './firestore-user-ban-repository.js';
 export * from './firestore-leaderboard-repository.js';
 export * from './firestore-email-otp-repository.js';

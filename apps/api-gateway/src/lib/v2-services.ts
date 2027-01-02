@@ -129,8 +129,8 @@ import type {
 import type { SocialNotificationRepository } from '@c1rcle/core/domain/ports';
 
 import { getGatewayConfig, GatewayConfigError } from '../config/index.js';
-import { buildBetterAuth, type BetterAuthInstance } from '../plugins/auth.js';
 
+import { buildPanelAuth, type PanelAuth } from './auth/panel-auth.js';
 import { LoggingSmsSender, type SmsSender } from './auth/sms-sender.js';
 import { BetterAuthStaffCredentialProvisioner } from './auth/staff-credential-provisioner.js';
 import {
@@ -271,11 +271,11 @@ export interface PartnerV2Services {
   /** V2 partner-dashboard inbox — recipient is the org tenant. */
   notifications: NotificationService;
   /**
-   * Better Auth instance, or null on the memory driver (no persistent store
+   * Better Auth, one instance per panel, or null on the memory driver (no persistent store
    * backs auth — see `plugins/auth.ts`). Built here (not in the route
    * manifest) so the staff credential provisioner below shares it.
    */
-  auth: BetterAuthInstance | null;
+  auth: PanelAuth | null;
   /** First-login rotation flags, for auth routes and the request guard. */
   rotationStore: StaffRotationStore;
   /** Outbound transactional email (OTP + password-reset links). */
@@ -543,14 +543,14 @@ function buildV2Services(logger?: Logger): PartnerV2Services {
   // B10: auth is only real on the firestore driver — see plugins/auth.ts and
   // docs/roadmap/phase-00-foundation.md for why the memory driver skips it.
   // Built here so the staff credential provisioner shares the instance.
-  let auth: BetterAuthInstance | null = null;
+  let auth: PanelAuth | null = null;
   if (gw.STORAGE_DRIVER === 'firestore') {
     if (!gw.FIREBASE_CLIENT_EMAIL || !gw.FIREBASE_PRIVATE_KEY) {
       throw new GatewayConfigError(
         'STORAGE_DRIVER=firestore requires FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY',
       );
     }
-    auth = buildBetterAuth(gw, firestoreClient(gw), emailSender, smsSender);
+    auth = buildPanelAuth(gw, firestoreClient(gw), emailSender, smsSender);
   }
   // Staff credentials follow the same driver split as every other port:
   // memory implementations never touch the network (tests, keyless dev),
@@ -895,7 +895,7 @@ function buildV2Services(logger?: Logger): PartnerV2Services {
     rotationStore,
     socialNotifications: repositories.socialNotifications,
     notifications: new NotificationService(deps),
-    /** Serves `buildBetterAuth`'s `emailAndPassword.sendResetPassword` callback. */
+    /** Serves Better Auth's `emailAndPassword.sendResetPassword` callback. */
     emailSender,
   };
 }

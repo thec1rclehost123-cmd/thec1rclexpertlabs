@@ -81,13 +81,12 @@ describe.runIf(emulator)(
         expect(
           (
             await db
-              .collection('v2_auth_users')
+              .collection('guest_users')
               .where('email', '==', 'unverified@example.invalid')
               .get()
           ).size,
         ).toBe(0);
         const first = await google('new@example.invalid', 'new-provider-id');
-        expect(first.user?.role).toBe('guest');
         const guestOnboarding = createGuestProfileService({
           guestProfiles: new FirestoreGuestProfileRepository(db),
           config: { clock: { now: () => new Date() } } as never,
@@ -182,14 +181,14 @@ describe.runIf(emulator)(
         expect(
           await auth.api.getSession({ headers: new Headers({ cookie: sessionCookies }) }),
         ).toBeNull();
-        const beforeCancel = (await db.collection('v2_auth_users').get()).size;
+        const beforeCancel = (await db.collection('guest_users').get()).size;
         const cancelled = await auth.handler(
           new Request(
             'http://localhost:8080/api/v2/auth/callback/google?error=access_denied&state=invalid',
           ),
         );
         expect(cancelled.status).toBe(302);
-        expect((await db.collection('v2_auth_users').get()).size).toBe(beforeCancel);
+        expect((await db.collection('guest_users').get()).size).toBe(beforeCancel);
         const failing = await auth.api.signInSocial({
           body: {
             provider: 'google',
@@ -220,7 +219,7 @@ describe.runIf(emulator)(
         expect(
           failed.headers.getSetCookie().some((value) => value.includes('session_token=')),
         ).toBe(false);
-        expect((await db.collection('v2_auth_users').get()).size).toBe(beforeCancel);
+        expect((await db.collection('guest_users').get()).size).toBe(beforeCancel);
 
         expect((await google('new@example.invalid', 'new-provider-id')).user?.id).toBe(
           first.user?.id,
@@ -231,7 +230,6 @@ describe.runIf(emulator)(
               email: 'new@example.invalid',
               password: 'Synthetic-password-16',
               name: 'Synthetic',
-              role: 'guest',
             },
           }),
         ).rejects.toThrow();
@@ -240,11 +238,10 @@ describe.runIf(emulator)(
             email: 'local@example.invalid',
             password: 'Synthetic-password-16',
             name: 'Synthetic',
-            role: 'guest',
           },
         });
         await expect(google('local@example.invalid', 'local-provider-id')).rejects.toThrow();
-        await db.collection('v2_auth_users').doc(local.user.id).update({ emailVerified: true });
+        await db.collection('guest_users').doc(local.user.id).update({ emailVerified: true });
         expect((await google('local@example.invalid', 'local-provider-id')).user?.id).toBe(
           local.user.id,
         );
@@ -252,7 +249,7 @@ describe.runIf(emulator)(
           (await google('different@example.invalid', 'different-provider-id')).user?.id,
         ).not.toBe(local.user.id);
         expect(
-          (await db.collection('v2_auth_users').where('email', '==', 'local@example.invalid').get())
+          (await db.collection('guest_users').where('email', '==', 'local@example.invalid').get())
             .size,
         ).toBe(1);
       } finally {

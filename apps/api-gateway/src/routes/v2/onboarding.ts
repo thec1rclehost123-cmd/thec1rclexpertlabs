@@ -56,7 +56,7 @@ export default async function onboardingRoutes(fastify: FastifyInstance) {
     if (path.endsWith('/onboarding/verify-phone') || path.includes('/admin/onboarding/')) return;
     const userId = requireUserId(request, reply);
     if (userId === undefined) return reply;
-    const account = await services.repos().users.getById(userId);
+    const account = await services.repos().users.getById(userId, ['partner']);
     if (!account?.emailVerified) {
       return reply.status(403).send({
         message: 'Verify your email before using Partner onboarding.',

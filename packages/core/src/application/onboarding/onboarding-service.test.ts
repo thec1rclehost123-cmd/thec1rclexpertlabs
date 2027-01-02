@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoreConfig } from '../../config/index.js';
 import {
+  ConflictError,
   InvalidOperationError,
   NotFoundError,
   OnboardingRequestNotFoundError,
@@ -104,6 +105,8 @@ function buildDeps() {
   });
 
   const contactAccounts = new Map<string, { emailVerified: boolean; role?: string }>();
+  const partnerTypes = new Map<string, string[]>();
+  const partnerPhones = new Map<string, string>();
   const contactProfiles = new Map<string, { phoneVerifiedAt?: string; phoneNumber?: string }>();
   for (const id of ['user_a', 'user_biz']) {
     contactAccounts.set(id, { emailVerified: true });
@@ -111,11 +114,20 @@ function buildDeps() {
   }
   const repositories = {
     users: {
-      getById: async (id: string) => ({
-        id,
-        emailVerified: contactAccounts.get(id)?.emailVerified ?? true,
-        role: contactAccounts.get(id)?.role ?? 'partner',
-      }),
+      getById: async (id: string, panels?: readonly string[]) => {
+        const role = contactAccounts.get(id)?.role ?? 'partner';
+        if (panels && !panels.includes(role)) return null;
+        return { id, emailVerified: contactAccounts.get(id)?.emailVerified ?? true, role };
+      },
+      addPartnerTypes: async (id: string, types: readonly string[]) => {
+        partnerTypes.set(id, [...(partnerTypes.get(id) ?? []), ...types]);
+      },
+      claimPartnerPhone: async (id: string, number: string) => {
+        if ([...partnerPhones].some(([holder, held]) => held === number && holder !== id))
+          return false;
+        partnerPhones.set(id, number);
+        return true;
+      },
     },
     guestProfiles: {
       getByUserId: async (id: string) => {
@@ -125,6 +137,8 @@ function buildDeps() {
               userId: id,
               phoneVerifiedAt: profile.phoneVerifiedAt,
               phoneNumber: profile.phoneNumber,
+              tastes: [],
+              intents: [],
             } as never)
           : null;
       },
@@ -184,6 +198,8 @@ function buildDeps() {
     userDirectory,
     outbox,
     contactAccounts,
+    partnerTypes,
+    partnerPhones,
     contactProfiles,
   };
 }
@@ -238,12 +254,12 @@ describe('OnboardingService — KYC document desk', () => {
     ).rejects.toThrow('Please verify your phone before you start your application.');
   });
 
-  it('requires a different email from an existing guest account', async () => {
+  it('asks a guest account to sign up as a partner first, with the same email', async () => {
     ctx.contactAccounts.set('user_a', { emailVerified: true, role: 'guest' });
     await expect(
       ctx.service.start('user_a', { requestedType: 'venue', plan: 'basic', profile: PROFILE }),
     ).rejects.toThrow(
-      'This email is already used by a guest account. Please use a different email to register as a partner.',
+      'Please sign up as a partner to start your application. You can use the same email.',
     );
   });
 
@@ -277,6 +293,79 @@ describe('OnboardingService — KYC document desk', () => {
     const result = await ctx.service.verifyPhone('user_a', '+919876543210', 'synthetic-id-token');
     expect(result).toMatchObject({ passed: true, provider: 'firebase-phone' });
     expect(ctx.contactProfiles.get('user_a')?.phoneVerifiedAt).toBe(NOW.toISOString());
+  });
+
+  describe('one phone number per partner account', () => {
+    const TAKEN =
+      'This phone number is already used by another partner account. Please use a different number.';
+    const start = (phone = PROFILE.phone) =>
+      ctx.service.start('user_a', {
+        requestedType: 'venue',
+        plan: 'basic',
+        profile: { ...PROFILE, phone },
+      });
+    const acceptAnyCode = () => {
+      ctx.deps.verification = {
+        name: 'synthetic-phone-verifier',
+        verify: async () => ({ passed: true, provider: 'firebase-phone' }),
+      };
+    };
+
+    it('refuses to verify a number another partner has, and keeps the old one', async () => {
+      acceptAnyCode();
+      ctx.partnerPhones.set('user_biz', '+919000000009');
+      const attempt = ctx.service.verifyPhone('user_a', '+919000000009', 'synthetic-id-token');
+      await expect(attempt).rejects.toThrow(TAKEN);
+      await expect(attempt).rejects.toBeInstanceOf(ConflictError);
+      expect(ctx.contactProfiles.get('user_a')?.phoneNumber).toBe('+919876543210');
+      expect(ctx.partnerPhones.has('user_a')).toBe(false);
+    });
+
+    it('says nothing about another account until the code is proven', async () => {
+      ctx.deps.verification = {
+        name: 'synthetic-phone-verifier',
+        verify: async () => ({ passed: false, provider: 'firebase-phone' }),
+      };
+      ctx.partnerPhones.set('user_biz', '+919000000009');
+      await expect(
+        ctx.service.verifyPhone('user_a', '+919000000009', 'synthetic-id-token'),
+      ).rejects.toThrow('Phone verification failed. Request a new code and try again.');
+    });
+
+    it('lets a partner verify their own number again, and frees it when they change it', async () => {
+      acceptAnyCode();
+      await ctx.service.verifyPhone('user_a', '+919000000001', 'synthetic-id-token');
+      await ctx.service.verifyPhone('user_a', '+919000000001', 'synthetic-id-token');
+      await ctx.service.verifyPhone('user_a', '+919000000002', 'synthetic-id-token');
+      await ctx.service.verifyPhone('user_biz', '+919000000001', 'synthetic-id-token');
+      expect(Object.fromEntries(ctx.partnerPhones)).toEqual({
+        user_a: '+919000000002',
+        user_biz: '+919000000001',
+      });
+    });
+
+    it('refuses an application with a number verified before the rule existed', async () => {
+      ctx.partnerPhones.set('user_biz', '+919876543210');
+      await expect(start()).rejects.toThrow(TAKEN);
+      expect(await ctx.service.getMine('user_a')).toBeNull();
+    });
+
+    it('refuses to submit a number that was changed after the application was opened', async () => {
+      const created = await start();
+      for (const label of ['id_front', 'id_back', 'selfie'])
+        await ctx.service.addDocument('user_a', {
+          requestId: created.id,
+          label,
+          storagePath: `kyc/user_a/${created.id}/${label}`,
+        });
+      await ctx.service.saveProgress('user_a', created.id, { phone: '9000000009' });
+      await expect(ctx.service.submit('user_a', created.id)).rejects.toThrow(
+        'Please use the phone number you verified for this account.',
+      );
+      expect((await ctx.service.getMine('user_a'))?.status).toBe('draft');
+      await ctx.service.saveProgress('user_a', created.id, { phone: PROFILE.phone });
+      expect((await ctx.service.submit('user_a', created.id)).status).toBe('submitted');
+    });
   });
 
   it('does not allow generic document verification to establish phone proof', async () => {

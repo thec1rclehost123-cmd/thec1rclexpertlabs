@@ -2,8 +2,9 @@
  * ─── B10 — Better Auth integration ─────────────────────────────────────────
  * D-001 (docs/architecture/decisions.md): Better Auth, httpOnly cookie session + in-memory
  * bearer access token on the client. `betterAuth-firestore` backs it with the
- * same Firestore project the domain repositories use (B12), under `v2_auth_*`
- * collections — separate from `v2_organizations` etc., but one datastore.
+ * same Firestore project the domain repositories use (B12): one accounts table
+ * per panel (`USER_TABLES`), with login methods and sessions shared in
+ * `v2_auth_*` collections where each row names its panel.
  *
  * `STORAGE_DRIVER=memory` (pnpm test / CI default) does not build a real auth
  * instance — see `docs/roadmap/phase-00-foundation.md` for why: the frozen
@@ -15,8 +16,12 @@
 import { buildV2ErrorResponse } from '@c1rcle/contracts';
 import { noopLogger } from '@c1rcle/core';
 import {
+  AUTH_ACCOUNTS_TABLE,
+  AUTH_SESSIONS_TABLE,
+  AUTH_VERIFICATION_TOKENS_TABLE,
   FirestoreStaffRotationStore,
   FirestoreUserBanRepository,
+  USER_TABLES,
 } from '@c1rcle/core/infrastructure/firestore';
 import { betterAuth } from 'better-auth';
 import { APIError } from 'better-auth/api';
@@ -31,6 +36,7 @@ import type {
   OrganizationRole,
   StaffRotationStore,
   UserBanRepository,
+  UserPanel,
 } from '@c1rcle/core/domain';
 import type { Firestore } from '@c1rcle/core/infrastructure';
 
@@ -45,6 +51,8 @@ import { LoggingSmsSender, type SmsSender } from '../lib/auth/sms-sender.js';
 import { fixedGuestSignInCode, guestEmailSender } from '../lib/notifications/local-email-sender.js';
 import { ACCOUNT_BLOCKED_MESSAGE, ACCOUNT_UNAVAILABLE_MESSAGE } from '../lib/user-messages.js';
 
+import type { PanelAuth } from '../lib/auth/panel-auth.js';
+import type { BetterAuthOptions, DBAdapter, Where } from 'better-auth';
 import type { FastifyInstance } from 'fastify';
 
 export type BetterAuthInstance = ReturnType<typeof buildBetterAuth>;
@@ -54,35 +62,77 @@ const E164 = /^\+[1-9]\d{7,14}$/;
 /** Apple delivers its sign-in result with a cross-site form POST from this origin. */
 const APPLE_ID_ORIGIN = 'https://appleid.apple.com';
 
-/**
- * Social sign-in (Google, Apple) is a guest-panel method: an account it
- * creates is always a guest, and an unverified provider email is refused.
- */
-function guestSocialProfile(profile: { email_verified?: unknown }): { role: 'guest' } {
+/** Social sign-in (Google, Apple) refuses an email the provider has not verified. */
+function verifiedSocialProfile(profile: { email_verified?: unknown }): Record<string, never> {
   const verified = profile.email_verified === true || profile.email_verified === 'true';
   if (!verified)
     throw new APIError('FORBIDDEN', {
       message: 'Please verify your email with Google or Apple first, then try again.',
     });
-  return { role: 'guest' };
+  return {};
+}
+
+/** Tables shared by all panels, where one panel must never see another's rows. */
+const PANEL_SCOPED_MODELS = new Set(['session', 'account']);
+
+/**
+ * Limits an adapter to one panel's sessions and login methods. Rows get their
+ * `panel` from the field's default value; this adds the matching filter to
+ * every read, update and delete. Rows joined to a user are loaded inside the
+ * adapter, past that filter, so they are filtered on the way out: without this
+ * a person with two panels could sign in to one with the other's password.
+ *
+ * Verification tokens also store their panel but are not filtered: Better Auth
+ * clears expired ones with a date range, and combining that with a panel filter
+ * would need a Firestore composite index. They are looked up by a random value.
+ */
+function scopeToPanel(adapter: DBAdapter, panel: UserPanel): DBAdapter {
+  const scoped = <T extends { model: string; where?: Where[] | undefined }>(query: T): T =>
+    PANEL_SCOPED_MODELS.has(query.model)
+      ? { ...query, where: [...(query.where ?? []), { field: 'panel', value: panel }] }
+      : query;
+  const ownJoinedRows = <T>(found: T): T => {
+    if (found === null || typeof found !== 'object') return found;
+    const own = Object.entries(found).map(([key, value]: [string, unknown]) => [
+      key,
+      PANEL_SCOPED_MODELS.has(key) && Array.isArray(value)
+        ? value.filter((row: { panel?: unknown }) => row.panel === panel)
+        : value,
+    ]);
+    return Object.fromEntries(own) as T;
+  };
+  return {
+    ...adapter,
+    findOne: async <T>(query: Parameters<DBAdapter['findOne']>[0]) =>
+      ownJoinedRows(await adapter.findOne<T>(scoped(query))),
+    findMany: async <T>(query: Parameters<DBAdapter['findMany']>[0]) =>
+      (await adapter.findMany<T>(scoped(query))).map(ownJoinedRows),
+    count: (query) => adapter.count(scoped(query)),
+    update: (query) => adapter.update(scoped(query)),
+    updateMany: (query) => adapter.updateMany(scoped(query)),
+    delete: (query) => adapter.delete(scoped(query)),
+    deleteMany: (query) => adapter.deleteMany(scoped(query)),
+    consumeOne: (query) => adapter.consumeOne(scoped(query)),
+    incrementOne: (query) => adapter.incrementOne(scoped(query)),
+    transaction: (run) =>
+      adapter.transaction((transaction) => run(scopeToPanel(transaction as DBAdapter, panel))),
+  };
 }
 
 /** The slice of Better Auth's endpoint context the email-OTP callback reads. */
 interface EmailOtpCallbackContext {
   context: {
     internalAdapter: {
-      // Better Auth types `user` without our additional `role` field.
       findUserByEmail(email: string): Promise<{ user: object } | null>;
     };
   };
 }
 
 /**
- * `emailOTP.sendVerificationOTP`. Email-code sign-in is GUEST ONLY: a partner
- * or admin address (or an unknown one, or one we cannot look up) is silently
- * skipped, so `/auth/email-otp/send` answers identically and no code is ever
- * mailed to a staff account. Every other OTP type (email verification at
- * signup) is delivered for every role, exactly as before.
+ * `emailOTP.sendVerificationOTP`. Email-code sign-in is GUEST ONLY and only
+ * looks in the guest table: an address without a guest account (or one we
+ * cannot look up) is silently skipped, so `/auth/email-otp/send` answers
+ * identically. Every other OTP type is delivered as usual.
  */
 export function guestOnlyEmailOtpSender(
   emailSender: EmailSender,
@@ -94,15 +144,15 @@ export function guestOnlyEmailOtpSender(
   ): Promise<void> => {
     if (type === 'sign-in') {
       const found = await ctx?.context.internalAdapter.findUserByEmail(email);
-      const role = (found?.user as { role?: unknown } | undefined)?.role;
-      if (role !== 'guest') return; // silent — no existence/role oracle
+      if (!found) return; // silent — no existence oracle
     }
     await (type === 'sign-in' ? signInSender : emailSender).sendOtpEmail(email, otp);
   };
 }
 
 /**
- * Builds the Better Auth instance. Only called when `STORAGE_DRIVER=firestore`.
+ * Builds one panel's Better Auth instance. Only called when
+ * `STORAGE_DRIVER=firestore`, by `lib/auth/panel-auth.ts`.
  *
  * ─── Confirmed cookie / session defaults (better-auth 1.x, verified 2026-08-27) ──
  * This config is deliberately minimal and leans on Better Auth's defaults; the
@@ -128,25 +178,42 @@ export function buildBetterAuth(
   db: Firestore,
   emailSender: EmailSender,
   smsSender: SmsSender = new LoggingSmsSender(noopLogger, gw.NODE_ENV),
+  panel: UserPanel = 'guest',
 ) {
   const userBans = new FirestoreUserBanRepository(db);
   const staffRotation = new FirestoreStaffRotationStore(db);
-  const google = getGoogleAuthConfig();
+  const database = firestoreAdapter({
+    firestore: db,
+    collections: {
+      users: USER_TABLES[panel],
+      sessions: AUTH_SESSIONS_TABLE,
+      accounts: AUTH_ACCOUNTS_TABLE,
+      verificationTokens: AUTH_VERIFICATION_TOKENS_TABLE,
+    },
+  });
+  const panelField = {
+    panel: { type: 'string', required: false, input: false, defaultValue: panel },
+  } as const;
+  // Social sign-in is a guest-panel method.
+  const google = panel === 'guest' ? getGoogleAuthConfig() : null;
   if (google && !getBetterAuthTrustedOrigins(gw).includes(new URL(google.redirectURI).origin))
     throw new Error('Google callback origin must be a configured trusted frontend origin.');
-  const apple = getAppleAuthConfig();
+  const apple = panel === 'guest' ? getAppleAuthConfig() : null;
   if (apple && !getBetterAuthTrustedOrigins(gw).includes(new URL(apple.redirectURI).origin))
     throw new Error('Apple callback origin must be a configured trusted frontend origin.');
   return betterAuth({
     socialProviders: {
       ...(google
-        ? { google: { ...google, mapProfileToUser: (profile) => guestSocialProfile(profile) } }
+        ? { google: { ...google, mapProfileToUser: (profile) => verifiedSocialProfile(profile) } }
         : {}),
       ...(apple
-        ? { apple: { ...apple, mapProfileToUser: (profile) => guestSocialProfile(profile) } }
+        ? { apple: { ...apple, mapProfileToUser: (profile) => verifiedSocialProfile(profile) } }
         : {}),
     },
+    session: { additionalFields: panelField },
+    verification: { additionalFields: panelField },
     account: {
+      additionalFields: panelField,
       accountLinking: {
         enabled: true,
         allowDifferentEmails: false,
@@ -178,15 +245,7 @@ export function buildBetterAuth(
     secret: gw.BETTER_AUTH_SECRET,
     baseURL: gw.BETTER_AUTH_URL,
     basePath: '/api/v2/auth',
-    database: firestoreAdapter({
-      firestore: db,
-      collections: {
-        users: 'v2_auth_users',
-        sessions: 'v2_auth_sessions',
-        accounts: 'v2_auth_accounts',
-        verificationTokens: 'v2_auth_verification_tokens',
-      },
-    }),
+    database: (options: BetterAuthOptions) => scopeToPanel(database(options), panel),
     emailAndPassword: {
       enabled: true,
       // Resetting a compromised password must also invalidate existing cookies/bearers.
@@ -198,14 +257,6 @@ export function buildBetterAuth(
       // expires in 1h. In prod (RESEND_API_KEY set) the link emails the user;
       // otherwise the LoggingEmailSender prints it to the log for dev/ops.
       sendResetPassword: ({ user, url }) => emailSender.sendPasswordResetEmail(user.email, url),
-    },
-    // Confirmed-minimal shape (better-auth docs, checked 2026-08-13) — no
-    // relied-on default-value mechanism here; routes/auth/index.ts always
-    // passes `role` explicitly at signup instead of trusting a schema default.
-    user: {
-      additionalFields: {
-        role: { type: 'string' },
-      },
     },
     advanced: {
       useSecureCookies: gw.NODE_ENV === 'production',
@@ -230,8 +281,8 @@ export function buildBetterAuth(
         phoneNumberValidator: (value) => E164.test(value),
         sendOTP: ({ phoneNumber: to, code }) => smsSender.sendOtpSms(to, code),
       }),
-      // Passwordless login for existing GUEST accounts via `/auth/email-otp/*`
-      // (`guestOnlyEmailOtpSender` never mails a sign-in code to staff).
+      // Passwordless login for existing GUEST accounts via `/auth/email-otp/*`,
+      // which only ever uses the guest panel's instance.
       // `disableSignUp`: an unknown address never gets an account (and the
       // send endpoint answers identically, so there is no existence oracle).
       // A successful sign-in also marks the email verified.
@@ -253,7 +304,7 @@ export function buildBetterAuth(
 }
 
 export interface AuthContextPluginOptions {
-  auth: BetterAuthInstance | null;
+  auth: PanelAuth | null;
   organizations: OrganizationRepository;
   rotationStore: StaffRotationStore;
   userBans: UserBanRepository;
@@ -312,11 +363,9 @@ export default fp(async (fastify: FastifyInstance, options: AuthContextPluginOpt
   if (!auth) return;
 
   fastify.addHook('onRequest', async (request, reply) => {
-    const sessionResult = await auth.api
-      .getSession({ headers: toWebHeaders(request.headers) })
-      .catch(() => null);
-    if (!sessionResult?.user?.id) return;
-    const user = sessionResult.user as { id: string; role?: string | null };
+    const sessionResult = await auth.getSession(request);
+    if (!sessionResult?.user.id) return;
+    const { panel, user } = sessionResult;
     const route = request.routeOptions.url;
     const isLogout = request.method === 'POST' && route === '/api/v2/auth/logout';
     if (!isLogout) {
@@ -342,6 +391,18 @@ export default fp(async (fastify: FastifyInstance, options: AuthContextPluginOpt
           }),
         );
     }
+    // Admin authority is keyed by user id, and someone moved from the old
+    // single table has the same id in every panel they use. Only a session
+    // signed in to the Admin panel may reach admin routes.
+    if (route?.startsWith('/api/v2/admin/') && panel !== 'admin')
+      return reply.status(401).send(
+        buildV2ErrorResponse({
+          status: 401,
+          code: 'unauthorized',
+          message: 'Only C1RCLE admins can do this.',
+          requestId: request.id,
+        }),
+      );
     // An unavailable security flag must not make a temporary credential unrestricted.
     let mustChangePassword = false;
     if (!isLogout) {
@@ -387,7 +448,7 @@ export default fp(async (fastify: FastifyInstance, options: AuthContextPluginOpt
     // Also populated for plugins/rbac.ts + plugins/rate-limit.ts + plugins/cache.ts
     // (ported from Sagar's parallel B10 work), which read `request.authUser`/
     // `request.actor` rather than `request.user`/`request.authContext`.
-    request.authUser = { id: user.id, platformRole: user.role ?? 'guest', mustChangePassword };
+    request.authUser = { id: user.id, platformRole: panel, mustChangePassword };
 
     // Session-only actor: authenticated, not yet scoped to any organization.
     // Routes that need an org still fail closed — the ABAC path check in
@@ -402,12 +463,13 @@ export default fp(async (fastify: FastifyInstance, options: AuthContextPluginOpt
       organizationId: '',
       role: 'member',
       capabilities: [],
-      platformRole: user.role ?? 'guest',
+      platformRole: panel,
     };
 
     // Sign-out and independently authorized platform-admin recovery do not
     // require access to the selected organization. Account bans still apply.
-    if (isLogout || route?.startsWith('/api/v2/admin/')) return;
+    // Guest accounts never belong to an organization.
+    if (isLogout || panel === 'guest' || route?.startsWith('/api/v2/admin/')) return;
     const organizationId = request.headers['x-organization-id'];
     // Matches `opaqueIdSchema` (packages/contracts). This hook is a global
     // `onRequest` — it runs before any route's `validateV2` preHandler, so an
@@ -462,7 +524,7 @@ export default fp(async (fastify: FastifyInstance, options: AuthContextPluginOpt
       organizationId,
       role: member.role,
       capabilities: member.capabilities,
-      platformRole: user.role ?? 'guest',
+      platformRole: panel,
     };
   });
 
@@ -498,7 +560,7 @@ declare module 'fastify' {
       };
     } | null;
     /** Populated alongside `user`/`authContext` — see the onRequest hook above. */
-    authUser?: { id: string; platformRole: string; mustChangePassword?: boolean };
+    authUser?: { id: string; platformRole: UserPanel; mustChangePassword?: boolean };
     actor?: {
       userId: string;
       organizationId: string;

@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { OrganizationRepository } from '@c1rcle/core/domain';
 
+import { panelAuthOf } from '../test-utils/panel-auth.js';
+
 import authContextPlugin, { type BetterAuthInstance } from './auth.js';
 import rateLimitPlugin, { RATE_LIMIT_CLASSES, type RateLimitClass } from './rate-limit.js';
 
@@ -20,12 +22,12 @@ async function fixture(authenticated = false) {
   apps.push(app);
   let now = 1_000;
   await app.register(authContextPlugin, {
-    auth: {
+    auth: panelAuthOf({
       api: {
         getSession: () =>
           Promise.resolve(authenticated ? { user: { id: 'user-1', role: 'partner' } } : null),
       },
-    } as unknown as BetterAuthInstance,
+    } as unknown as BetterAuthInstance),
     organizations: {
       getById: (organizationId: string) =>
         Promise.resolve(

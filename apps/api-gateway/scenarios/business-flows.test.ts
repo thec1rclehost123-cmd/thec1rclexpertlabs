@@ -60,15 +60,20 @@ const asUser = (userId: string) => ({
 const FULL_PROFILE = {
   legalName: 'Blue Room Hospitality',
   contactPerson: 'A. Applicant',
-  phone: '9876543210',
   city: 'Mumbai',
   kyc: {
     identity: { idType: 'passport', idNumber: 'P1234567' },
   },
 };
 
-/** Scenario applicants have already completed both required contact proofs. */
-async function seedVerifiedPartnerApplicant(userId: string): Promise<void> {
+let nextPhone = 9_000_000_001;
+
+/**
+ * Scenario applicants have already completed both required contact proofs.
+ * Returns the profile to apply with: each partner needs a number of their own.
+ */
+async function seedVerifiedPartnerApplicant(userId: string) {
+  const phone = String(nextPhone++);
   const repos = services.repos();
   (repos.users as MemoryUserAccountRepository).save({
     id: userId,
@@ -88,12 +93,13 @@ async function seedVerifiedPartnerApplicant(userId: string): Promise<void> {
     city: '',
     tastes: [],
     intents: [],
-    phoneNumber: '+919876543210',
+    phoneNumber: `+91${phone}`,
     phoneVerifiedAt: now,
     version: 1,
     createdAt: now,
     updatedAt: now,
   });
+  return { ...FULL_PROFILE, phone };
 }
 
 const WEBHOOK_SECRET = 'test_webhook_secret';
@@ -133,12 +139,12 @@ async function onboardAndApproveHost(
   server: FastifyInstance,
 ): Promise<{ requestId: string; orgId: string }> {
   const applicantId = 'host_1';
-  await seedVerifiedPartnerApplicant(applicantId);
+  const profile = await seedVerifiedPartnerApplicant(applicantId);
   const start = await server.inject({
     method: 'POST',
     url: '/api/v2/onboarding/applications',
     headers: asUser(applicantId),
-    payload: { requestedType: 'host', plan: 'basic', profile: FULL_PROFILE },
+    payload: { requestedType: 'host', plan: 'basic', profile },
   });
   expect(start.statusCode, JSON.stringify(start.json())).toBe(201);
   const requestId: string = start.json().id;
@@ -367,12 +373,12 @@ describe('scenario: host lifecycle (onboarding -> publish -> public discovery)',
 describe('scenario: KYC document reject, re-upload, request-changes, and the approve gate', () => {
   it('walks the full document review lifecycle through the real HTTP routes', async () => {
     const applicantId = 'applicant_kyc_1';
-    await seedVerifiedPartnerApplicant(applicantId);
+    const profile = await seedVerifiedPartnerApplicant(applicantId);
     const start = await server.inject({
       method: 'POST',
       url: '/api/v2/onboarding/applications',
       headers: asUser(applicantId),
-      payload: { requestedType: 'venue', plan: 'basic', profile: FULL_PROFILE },
+      payload: { requestedType: 'venue', plan: 'basic', profile },
     });
     expect(start.statusCode, JSON.stringify(start.json())).toBe(201);
     const requestId: string = start.json().id;
@@ -488,12 +494,12 @@ describe('scenario: KYC document reject, re-upload, request-changes, and the app
 
   it('requests changes with a note the applicant can read back on their own application', async () => {
     const applicantId = 'applicant_kyc_2';
-    await seedVerifiedPartnerApplicant(applicantId);
+    const profile = await seedVerifiedPartnerApplicant(applicantId);
     const start = await server.inject({
       method: 'POST',
       url: '/api/v2/onboarding/applications',
       headers: asUser(applicantId),
-      payload: { requestedType: 'venue', plan: 'basic', profile: FULL_PROFILE },
+      payload: { requestedType: 'venue', plan: 'basic', profile },
     });
     const requestId: string = start.json().id;
 
@@ -688,7 +694,7 @@ describe('scenario: M4 Promoter campaign attribution over the full API', () => {
     // hosted artifact. No production legal terms are supplied by this scenario.
     const configuredAgreement = getGatewayConfig().PROMOTER_AGREEMENT_ARTIFACT;
     const promoterUserId = 'promoter_m4_scenario';
-    await seedVerifiedPartnerApplicant(promoterUserId);
+    const profile = await seedVerifiedPartnerApplicant(promoterUserId);
     const agreement = await server.inject({
       method: 'GET',
       url: '/api/v2/onboarding/promoter-agreement',
@@ -710,7 +716,7 @@ describe('scenario: M4 Promoter campaign attribution over the full API', () => {
       payload: {
         requestedType: 'promoter',
         plan: 'basic',
-        profile: { ...FULL_PROFILE, legalName: 'M4 Scenario Promoter' },
+        profile: { ...profile, legalName: 'M4 Scenario Promoter' },
       },
     });
     expect(application.statusCode, JSON.stringify(application.json())).toBe(201);

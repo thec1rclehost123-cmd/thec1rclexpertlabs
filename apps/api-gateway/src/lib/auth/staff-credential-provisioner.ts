@@ -1,13 +1,15 @@
 import {
   generateTemporaryPassword,
+  STAFF_PANELS,
   type StaffCredentialProvision,
   type StaffCredentialProvisioner,
   type StaffUserDirectory,
+  type UserPanel,
 } from '@c1rcle/core/domain';
 
 import type { Logger } from '@c1rcle/core';
 
-import type { BetterAuthInstance } from '../../plugins/auth.js';
+import type { PanelAuth } from './panel-auth.js';
 
 /**
  * ─── Better Auth staff credential provisioner ───────────────────────────────
@@ -29,36 +31,35 @@ export class BetterAuthStaffCredentialProvisioner implements StaffCredentialProv
   readonly name = 'better-auth';
 
   constructor(
-    private readonly auth: BetterAuthInstance,
+    private readonly auth: Pick<PanelAuth, 'for'>,
     private readonly directory: StaffUserDirectory,
     private readonly logger: Logger,
   ) {}
 
-  async provisionLogin(email: string, displayName: string): Promise<StaffCredentialProvision> {
+  async provisionLogin(
+    email: string,
+    displayName: string,
+    panels: readonly UserPanel[] = STAFF_PANELS,
+  ): Promise<StaffCredentialProvision> {
     const normalized = email.trim().toLowerCase();
-    const existingId = await this.findUserId(normalized);
+    const existingId = await this.findUserId(normalized, panels);
     const temporaryPassword = generateTemporaryPassword();
 
     if (existingId) return { userId: existingId, created: false, temporaryPassword: null };
 
     try {
-      await this.auth.api.signUpEmail({
-        body: {
-          email: normalized,
-          password: temporaryPassword,
-          name: displayName,
-          role: 'partner',
-        },
+      await this.auth.for(panels[0] ?? 'partner').api.signUpEmail({
+        body: { email: normalized, password: temporaryPassword, name: displayName },
       });
     } catch (error) {
       if (isDuplicateAccountError(error)) {
-        const racedId = await this.findUserId(normalized);
+        const racedId = await this.findUserId(normalized, panels);
         if (racedId) return { userId: racedId, created: false, temporaryPassword: null };
       }
       throw error;
     }
 
-    const userId = await this.findUserId(normalized);
+    const userId = await this.findUserId(normalized, panels);
     if (!userId) {
       throw new Error('Provisioned account could not be found after signup');
     }
@@ -70,15 +71,26 @@ export class BetterAuthStaffCredentialProvisioner implements StaffCredentialProv
     // Same two calls Better Auth's own admin `setUserPassword` makes: hash with
     // the instance's configured hasher, write the credential row, and drop any
     // session opened with the previous temporary password.
-    const context = await this.auth.$context;
+    const context = await this.contextOf(userId);
     const hashed = await context.password.hash(temporaryPassword);
     await context.internalAdapter.updatePassword(userId, hashed);
     await context.internalAdapter.deleteUserSessions(userId);
     return temporaryPassword;
   }
 
-  private async findUserId(normalizedEmail: string): Promise<string | null> {
-    return this.directory.findUserIdByEmail(normalizedEmail).catch((error: unknown) => {
+  /** The staff panel this account is in. */
+  private async contextOf(userId: string) {
+    const scanner = await this.auth.for('scanner').$context;
+    return (await scanner.internalAdapter.findUserById(userId))
+      ? scanner
+      : this.auth.for('partner').$context;
+  }
+
+  private async findUserId(
+    normalizedEmail: string,
+    panels: readonly UserPanel[],
+  ): Promise<string | null> {
+    return this.directory.findUserIdByEmail(normalizedEmail, panels).catch((error: unknown) => {
       this.logger.warn('staff credential user lookup failed', {
         error: error instanceof Error ? error.message : 'unknown error',
       });

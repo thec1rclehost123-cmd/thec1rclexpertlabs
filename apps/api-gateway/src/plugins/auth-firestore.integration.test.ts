@@ -36,7 +36,7 @@ describe.runIf(emulator)('Better Auth with the Firestore adapter', () => {
     const email = `${randomUUID()}@example.test`;
     const password = 'a-strong-test-password';
     const signup = await auth.api.signUpEmail({
-      body: { email, password, name: 'Test Guest', role: 'guest' },
+      body: { email, password, name: 'Test Guest' },
     });
     expect(signup.user.email).toBe(email);
     const login = await auth.api.signInEmail({ body: { email, password } });

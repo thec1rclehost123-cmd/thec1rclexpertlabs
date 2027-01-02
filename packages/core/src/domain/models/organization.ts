@@ -14,6 +14,11 @@ import type { PlatformUser } from './platform-user.js';
 /** Business capability a member may hold within an org. */
 export type Capability = 'host' | 'venue' | 'promoter';
 
+/** What kind of partner a workspace is: the capabilities its owner was approved for. */
+export function organizationTypes(org: Pick<Organization, 'members'>): readonly Capability[] {
+  return org.members.find((member) => member.role === 'owner')?.capabilities ?? [];
+}
+
 /**
  * Master role within an org. RBAC permission sets map from these.
  *

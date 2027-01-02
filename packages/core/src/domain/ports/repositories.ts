@@ -80,6 +80,7 @@ import type { Notification } from '../models/notification.js';
 import type { OnboardingRequest, OnboardingStatus } from '../models/onboarding.js';
 import type { Order, OrderStatus, RefundedTicketClaim } from '../models/order.js';
 import type {
+  Capability,
   Organization,
   OrganizationInvitation,
   OrganizationMember,
@@ -124,6 +125,7 @@ import type { TicketAccessCode, TicketAccessGrant } from '../models/ticket-acces
 import type { TicketAddon } from '../models/ticket-addon.js';
 import type { TicketTransfer } from '../models/ticket-transfer.js';
 import type { UserBan } from '../models/user-ban.js';
+import type { UserPanel } from '../models/user-panel.js';
 import type { Venue, VenueSlot, SlotRequest } from '../models/venue.js';
 import type { WaitlistEntry } from '../models/waitlist-entry.js';
 
@@ -201,17 +203,28 @@ export interface OrganizationRepository {
 
 /**
  * Platform user directory (admin users view). READ-ONLY by design — admin
- * routes never mutate Better Auth accounts. Implementations read the
- * `v2_auth_users` collection (firestore) or an in-memory seed (memory driver).
+ * routes never mutate Better Auth accounts. Implementations read one accounts
+ * table per panel (firestore) or an in-memory seed (memory driver).
+ *
+ * `panels` limits a lookup to those panels, in that order. Without it every
+ * panel is searched, guests first, and the first match wins.
  */
 export interface UserAccountRepository {
   /** Platform-wide user directory — global, not org-scoped. */
   listAll(query: PaginationQuery): Promise<Page<PlatformUser>>;
   /** At most `limit` users for the admin name search. */
   listLookupCandidates(limit: number): Promise<LookupCandidate[]>;
-  getById(userId: EntityId): Promise<PlatformUser | null>;
-  /** Exact-match lookup by email — the admin global-lookup's second key besides id. */
-  getByEmail(email: string): Promise<PlatformUser | null>;
+  getById(userId: EntityId, panels?: readonly UserPanel[]): Promise<PlatformUser | null>;
+  /** Exact-match lookup by email. One email can have one account in each panel. */
+  getByEmail(email: string, panels?: readonly UserPanel[]): Promise<PlatformUser | null>;
+  /** Records which kinds of partner (venue, host, promoter) a partner account is. */
+  addPartnerTypes(userId: EntityId, types: readonly Capability[]): Promise<void>;
+  /**
+   * Puts a verified number on a partner account, replacing its old one. False,
+   * and nothing changes, when another partner account has that number. Someone
+   * without a partner account has nothing to put it on, so that is true.
+   */
+  claimPartnerPhone(userId: EntityId, phoneNumber: string): Promise<boolean>;
 }
 
 /** Ban state for platform users, one record per user, keyed by user id. */
@@ -1820,10 +1833,11 @@ export interface EmailOtpTransition<T> {
   verifyAccountAt?: string;
 }
 
+/** Codes are kept per email and panel, so two panels never overwrite each other's code. */
 export interface EmailOtpRepository {
-  get(recipient: EntityId): Promise<EmailOtp | null>;
+  get(recipient: EntityId, panel?: UserPanel): Promise<EmailOtp | null>;
   save(otp: EmailOtp): Promise<void>;
-  delete(recipient: EntityId): Promise<void>;
+  delete(recipient: EntityId, panel?: UserPanel): Promise<void>;
   /**
    * The synchronous transition may be retried; it must have no external effects.
    * A null next state consumes the code. Return expected errors as the result
@@ -1831,6 +1845,7 @@ export interface EmailOtpRepository {
    */
   updateAtomically<T>(
     recipient: EntityId,
+    panel: UserPanel,
     transition: (current: EmailOtp | null) => EmailOtpTransition<T>,
   ): Promise<T>;
 }

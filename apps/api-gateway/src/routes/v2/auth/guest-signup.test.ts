@@ -8,6 +8,7 @@ import type { VerificationRequest } from '@c1rcle/core/domain';
 
 import rateLimitPlugin from '../../../plugins/rate-limit.js';
 import validateV2Plugin from '../../../plugins/validate-v2.js';
+import { panelAuthOf } from '../../../test-utils/panel-auth.js';
 
 import authRoutes from './index.js';
 
@@ -119,7 +120,7 @@ function harness(options: { users?: FakeUser[]; withAuth?: boolean } = {}) {
     await app.register(
       async (instance) =>
         authRoutes(instance, {
-          auth: options.withAuth === false ? null : auth,
+          auth: options.withAuth === false ? null : panelAuthOf(auth, ['guest']),
           rotationStore: new MemoryStaffRotationStore(),
           organizations: new OrganizationService({
             repositories: { invitations: new MemoryInvitationRepository() },
@@ -203,7 +204,6 @@ describe('guest registration with email, phone number and a phone proof', () => 
       {
         email: 'new.guest@example.com',
         name: 'New Guest',
-        role: 'guest',
         emailVerified: false,
         phoneNumber: '+919876543210',
         phoneNumberVerified: true,
@@ -254,7 +254,7 @@ describe('guest registration with email, phone number and a phone proof', () => 
   ])('answers 409 naming a taken %s on both steps', async (field, taken) => {
     const h = harness({
       users: [
-        { id: 'existing', name: 'Taken', role: 'partner', ...contact, phoneNumberVerified: true },
+        { id: 'existing', name: 'Taken', role: 'guest', ...contact, phoneNumberVerified: true },
       ],
     });
     const proofToken = `proof:${taken.phoneNumber}`;

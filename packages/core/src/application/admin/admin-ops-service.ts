@@ -62,6 +62,19 @@ import type { EmailDelivery } from '../../domain/ports/email-delivery.js';
 import type { Page, PaginationQuery } from '../../domain/ports/repositories.js';
 import type { ServiceDeps } from '../context.js';
 
+/**
+ * Someone moved from the old single table has one id in every panel they use.
+ * Show them as one row that names each panel, since rows are keyed by id.
+ */
+function mergeSamePerson(users: readonly PlatformUser[]): PlatformUser[] {
+  const byId = new Map<EntityId, PlatformUser>();
+  for (const user of users) {
+    const seen = byId.get(user.id);
+    byId.set(user.id, seen ? { ...seen, role: `${seen.role}, ${user.role}` } : user);
+  }
+  return [...byId.values()];
+}
+
 /** The admin users view adds ban status; the domain model itself stays clean. */
 export type PlatformUserWithBanStatus = PlatformUser & { isBanned: boolean };
 
@@ -238,7 +251,10 @@ export class AdminOperationsService {
     );
     return {
       ...page,
-      items: page.items.map((user) => ({ ...user, isBanned: banned.has(user.id) })),
+      items: mergeSamePerson(page.items).map((user) => ({
+        ...user,
+        isBanned: banned.has(user.id),
+      })),
     };
   }
 

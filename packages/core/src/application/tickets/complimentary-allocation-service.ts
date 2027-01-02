@@ -129,7 +129,7 @@ export class ComplimentaryAllocationService {
       );
     }
     this.assertCompTierEligible(tier);
-    const recipient = await this.deps.repositories.users.getById(input.recipientUserId);
+    const recipient = await this.deps.repositories.users.getById(input.recipientUserId, ['guest']);
     if (!recipient?.emailVerified) {
       throw new InvalidOperationError('The person getting a free ticket needs a verified account.');
     }

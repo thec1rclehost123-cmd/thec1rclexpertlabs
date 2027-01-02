@@ -1,4 +1,5 @@
 import type { EntityId } from '../identity.js';
+import type { UserPanel } from '../models/user-panel.js';
 
 /**
  * ─── UserDirectoryPort (Phase 2 gap-closure) ─────────────────────────────────
@@ -7,7 +8,7 @@ import type { EntityId } from '../identity.js';
  * to that person's email, for the one case a service needs to reach a user
  * outside their own session: notifying an applicant their onboarding request
  * needs changes. There is no `UserRepository` in this codebase — identity is
- * owned by Better Auth (`v2_auth_users`, see `apps/api-gateway/src/plugins/
+ * owned by Better Auth (one table per panel, see `apps/api-gateway/src/plugins/
  * auth.ts`), not by a domain aggregate — so this is a thin read-only seam
  * onto that store, not a new identity concept. Mirrors `ObjectStoragePort`'s
  * shape: a name for support-history visibility, one real adapter
@@ -17,8 +18,11 @@ export interface UserDirectoryPort {
   readonly name: string;
   /** `null` when the user cannot be found or has no email on file. */
   getEmailById(userId: EntityId): Promise<string | null>;
-  /** Finds the user id for an email address, or null when no login exists. */
-  findUserIdByEmail(email: string): Promise<string | null>;
+  /**
+   * Finds the user id for an email address, or null when no login exists.
+   * `panels` is searched in order (default: partner, then scanner).
+   */
+  findUserIdByEmail(email: string, panels?: readonly UserPanel[]): Promise<string | null>;
 }
 
 /**

@@ -133,13 +133,12 @@ describe.runIf(RUN)('Firestore adapters (live project)', () => {
       // `undefined` and fail `opaqueIdSchema` at the route layer.
       const docId = `test-user-${randomUUID()}`;
       await db
-        .collection('v2_auth_users')
+        .collection('partner_users')
         .doc(docId)
         .set({
           email: `${docId}@example.com`,
           name: 'Integration Test User',
           emailVerified: true,
-          role: 'partner',
           createdAt: new Date(),
           updatedAt: new Date(),
         });

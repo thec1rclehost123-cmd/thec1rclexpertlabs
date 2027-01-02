@@ -10,6 +10,7 @@ import type { OrganizationService } from '@c1rcle/core/application';
 import { GUEST_SESSION_COOKIE_MAX_AGE_SECONDS } from '../../../lib/auth/guest-session-cookie.js';
 import rateLimitPlugin from '../../../plugins/rate-limit.js';
 import validateV2Plugin from '../../../plugins/validate-v2.js';
+import { panelAuthOf } from '../../../test-utils/panel-auth.js';
 
 import { registerNativeCallbacks } from './native-callbacks.js';
 
@@ -28,7 +29,6 @@ async function harness() {
     basePath: '/api/v2/auth',
     database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
     emailAndPassword: { enabled: true },
-    user: { additionalFields: { role: { type: 'string' } } },
     plugins: [bearer()],
   }) as unknown as BetterAuthInstance;
   const app = Fastify();
@@ -37,7 +37,7 @@ async function harness() {
   await app.register(
     async (instance) =>
       authRoutes(instance, {
-        auth,
+        auth: panelAuthOf(auth, ['partner', 'guest']),
         rotationStore: new MemoryStaffRotationStore(),
         organizations: {} as OrganizationService,
       }),
@@ -98,23 +98,7 @@ describe('guest session cookie lifetime', () => {
     await app.close();
   });
 
-  it.each([
-    {
-      role: 'guest',
-      location: 'http://localhost:3000/explore',
-      session: [
-        `__Secure-better-auth.session_token=t.s; Max-Age=${GUEST_SESSION_COOKIE_MAX_AGE_SECONDS}; Path=/`,
-      ],
-      signOuts: 0,
-    },
-    {
-      role: 'partner',
-      location: 'http://localhost:3000/login?error=partner_email',
-      session: [],
-      signOuts: 1,
-    },
-  ])('social callback for a $role account', async ({ role, location, session, signOuts }) => {
-    const signOut = vi.fn(async () => ({ success: true }));
+  it('gives a social sign-in, which is always a guest, the longer cookie', async () => {
     const auth = {
       handler: async () =>
         new Response(null, {
@@ -125,18 +109,15 @@ describe('guest session cookie lifetime', () => {
             ['set-cookie', '__Secure-better-auth.session_token=t.s; Max-Age=604800; Path=/'],
           ],
         }),
-      api: { getSession: async () => ({ user: { id: 'u', role } }), signOut },
     } as unknown as BetterAuthInstance;
     const app = Fastify();
     await app.register(rateLimitPlugin, { enabled: false });
     await app.register(async (instance) => registerNativeCallbacks(instance, auth));
     const response = await app.inject('/callback/google?code=x&state=y');
-    expect([response.headers['set-cookie']].flat()).toEqual([
+    expect(response.headers['set-cookie']).toEqual([
       'better-auth.state=; Max-Age=0; Path=/',
-      ...session,
+      `__Secure-better-auth.session_token=t.s; Max-Age=${GUEST_SESSION_COOKIE_MAX_AGE_SECONDS}; Path=/`,
     ]);
-    expect(response.headers.location).toBe(location);
-    expect(signOut).toHaveBeenCalledTimes(signOuts);
     await app.close();
   });
 });

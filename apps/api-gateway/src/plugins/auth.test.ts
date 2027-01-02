@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { OrganizationRepository } from '@c1rcle/core/domain';
 
+import { panelAuthOf } from '../test-utils/panel-auth.js';
+
 import authContextPlugin, { TEMPORARY_PASSWORD_EXPIRED_MESSAGE } from './auth.js';
 import rbacPlugin from './rbac.js';
 
@@ -37,7 +39,7 @@ async function actorFor(opts: {
 }) {
   const app = Fastify({ logger: false });
   await app.register(authContextPlugin, {
-    auth: fakeAuth(opts.user),
+    auth: panelAuthOf(fakeAuth(opts.user)),
     organizations: fakeOrgRepo(opts.member ?? null),
     rotationStore: new MemoryStaffRotationStore(),
     userBans: new MemoryUserBanRepository(),
@@ -59,7 +61,7 @@ describe('auth context hook — actor resolution', () => {
     let member = true;
     const app = Fastify({ logger: false });
     await app.register(authContextPlugin, {
-      auth: fakeAuth({ id: 'u1' }),
+      auth: panelAuthOf(fakeAuth({ id: 'u1', role: 'partner' })),
       rotationStore: new MemoryStaffRotationStore(),
       userBans: new MemoryUserBanRepository(),
       organizations: {
@@ -125,7 +127,7 @@ describe('auth plugin — first-login rotation enforcement', () => {
   it('fails closed on rotation-store outage while keeping sign-out available', async () => {
     const app = Fastify({ logger: false });
     await app.register(authContextPlugin, {
-      auth: fakeAuth({ id: 'u1' }),
+      auth: panelAuthOf(fakeAuth({ id: 'u1' })),
       organizations: fakeOrgRepo(null),
       userBans: new MemoryUserBanRepository(),
       rotationStore: {
@@ -152,7 +154,7 @@ describe('auth plugin — first-login rotation enforcement', () => {
     }
     const app = Fastify({ logger: false });
     await app.register(authContextPlugin, {
-      auth: fakeAuth({ id: 'u1' }),
+      auth: panelAuthOf(fakeAuth({ id: 'u1' })),
       organizations: fakeOrgRepo(null),
       rotationStore,
       userBans: new MemoryUserBanRepository(),
@@ -176,7 +178,7 @@ describe('auth plugin — first-login rotation enforcement', () => {
     await rotationStore.setRequired('u1', true, { expiresAt: new Date(Date.now() - 1_000) });
     const app = Fastify({ logger: false });
     await app.register(authContextPlugin, {
-      auth: fakeAuth({ id: 'u1' }),
+      auth: panelAuthOf(fakeAuth({ id: 'u1' })),
       organizations: fakeOrgRepo(null),
       rotationStore,
       userBans: new MemoryUserBanRepository(),
@@ -202,7 +204,7 @@ describe('auth plugin — first-login rotation enforcement', () => {
     await rotationStore.setRequired('u1', true, { expiresAt: new Date(Date.now() + 3_600_000) });
     const app = Fastify({ logger: false });
     await app.register(authContextPlugin, {
-      auth: fakeAuth({ id: 'u1' }),
+      auth: panelAuthOf(fakeAuth({ id: 'u1' })),
       organizations: fakeOrgRepo(null),
       rotationStore,
       userBans: new MemoryUserBanRepository(),
@@ -227,14 +229,14 @@ describe('auth plugin — first-login rotation enforcement', () => {
 });
 
 describe('auth boundary — bans and suspended organizations', () => {
-  async function fixture() {
+  async function fixture(role = 'partner') {
     const bans = new MemoryUserBanRepository();
     let unavailable = false;
     let status = 'active';
     let organizationUnavailable = false;
     const app = Fastify({ logger: false });
     await app.register(authContextPlugin, {
-      auth: fakeAuth({ id: 'u1', role: 'partner' }),
+      auth: panelAuthOf(fakeAuth({ id: 'u1', role })),
       userBans: {
         listBannedUserIds: () => bans.listBannedUserIds(),
         getByUserId: async (id: string) => {
@@ -340,13 +342,43 @@ describe('auth boundary — bans and suspended organizations', () => {
       expect(
         (await f.app.inject({ method: 'POST', url: '/api/v2/auth/logout', headers })).statusCode,
       ).toBe(200);
-      // This probe tests only the suspension hook exemption. Production admin
-      // handlers retain their separate platform-admin authorization.
-      expect((await f.app.inject({ url: '/api/v2/admin/recover', headers })).statusCode).toBe(200);
     } finally {
       await f.app.close();
     }
+    // This probe tests only the suspension hook exemption. Production admin
+    // handlers retain their separate platform-admin authorization.
+    const admin = await fixture('admin');
+    try {
+      admin.suspend();
+      expect((await admin.app.inject({ url: '/api/v2/admin/recover', headers })).statusCode).toBe(
+        200,
+      );
+    } finally {
+      await admin.app.close();
+    }
   });
+
+  it.each(['guest', 'partner', 'scanner'])(
+    'keeps a %s session out of admin routes',
+    async (role) => {
+      const f = await fixture(role);
+      const response = await f.app.inject('/api/v2/admin/recover');
+      expect(response.statusCode).toBe(401);
+      expect(response.json().message).toBe('Only C1RCLE admins can do this.');
+      await f.app.close();
+    },
+  );
+
+  it('never gives a guest session access to an organization', async () => {
+    const f = await fixture('guest');
+    const response = await f.app.inject({
+      url: '/probe',
+      headers: { 'x-organization-id': 'org-a' },
+    });
+    expect(response.json().actor).toMatchObject({ userId: 'u1', organizationId: '' });
+    await f.app.close();
+  });
+
   it('fails closed on organization lookup failure without blocking sign-out or recovery', async () => {
     const f = await fixture();
     const headers = { 'x-organization-id': 'org-a' };
@@ -358,9 +390,17 @@ describe('auth boundary — bans and suspended organizations', () => {
       expect(
         (await f.app.inject({ method: 'POST', url: '/api/v2/auth/logout', headers })).statusCode,
       ).toBe(200);
-      expect((await f.app.inject({ url: '/api/v2/admin/recover', headers })).statusCode).toBe(200);
     } finally {
       await f.app.close();
+    }
+    const admin = await fixture('admin');
+    try {
+      admin.organizationOutage();
+      expect((await admin.app.inject({ url: '/api/v2/admin/recover', headers })).statusCode).toBe(
+        200,
+      );
+    } finally {
+      await admin.app.close();
     }
   });
 });

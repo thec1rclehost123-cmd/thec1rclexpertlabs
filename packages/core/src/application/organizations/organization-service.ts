@@ -18,6 +18,7 @@ import {
   assertCanGrantRole,
   assertCanManageRole,
 } from '../../domain/models/organization.js';
+import { STAFF_PANELS, staffPanelsForRole } from '../../domain/models/user-panel.js';
 import {
   displayNameForInviteEmail,
   TEMPORARY_PASSWORD_TTL_MS,
@@ -113,7 +114,9 @@ export class OrganizationService {
     const page = await this.repo.listMembers(organizationId, query);
     const enrichedItems = await Promise.all(
       page.items.map(async (member) => {
-        const user = await this.deps.repositories.users.getById(member.userId).catch(() => null);
+        const user = await this.deps.repositories.users
+          .getById(member.userId, STAFF_PANELS)
+          .catch(() => null);
         const fallbackEmail = !user?.email
           ? await this.deps.userDirectory.getEmailById(member.userId).catch(() => null)
           : null;
@@ -210,7 +213,9 @@ export class OrganizationService {
 
     if (memberToRemove && this.deps.repositories.invitations) {
       try {
-        const user = await this.deps.repositories.users?.getById(userId).catch(() => null);
+        const user = await this.deps.repositories.users
+          ?.getById(userId, STAFF_PANELS)
+          .catch(() => null);
         const fallbackEmail = !user?.email
           ? await this.deps.userDirectory?.getEmailById(userId).catch(() => null)
           : null;
@@ -314,16 +319,16 @@ export class OrganizationService {
     // purpose — fail fast so the manager hears about it now instead of the
     // invitee hitting a dead end on the accept screen. Fail-open on lookup
     // errors: the idempotent accept is the backstop.
-    const existingUserId = await this.deps.userDirectory
-      .findUserIdByEmail(email)
-      .catch((error: unknown) => {
-        this.deps.logger.warn('organization.invitation_member_check_failed', {
-          organizationId: org.id,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        return null;
+    const existingUserIds = await Promise.all(
+      STAFF_PANELS.map((panel) => this.deps.userDirectory.findUserIdByEmail(email, [panel])),
+    ).catch((error: unknown) => {
+      this.deps.logger.warn('organization.invitation_member_check_failed', {
+        organizationId: org.id,
+        error: error instanceof Error ? error.message : String(error),
       });
-    if (existingUserId && org.members.some((m) => m.userId === existingUserId)) {
+      return [] as (string | null)[];
+    });
+    if (org.members.some((m) => existingUserIds.includes(m.userId))) {
       throw new InvalidOperationError('This person is already a member of this organization.');
     }
 
@@ -354,6 +359,7 @@ export class OrganizationService {
       const provision = await this.deps.credentialProvisioner.provisionLogin(
         email,
         displayNameForInviteEmail(email),
+        staffPanelsForRole(invitation.role),
       );
       if (provision.created && provision.temporaryPassword && provision.userId) {
         temporaryPasswordExpiresAt = new Date(
@@ -438,11 +444,13 @@ export class OrganizationService {
     let temporaryPassword: string | null = null;
     let temporaryPasswordExpiresAt: Date | null = null;
     try {
-      const userId = await this.deps.userDirectory.findUserIdByEmail(invitation.email);
+      const panels = staffPanelsForRole(invitation.role);
+      const userId = await this.deps.userDirectory.findUserIdByEmail(invitation.email, panels);
       if (userId === null) {
         const provision = await this.deps.credentialProvisioner.provisionLogin(
           invitation.email,
           displayNameForInviteEmail(invitation.email),
+          panels,
         );
         if (provision.created && provision.temporaryPassword && provision.userId) {
           temporaryPassword = provision.temporaryPassword;

@@ -21,11 +21,11 @@ import {
   guestSignupCheckRequestSchema,
   guestSignupRequestSchema,
 } from '@c1rcle/contracts/client';
-import { ServiceUnavailableError } from '@c1rcle/core/domain';
+import { isUserPanel, ServiceUnavailableError } from '@c1rcle/core/domain';
 import { authClient } from '@c1rcle/core/infrastructure';
 
 import type { GuestProfileService, OrganizationService } from '@c1rcle/core/application';
-import type { StaffRotationStore, VerificationProvider } from '@c1rcle/core/domain';
+import type { StaffRotationStore, UserPanel, VerificationProvider } from '@c1rcle/core/domain';
 
 import { getBetterAuthTrustedOrigins, getGatewayConfig } from '../../../config/index.js';
 import { extendGuestSessionCookie } from '../../../lib/auth/guest-session-cookie.js';
@@ -47,6 +47,7 @@ import { invitationToDto } from '../partner/organizations.js';
 
 import { registerNativeCallbacks } from './native-callbacks.js';
 
+import type { PanelAuth } from '../../../lib/auth/panel-auth.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 
@@ -63,20 +64,16 @@ import type { z } from 'zod';
  * Not registered when `auth` is null (`STORAGE_DRIVER=memory`) — see
  * `docs/roadmap/phase-00-foundation.md`.
  */
-/**
- * A guest's email cannot become a partner email (`OnboardingService.start`
- * refuses it), so a guest needs a different one here. The text is the same for
- * guest and partner accounts, so it doesn't reveal which the address belongs to.
- */
+/** Only another partner account takes a partner's email; a guest account doesn't. */
 const PARTNER_EMAIL_TAKEN_MESSAGE =
-  'This email is already registered. If it is your partner account, log in. If it is a guest account, use a different email to register as a partner.';
+  'This email already has a partner account. Please log in, or use Forgot password.';
 
 const AUTH_FAILED_MESSAGE = "We couldn't complete this request. Please try again.";
 
 export default async function authRoutes(
   fastify: FastifyInstance,
   options: {
-    auth: BetterAuthInstance | null;
+    auth: PanelAuth | null;
     rotationStore: StaffRotationStore;
     organizations: OrganizationService;
     /**
@@ -109,7 +106,7 @@ export default async function authRoutes(
       return false;
     }
   }
-  if (auth) await registerNativeCallbacks(fastify, auth);
+  if (auth) await registerNativeCallbacks(fastify, auth.for('guest'));
 
   const invitationListSchema = paginatedSchema(invitationDtoSchema);
 
@@ -121,7 +118,7 @@ export default async function authRoutes(
 
   function registerSignup(
     path: '/signup' | '/partner/signup',
-    role: 'guest' | 'partner',
+    panel: 'guest' | 'partner',
     duplicateEmailMessage?: string,
   ) {
     fastify.post(
@@ -148,20 +145,15 @@ export default async function authRoutes(
           auth,
           request,
           reply,
-          () =>
-            auth.api.signUpEmail({
-              // `role` is a required additional field (better-auth's generated
-              // type confirmed this at typecheck time) — always server-set,
-              // never client-supplied (`signupRequestSchema` has no `role` field).
-              body: {
-                email: body.email,
-                password: body.password,
-                name: body.displayName,
-                role,
-              },
+          async () => ({
+            // The panel comes from the route, never from the client.
+            panel,
+            response: await auth.for(panel).api.signUpEmail({
+              body: { email: body.email, password: body.password, name: body.displayName },
               headers: toWebHeaders(request.headers),
               asResponse: true,
             }),
+          }),
           { readRotationFlag, duplicateEmailMessage },
         );
         if (result === undefined) return reply;
@@ -202,10 +194,9 @@ export default async function authRoutes(
         request,
         reply,
         () =>
-          auth.api.signInEmail({
+          signInToPanel(auth, auth.signInPanels(request), {
             body: { email: body.email, password: body.password },
             headers: toWebHeaders(request.headers),
-            asResponse: true,
           }),
         // Every client-side login failure returns one constant body — an
         // unknown email and a wrong password are byte-identical, so there is
@@ -266,7 +257,8 @@ export default async function authRoutes(
             }),
           );
         }
-        const result = await auth.api.requestPasswordReset({
+        const panel = await panelForPasswordReset(auth, request, body.email);
+        const result = await auth.for(panel).api.requestPasswordReset({
           body: { email: body.email, redirectTo: new URL('/reset-password', origin).href },
           headers: toWebHeaders(request.headers),
         });
@@ -301,7 +293,11 @@ export default async function authRoutes(
       const body = request.body as z.infer<typeof resetPasswordRequestSchema>;
       let validated: unknown;
       try {
-        const result = await auth.api.resetPassword({
+        // The token itself says which panel's password it resets.
+        const { internalAdapter } = await auth.for('partner').$context;
+        const reset = await internalAdapter.findVerificationValue(`reset-password:${body.token}`);
+        const panel = (reset as { panel?: unknown } | null)?.panel;
+        const result = await auth.for(isUserPanel(panel) ? panel : 'partner').api.resetPassword({
           body: { newPassword: body.newPassword, token: body.token },
           headers: toWebHeaders(request.headers),
         });
@@ -331,12 +327,10 @@ export default async function authRoutes(
     },
     async (request, reply) => {
       if (!auth) return sendAuthUnavailable(reply, request);
-      const session = await auth.api
-        .getSession({ headers: toWebHeaders(request.headers) })
-        .catch(() => null);
+      const session = await auth.getSession(request);
       if (!session?.user) return sendUnauthorized(reply, request);
       const payload = {
-        user: toUserDto(session.user, await readRotationFlag(session.user.id)),
+        user: toUserDto(session.user, session.panel, await readRotationFlag(session.user.id)),
         accessToken: session.session.token,
         expiresAt: toUnixMs(session.session.expiresAt),
       };
@@ -348,7 +342,8 @@ export default async function authRoutes(
 
   fastify.post('/logout', async (request, reply) => {
     if (!auth) return sendAuthUnavailable(reply, request);
-    const response = await auth.api.signOut({
+    const session = await auth.getSession(request);
+    const response = await (session?.auth ?? auth.for('guest')).api.signOut({
       headers: toWebHeaders(request.headers),
       asResponse: true,
     });
@@ -369,12 +364,10 @@ export default async function authRoutes(
     },
     async (request, reply) => {
       if (!auth) return sendAuthUnavailable(reply, request);
-      const session = await auth.api
-        .getSession({ headers: toWebHeaders(request.headers) })
-        .catch(() => null);
+      const session = await auth.getSession(request);
       if (!session?.user) return sendUnauthorized(reply, request);
       const payload = {
-        user: toUserDto(session.user, await readRotationFlag(session.user.id)),
+        user: toUserDto(session.user, session.panel, await readRotationFlag(session.user.id)),
         expiresAt: toUnixMs(session.session.expiresAt),
       };
       const validated = validateV2Response(reply, request, sessionSchema, payload);
@@ -399,14 +392,12 @@ export default async function authRoutes(
     },
     async (request, reply) => {
       if (!auth) return sendAuthUnavailable(reply, request);
-      const session = await auth.api
-        .getSession({ headers: toWebHeaders(request.headers) })
-        .catch(() => null);
+      const session = await auth.getSession(request);
       if (!session?.user) return sendUnauthorized(reply, request);
       const body = request.body as z.infer<typeof changePasswordSchema>;
       const owedFirstRotation = await readRotationFlag(session.user.id);
       try {
-        await auth.api.changePassword({
+        await session.auth.api.changePassword({
           body: {
             currentPassword: body.currentPassword,
             newPassword: body.newPassword,
@@ -435,7 +426,7 @@ export default async function authRoutes(
         // teammate stays unverified and can never accept the invitation. It runs
         // before the flag clears so that a failure here is retried, not lost.
         if (owedFirstRotation && !session.user.emailVerified) {
-          const context = await auth.$context;
+          const context = await session.auth.$context;
           await context.internalAdapter.updateUser(session.user.id, { emailVerified: true });
         }
         await rotationStore.setRequired(session.user.id, false);
@@ -451,10 +442,9 @@ export default async function authRoutes(
         request,
         reply,
         () =>
-          auth.api.signInEmail({
+          signInToPanel(auth, [session.panel], {
             body: { email: session.user.email, password: body.newPassword },
             headers: toWebHeaders(request.headers),
-            asResponse: true,
           }),
         { readRotationFlag },
       );
@@ -484,15 +474,13 @@ export default async function authRoutes(
     // preHandler list (fastify.rateLimit('OTP_SEND')).
     async (request, reply) => {
       if (!auth) return sendAuthUnavailable(reply, request);
-      const session = await auth.api
-        .getSession({ headers: toWebHeaders(request.headers) })
-        .catch(() => null);
+      const session = await auth.getSession(request);
       if (!session?.user) return sendUnauthorized(reply, request);
-      if (!isGuest(session.user)) return sendGuestOnly(reply, request);
+      if (session.panel !== 'guest') return sendGuestOnly(reply, request);
       if (isPhoneVerified(session.user)) return sendPhoneAlreadyVerified(reply, request);
       const body = request.body as z.infer<typeof phoneOtpSendRequestSchema>;
       try {
-        await auth.api.sendPhoneNumberOTP({
+        await session.auth.api.sendPhoneNumberOTP({
           body: { phoneNumber: body.phoneNumber },
           headers: toWebHeaders(request.headers),
         });
@@ -520,9 +508,9 @@ export default async function authRoutes(
     async (request, reply) => {
       if (!auth) return sendAuthUnavailable(reply, request);
       const headers = toWebHeaders(request.headers);
-      const session = await auth.api.getSession({ headers }).catch(() => null);
+      const session = await auth.getSession(request);
       if (!session?.user) return sendUnauthorized(reply, request);
-      if (!isGuest(session.user)) return sendGuestOnly(reply, request);
+      if (session.panel !== 'guest') return sendGuestOnly(reply, request);
       if (isPhoneVerified(session.user)) {
         // Self-heal an account verified before the profile mirror existed (or
         // whose mirror write failed): the 409 still means "already done".
@@ -531,7 +519,7 @@ export default async function authRoutes(
       }
       const body = request.body as z.infer<typeof phoneOtpVerifyRequestSchema>;
       try {
-        await auth.api.verifyPhoneNumber({
+        await session.auth.api.verifyPhoneNumber({
           body: {
             phoneNumber: body.phoneNumber,
             code: body.code,
@@ -543,7 +531,7 @@ export default async function authRoutes(
       } catch (error) {
         return sendPhoneOtpError(reply, request, error);
       }
-      const updated = await auth.api.getSession({ headers }).catch(() => null);
+      const updated = await auth.getSession(request);
       if (!updated?.user) return sendUnauthorized(reply, request);
       if (!(await syncVerifiedPhone(request, updated.user))) {
         // The account is verified; a retry of this route takes the 409 branch,
@@ -559,7 +547,7 @@ export default async function authRoutes(
         return reply;
       }
       const payload = {
-        user: toUserDto(updated.user, await readRotationFlag(updated.user.id)),
+        user: toUserDto(updated.user, updated.panel, await readRotationFlag(updated.user.id)),
         expiresAt: toUnixMs(updated.session.expiresAt),
       };
       const validated = validateV2Response(reply, request, sessionSchema, payload);
@@ -569,8 +557,8 @@ export default async function authRoutes(
   );
 
   /* ─── Email OTP sign-in: passwordless login for existing GUEST accounts ───
-   * Partner and admin accounts can never sign in with an email code: the send
-   * callback skips them and sign-in answers them like a wrong code.
+   * Both routes only look in the guest table, so partner, scanner and admin
+   * accounts can never sign in with an email code.
    * Pre-session, like `/login`. `/email-otp/send` answers the same generic
    * ack whether or not the address has an account (Better Auth's
    * `disableSignUp` silently skips unknown addresses), and every client-side
@@ -589,7 +577,7 @@ export default async function authRoutes(
       if (!auth) return sendAuthUnavailable(reply, request);
       const body = request.body as z.infer<typeof emailOtpSendRequestSchema>;
       try {
-        await auth.api.sendVerificationOTP({
+        await auth.for('guest').api.sendVerificationOTP({
           body: { email: body.email, type: 'sign-in' },
           headers: toWebHeaders(request.headers),
         });
@@ -627,15 +615,13 @@ export default async function authRoutes(
     async (request, reply) => {
       if (!auth) return sendAuthUnavailable(reply, request);
       const body = request.body as z.infer<typeof emailOtpSignInRequestSchema>;
-      // Defence in depth (the send callback already refuses non-guests): a
-      // partner, admin or unknown address gets the same constant 400 as a
+      // An address without a guest account gets the same constant 400 as a
       // wrong code, and Better Auth is never asked to create a session.
-      let role: unknown;
+      const guestAuth = auth.for('guest');
+      let isGuestAccount: boolean;
       try {
-        const context = await auth.$context;
-        const found = await context.internalAdapter.findUserByEmail(body.email);
-        // Better Auth types `user` without our additional `role` field.
-        role = (found?.user as { role?: unknown } | undefined)?.role;
+        const context = await guestAuth.$context;
+        isGuestAccount = (await context.internalAdapter.findUserByEmail(body.email)) !== null;
       } catch (error) {
         request.log.error({ err: error }, 'email_otp_user_lookup_failed');
         return sendAuthError(reply, request, {
@@ -643,19 +629,21 @@ export default async function authRoutes(
           message: "We couldn't sign you in. Please try again in a few minutes.",
         });
       }
-      if (role !== 'guest') {
+      if (!isGuestAccount) {
         return sendAuthError(reply, request, { status: 400 }, INVALID_CODE_MESSAGE);
       }
       const result = await runAuthFlow(
         auth,
         request,
         reply,
-        () =>
-          auth.api.signInEmailOTP({
+        async () => ({
+          panel: 'guest',
+          response: await guestAuth.api.signInEmailOTP({
             body: { email: body.email, otp: body.code },
             headers: toWebHeaders(request.headers),
             asResponse: true,
           }),
+        }),
         { genericClientErrorMessage: INVALID_CODE_MESSAGE, readRotationFlag },
       );
       if (result === undefined) return reply;
@@ -693,7 +681,11 @@ export default async function authRoutes(
       if (!auth) return sendAuthUnavailable(reply, request);
       const body = request.body as z.infer<typeof guestSignupCheckRequestSchema>;
       try {
-        const taken = await takenSignupField(await auth.$context, body.email, body.phoneNumber);
+        const taken = await takenSignupField(
+          await auth.for('guest').$context,
+          body.email,
+          body.phoneNumber,
+        );
         if (taken) return await sendSignupConflict(reply, request, taken);
       } catch (error) {
         request.log.error({ err: error }, 'guest_signup_lookup_failed');
@@ -726,7 +718,7 @@ export default async function authRoutes(
       const { phoneNumber } = body;
       let context: Awaited<BetterAuthInstance['$context']>;
       try {
-        context = await auth.$context;
+        context = await auth.for('guest').$context;
         const verifier =
           phoneVerifier ?? new FirebasePhoneVerificationProvider(authClient(getGatewayConfig()));
         const proof = await verifier.verify({
@@ -748,8 +740,6 @@ export default async function authRoutes(
           {
             email: body.email.toLowerCase(),
             name: body.displayName,
-            // Server-set, never client-supplied (the body schema is strict).
-            role: 'guest',
             // Only the phone was proven; the email still has to be.
             emailVerified: false,
             phoneNumber,
@@ -783,11 +773,12 @@ export default async function authRoutes(
             value: `${code}:0`,
             expiresAt: new Date(Date.now() + 60_000),
           });
-          return auth.api.verifyPhoneNumber({
+          const response = await auth.for('guest').api.verifyPhoneNumber({
             body: { phoneNumber, code },
             headers,
             asResponse: true,
           });
+          return { panel: 'guest', response };
         },
         { readRotationFlag },
       );
@@ -821,9 +812,7 @@ export default async function authRoutes(
     },
     async (request, reply) => {
       if (!auth) return sendAuthUnavailable(reply, request);
-      const session = await auth.api
-        .getSession({ headers: toWebHeaders(request.headers) })
-        .catch(() => null);
+      const session = await auth.getSession(request);
       if (!session?.user?.email) return sendUnauthorized(reply, request);
       const items = await organizations.listMyInvitations(session.user.email).catch(() => null);
       if (items === null) {
@@ -847,25 +836,72 @@ export default async function authRoutes(
   );
 }
 
+/** A Better Auth response, and the panel whose account it is about. */
+interface PanelResponse {
+  panel: UserPanel;
+  response: Response;
+}
+
+/**
+ * Signs in to the first of `panels` that accepts this email and password. Each
+ * one is tried even when it has no such account, so a failed login does the
+ * same work whether or not the email exists anywhere.
+ */
+async function signInToPanel(
+  auth: PanelAuth,
+  panels: readonly UserPanel[],
+  credentials: { body: { email: string; password: string }; headers: Headers },
+): Promise<PanelResponse> {
+  let refused: PanelResponse | undefined;
+  for (const panel of panels) {
+    const response = await auth.for(panel).api.signInEmail({ ...credentials, asResponse: true });
+    if (response.status !== 401) return { panel, response };
+    refused ??= { panel, response };
+  }
+  if (!refused) throw new ServiceUnavailableError(ACCOUNT_UNAVAILABLE_MESSAGE);
+  return refused;
+}
+
+/**
+ * Whose password a "Forgot password" request is about: the first panel on this
+ * page that knows the email. The Admin console has no reset page of its own, so
+ * admins without a partner account reset theirs from the Partner one.
+ */
+async function panelForPasswordReset(
+  auth: PanelAuth,
+  request: FastifyRequest,
+  email: string,
+): Promise<UserPanel> {
+  const panels = auth.signInPanels(request);
+  const candidates: readonly UserPanel[] =
+    panels.includes('partner') && !panels.includes('admin') ? [...panels, 'admin'] : panels;
+  for (const panel of candidates) {
+    const { internalAdapter } = await auth.for(panel).$context;
+    if (await internalAdapter.findUserByEmail(email.toLowerCase())) return panel;
+  }
+  return candidates[0] ?? 'partner';
+}
+
 /**
  * Runs a Better Auth `asResponse: true` call, forwards its `Set-Cookie`, and
  * reshapes the result into `{user, accessToken, expiresAt}`. Returns
  * `undefined` after the reply has already been sent (error path).
  */
 async function runAuthFlow(
-  auth: BetterAuthInstance,
+  auth: PanelAuth,
   request: FastifyRequest,
   reply: FastifyReply,
-  call: () => Promise<Response>,
+  call: () => Promise<PanelResponse>,
   options: {
     genericClientErrorMessage?: string;
     duplicateEmailMessage?: string | undefined;
     readRotationFlag?: (userId: string) => Promise<boolean>;
   } = {},
 ): Promise<{ user: unknown; accessToken: string; expiresAt: number } | undefined> {
+  let panel: UserPanel;
   let response: Response;
   try {
-    response = await call();
+    ({ panel, response } = await call());
   } catch (error) {
     // Better Auth rejects bad credentials with a 4xx. Anything else (e.g. the
     // database is down or over quota) is our failure: say so, and log why,
@@ -904,7 +940,10 @@ async function runAuthFlow(
     // request belongs to an earlier session: possibly revoked, or another user's.
     followUpHeaders.delete('authorization');
   }
-  const session = await auth.api.getSession({ headers: followUpHeaders }).catch(() => null);
+  const session = await auth
+    .for(panel)
+    .api.getSession({ headers: followUpHeaders })
+    .catch(() => null);
   if (!session?.user) {
     sendUnauthorized(reply, request);
     return undefined;
@@ -923,9 +962,9 @@ async function runAuthFlow(
     );
     return undefined;
   }
-  forwardSetCookie(reply, response, isGuest(session.user));
+  forwardSetCookie(reply, response, panel === 'guest');
   return {
-    user: toUserDto(session.user, mustChangePassword),
+    user: toUserDto(session.user, panel, mustChangePassword),
     accessToken: accessToken ?? session.session.token,
     expiresAt: toUnixMs(session.session.expiresAt),
   };
@@ -1128,11 +1167,6 @@ function apiErrorStatus(error: unknown): number {
   return 500;
 }
 
-/** Strict: only the persisted `guest` role; absent/unknown roles are not guests here. */
-function isGuest(user: object): boolean {
-  return (user as { role?: unknown }).role === 'guest';
-}
-
 function sendGuestOnly(reply: FastifyReply, request: FastifyRequest): FastifyReply {
   reply.status(403).send(
     buildV2ErrorResponse({
@@ -1231,12 +1265,12 @@ function toUserDto(
     id: string;
     email: string;
     name: string;
-    image?: string | null;
-    role?: string | null;
+    image?: string | null | undefined;
     emailVerified?: boolean;
     phoneNumber?: string | null;
     phoneNumberVerified?: boolean | null;
   },
+  panel: UserPanel,
   mustChangePassword: boolean,
 ): {
   id: string;
@@ -1259,12 +1293,8 @@ function toUserDto(
     phoneVerified,
     displayName:
       user.name && user.name.length > 0 ? user.name : (user.email.split('@')[0] ?? 'User'),
-    // Better Auth's persisted additional field is the platform-role source.
-    // Unknown or absent values must fail closed to the least-privileged role.
-    role:
-      user.role === 'partner' || user.role === 'admin' || user.role === 'guest'
-        ? user.role
-        : 'guest',
+    // The panel the account belongs to. Door staff are partner staff on the wire.
+    role: panel === 'scanner' ? 'partner' : panel,
     // `avatarUrl` is `z.url().nullable()` — Better Auth's Firestore-backed
     // user record stores an unset image as `''`, not `null`/`undefined`, so
     // `?? null` alone let a non-URL empty string through and 500'd every

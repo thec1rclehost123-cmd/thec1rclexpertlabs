@@ -19,6 +19,7 @@ function fixture(ids: (string | null)[], signupError?: Error) {
     $context: Promise.resolve({
       password: { hash: async () => 'synthetic-hash' },
       internalAdapter: {
+        findUserById: async () => null,
         findAccounts: async () => [{ providerId: 'credential' }],
         updatePassword: change,
         linkAccount: change,
@@ -28,7 +29,7 @@ function fixture(ids: (string | null)[], signupError?: Error) {
     }),
   } as unknown as BetterAuthInstance;
   const service = new BetterAuthStaffCredentialProvisioner(
-    auth,
+    { for: () => auth },
     { findUserIdByEmail } as unknown as StaffUserDirectory,
     { info: () => {}, warn: () => {}, error: () => {} },
   );

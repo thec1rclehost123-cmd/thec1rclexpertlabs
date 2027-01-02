@@ -175,7 +175,9 @@ export class TicketService {
         'Please enter a valid email address for the person getting this ticket.',
       );
     }
-    const invitedAccount = await this.deps.repositories.users.getByEmail(normalizedEmail);
+    const invitedAccount = await this.deps.repositories.users.getByEmail(normalizedEmail, [
+      'guest',
+    ]);
     const recipientUserId =
       invitedAccount?.emailVerified && invitedAccount.id !== actor.userId
         ? invitedAccount.id

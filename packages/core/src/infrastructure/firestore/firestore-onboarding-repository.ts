@@ -1,5 +1,10 @@
+import { Timestamp } from 'firebase-admin/firestore';
+
+import { InvalidOperationError, VersionConflictError } from '../../domain/errors.js';
+
 import { compareAndSet } from './compare-and-set.js';
 import { paginateQuery } from './pagination.js';
+import { AUTH_ACCOUNTS_TABLE, USER_TABLES } from './panel-user-tables.js';
 
 import type { EntityId } from '../../domain/identity.js';
 import type {
@@ -28,7 +33,7 @@ import type {
   VerificationAttempt,
   VerificationAttemptRepository,
 } from '../../domain/ports/repositories.js';
-import type { DocumentData, Firestore } from 'firebase-admin/firestore';
+import type { DocumentData, Firestore, Transaction } from 'firebase-admin/firestore';
 
 /**
  * ─── Firestore Phase 2 adapters ──────────────────────────────────────────────
@@ -36,7 +41,6 @@ import type { DocumentData, Firestore } from 'firebase-admin/firestore';
  */
 
 const ONBOARDING_COLLECTION = 'v2_onboarding_requests';
-const ADMIN_COLLECTION = 'v2_admins';
 const PROPOSAL_COLLECTION = 'v2_proposed_actions';
 const VERIFICATION_COLLECTION = 'v2_verification_attempts';
 
@@ -119,11 +123,19 @@ export class FirestoreOnboardingRepository implements OnboardingRepository {
   }
 }
 
+/** What `admin_users` stores for a super admin's `role`; `is_owner` is what makes them super. */
+const OWNER_STORED_ROLE: AdminRole = 'admin';
+
+/**
+ * An `admin_users` row is both the admin's login (written by Better Auth) and
+ * their authority (`is_owner`, `role`, `isActive`, `version`, written here), so
+ * this only ever updates its own fields.
+ */
 export class FirestorePlatformAdminRepository implements PlatformAdminRepository {
   constructor(private readonly db: Firestore) {}
 
   private get collection() {
-    return this.db.collection(ADMIN_COLLECTION);
+    return this.db.collection(USER_TABLES.admin);
   }
 
   async getById(userId: EntityId): Promise<PlatformAdmin | null> {
@@ -135,8 +147,71 @@ export class FirestorePlatformAdminRepository implements PlatformAdminRepository
     return paginateQuery(this.collection.orderBy('email'), query, toAdmin);
   }
 
+  /**
+   * Same rule as `compareAndSet`: version N may only replace version N-1. A new
+   * admin has no login in this table yet, so theirs is copied from the account
+   * they were chosen by. They keep that id and password.
+   */
   async save(admin: PlatformAdmin, _tx?: TxContext | null): Promise<void> {
-    await compareAndSet(this.db, this.collection, admin, (entity) => ({ ...entity }));
+    const ref = this.collection.doc(admin.id);
+    const authority = {
+      id: admin.id,
+      is_owner: admin.role === 'super',
+      role: admin.role === 'super' ? OWNER_STORED_ROLE : admin.role,
+      isActive: admin.isActive,
+      version: admin.version,
+      updatedAt: new Date(admin.updatedAt),
+    };
+    await this.db.runTransaction(async (tx) => {
+      const stored = (await tx.get(ref)).data();
+      if (stored) {
+        const storedVersion = Number(stored.version ?? 0);
+        if (admin.version > 1 && storedVersion !== admin.version - 1)
+          throw new VersionConflictError(admin.version - 1, storedVersion);
+        tx.update(ref, authority);
+        return;
+      }
+      if (admin.version > 1) throw new VersionConflictError(admin.version - 1, 0);
+
+      const sameEmail = await tx.get(this.collection.where('email', '==', admin.email).limit(1));
+      if (!sameEmail.empty)
+        throw new InvalidOperationError('This email already belongs to another admin.');
+      const source = await this.findLogin(tx, admin);
+      tx.set(ref, {
+        name: (source?.data.name as string | undefined) ?? '',
+        email: admin.email,
+        emailVerified: source?.data.emailVerified === true,
+        image: (source?.data.image as string | null | undefined) ?? null,
+        createdAt: new Date(admin.createdAt),
+        ...authority,
+      });
+      if (source?.credential) {
+        tx.set(this.db.collection(AUTH_ACCOUNTS_TABLE).doc(), {
+          ...source.credential,
+          panel: 'admin',
+        });
+      }
+    });
+  }
+
+  /** The account a new admin was chosen by, with its password login if it has one. */
+  private async findLogin(tx: Transaction, admin: PlatformAdmin) {
+    for (const panel of ['partner', 'guest', 'scanner'] as const) {
+      const data = (await tx.get(this.db.collection(USER_TABLES[panel]).doc(admin.id))).data();
+      if (!data) continue;
+      if (String(data.email).toLowerCase() !== admin.email)
+        throw new InvalidOperationError("This email doesn't match the selected account.");
+      const credentials = await tx.get(
+        this.db
+          .collection(AUTH_ACCOUNTS_TABLE)
+          .where('userId', '==', admin.id)
+          .where('panel', '==', panel)
+          .where('providerId', '==', 'credential')
+          .limit(1),
+      );
+      return { data, credential: credentials.docs[0]?.data() ?? null };
+    }
+    return null;
   }
 }
 
@@ -248,15 +323,20 @@ function toRequest(data: DocumentData): OnboardingRequest {
   };
 }
 
+/** Better Auth stores dates in this table as Firestore Timestamps. */
+function toIso(value: unknown): string {
+  return value instanceof Timestamp ? value.toDate().toISOString() : String(value);
+}
+
 function toAdmin(data: DocumentData): PlatformAdmin {
   return {
     id: data.id as string,
     email: data.email as string,
-    role: data.role as AdminRole,
-    isActive: data.isActive as boolean,
+    role: data.is_owner === true ? 'super' : (data.role as AdminRole),
+    isActive: data.isActive === true,
     version: data.version as number,
-    createdAt: data.createdAt as string,
-    updatedAt: data.updatedAt as string,
+    createdAt: toIso(data.createdAt),
+    updatedAt: toIso(data.updatedAt),
   };
 }
 
