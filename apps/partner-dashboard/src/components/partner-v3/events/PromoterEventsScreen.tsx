@@ -188,7 +188,7 @@ export function PromoterEventsScreen({
           </div>
 
           {tab === 'discover' && data.dataStatus === 'api' && data.discoverTotal !== undefined ? (
-            <p className={styles['promoterLinkedMeta']}>
+            <p className={styles['promoterListNotice']}>
               {data.discoverHasMore
                 ? `Showing ${String(data.discoverCount)} of ${String(data.discoverTotal)} public listings; additional pages are not loaded in this view.`
                 : `${String(data.discoverTotal)} public listings available.`}
@@ -196,7 +196,7 @@ export function PromoterEventsScreen({
           ) : null}
 
           {tab === 'linked' && data.dataStatus === 'api' && data.referralLinksHaveMore ? (
-            <p className={styles['promoterLinkedMeta']}>
+            <p className={styles['promoterListNotice']}>
               Click and sale totals include the first 100 referral links only. Additional links are
               not included in these event totals.
             </p>

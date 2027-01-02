@@ -1,7 +1,13 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
-import { AccountIcon, CalendarIcon, MenuIcon, NavigationSideIcon } from '@c1rcle/icons';
+import {
+  CalendarIcon,
+  MenuIcon,
+  NavigationSideIcon,
+  SettingsIcon,
+  SignOutIcon,
+} from '@c1rcle/icons';
 
 import { ConnectedPartnerNotifications } from './ConnectedPartnerNotifications';
 import styles from './partner-v3.module.css';
@@ -168,7 +174,8 @@ export function PartnerTopbar({
                     setAccountMenuOpen(false);
                   }}
                 >
-                  Settings
+                  <SettingsIcon size={15} aria-hidden="true" />
+                  <span>Settings</span>
                 </Link>
               ) : null}
               <button
@@ -179,7 +186,7 @@ export function PartnerTopbar({
                   onSignOut();
                 }}
               >
-                <AccountIcon size={15} aria-hidden="true" />
+                <SignOutIcon size={15} aria-hidden="true" />
                 <span>Sign out</span>
               </button>
             </div>

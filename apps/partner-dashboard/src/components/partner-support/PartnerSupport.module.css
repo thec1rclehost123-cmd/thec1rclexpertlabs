@@ -12,6 +12,14 @@
   margin-bottom: 20px;
 }
 
+.pageHeader > div {
+  min-width: 0;
+}
+
+.pageHeader .primaryButton {
+  flex-shrink: 0;
+}
+
 .pageHeader h1 {
   margin: 0;
   font-family: var(--font-display, inherit);
@@ -60,6 +68,7 @@
   color: #0d0d0f;
   font-size: 13px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     transform 120ms ease,
@@ -777,6 +786,18 @@
   background: rgb(239 68 68 / 15%);
   color: #ef4444;
   border-color: rgb(239 68 68 / 30%);
+}
+
+@media (max-width: 560px) {
+  .pageHeader {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+  .pageHeader .primaryButton {
+    width: 100%;
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 768px) {

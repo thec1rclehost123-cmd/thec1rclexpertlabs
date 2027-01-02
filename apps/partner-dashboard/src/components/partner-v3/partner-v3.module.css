@@ -1608,8 +1608,19 @@
     padding-left: 4px;
     border-left: 0;
   }
-  .accountAction span {
-    display: none;
+  .accountPopover {
+    width: min(232px, calc(100vw - 24px));
+    padding: 6px;
+  }
+  .accountPopoverIdentity {
+    padding: 8px 10px 10px;
+    margin-bottom: 4px;
+  }
+  .accountSettings,
+  .accountAction {
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 13px;
   }
 }
 
